@@ -729,7 +729,7 @@ function paintLive(){
         <div style="display:flex;align-items:baseline;gap:8px;margin-top:2px">
           <span class="big">${esc(now==null?'—':sp(Math.round(now)))}</span><span style="font-size:20px" class="dim">W</span></div>
         ${rated&&now!=null?bar(now/rated*100)+`<div class="hint">${Math.round(now/rated*100)}% of this inverter's ${esc(sp(rated))} W</div>`:''}
-        <div class="hint">${d.online?'Last reply '+esc(d.last_successful_poll_seconds_ago??'—')+' s ago'
+        <div class="hint">${d.online?'Last reply '+agoSpan(fleet[0]?fleet[0].id:d.id)+' s ago'
           :asleep(fleet[0])?'Asleep '+esc(quietSince(fleet[0]))+' — normal after sunset'
           :'<span style="color:var(--bad)">not replying</span>'}${
           S.status_text?' · '+esc(S.status_text):''}</div>
@@ -802,7 +802,7 @@ function paintLive(){
       const ago=f.last_successful_poll_seconds_ago;
       const when=(ago===null||ago===undefined)?'<span style="color:var(--bad)">never answered</span>'
         :zz?`<span class="dim">asleep ${esc(quietSince(f))} · last ${esc(sp(Math.round(f.last_ac_power_w)))} W</span>`
-        :`<span class="dim">${f.data_stale?'stale — ':''}replied ${esc(ago)} s ago</span>`;
+        :`<span class="dim">${f.data_stale?'stale — ':''}replied ${agoSpan(f.id)} s ago</span>`;
       h+=`<div class="fleetrow${answering||zz?'':' bad'}">
         <div class="name">
           <div style="display:flex;align-items:center;gap:8px"><span class="dot ${answering?'ok':zz?'off':'bad'}"></span><b>${esc(f.label||f.id)}</b></div>
@@ -835,6 +835,26 @@ function paintLive(){
 function setLive(html){
   const el=$('#live');
   drawIfChanged('live',html,()=>{el.innerHTML=html});
+  tickAges();
+}
+/// "N s ago" for a device's last reply, as an empty placeholder that tickAges() fills in.
+///
+/// The number used to sit in the markup, so it only moved when /status was fetched -- at the
+/// earliest every 5 s -- and read 0, 0, 0, 0, 0, 5, 5, ... 0: a readout that looked frozen and then
+/// jumped (measured on the production bridge, 2026-11-30). The bridge says how long ago the
+/// inverter replied AS OF the fetch; the page adds the time since, once a second, in place,
+/// like the bridge clock.
+function agoSpan(id){return `<span data-ago="${esc(id)}"></span>`}
+function tickAges(){
+  if(!S)return;
+  // Stops counting 15 s after the last fetch, with the clock: a silent bridge must not look
+  // alive. Still FILLS the span after that, so a markup rewrite never leaves it blank.
+  const el=$('#live'), since=Math.max(0,Math.min(Date.now()-sAt,15000));
+  for(const e of el.querySelectorAll('[data-ago]')){
+    const f=(S.devices||[]).concat(S.device?[S.device]:[]).find(x=>x.id===e.dataset.ago);
+    const a=f&&f.last_successful_poll_seconds_ago;
+    e.textContent=a==null?'—':Math.floor(a+since/1000);
+  }
 }
 
 // ---------------- Inverters ----------------
@@ -3312,7 +3332,8 @@ connect();
 setInterval(()=>{if(!document.hidden&&Date.now()-lastEvent>15000)refresh()},5000);
 // The clock ticks between fetches (see clockText). It stops once the last reading is 15 s old:
 // a bridge that stopped answering should not show a clock that looks alive.
-setInterval(()=>{const c=$('#bridge_clock');if(c&&Date.now()-sAt<15000)c.textContent=clockText()},1000);
+// The "last reply N s ago" on the Live tab ticks with it (tickAges).
+setInterval(()=>{const c=$('#bridge_clock');if(c&&Date.now()-sAt<15000)c.textContent=clockText();tickAges()},1000);
 </script></body></html>
 )HTML";
 
