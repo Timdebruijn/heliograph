@@ -846,12 +846,14 @@ function setLive(html){
 /// like the bridge clock.
 function agoSpan(id){return `<span data-ago="${esc(id)}"></span>`}
 function tickAges(){
-  if(!S||Date.now()-sAt>=15000)return;   // frozen with the clock: a silent bridge must not look alive
-  const el=$('#live'), now=Date.now();
+  if(!S)return;
+  // Stops counting 15 s after the last fetch, with the clock: a silent bridge must not look
+  // alive. Still FILLS the span after that, so a markup rewrite never leaves it blank.
+  const el=$('#live'), since=Math.max(0,Math.min(Date.now()-sAt,15000));
   for(const e of el.querySelectorAll('[data-ago]')){
-    const f=(S.devices||[]).find(x=>x.id===e.dataset.ago);
+    const f=(S.devices||[]).concat(S.device?[S.device]:[]).find(x=>x.id===e.dataset.ago);
     const a=f&&f.last_successful_poll_seconds_ago;
-    e.textContent=a==null?'—':Math.floor(a+(now-sAt)/1000);
+    e.textContent=a==null?'—':Math.floor(a+since/1000);
   }
 }
 
@@ -3330,6 +3332,7 @@ connect();
 setInterval(()=>{if(!document.hidden&&Date.now()-lastEvent>15000)refresh()},5000);
 // The clock ticks between fetches (see clockText). It stops once the last reading is 15 s old:
 // a bridge that stopped answering should not show a clock that looks alive.
+// The "last reply N s ago" on the Live tab ticks with it (tickAges).
 setInterval(()=>{const c=$('#bridge_clock');if(c&&Date.now()-sAt<15000)c.textContent=clockText();tickAges()},1000);
 </script></body></html>
 )HTML";

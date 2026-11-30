@@ -952,9 +952,11 @@ sAt = Date.now() - 2000; tickAges();
 if (span.textContent !== 5) { console.error(`age ${span.textContent}, want 3 + 2 elapsed`); bad++; }
 S.devices[0].last_successful_poll_seconds_ago = null; tickAges();
 if (span.textContent !== '\u2014') { console.error('never replied is not a dash'); bad++; }
-S.devices[0].last_successful_poll_seconds_ago = 3; span.textContent = 'old';
+S.devices[0].last_successful_poll_seconds_ago = 3; span.textContent = '';
 sAt = Date.now() - 20000; tickAges();
-if (span.textContent !== 'old') { console.error('a silent bridge still ticks'); bad++; }
+if (span.textContent !== 18) { console.error(`silent bridge: ${span.textContent}, want 3 + 15 (capped)`); bad++; }
+S = { device: { id: 'a', last_successful_poll_seconds_ago: 4 } }; sAt = Date.now(); tickAges();
+if (span.textContent !== 4) { console.error('no devices[]: the single device is not used'); bad++; }
 process.exit(bad === 0 ? 0 : 1);
 """
     )
