@@ -514,12 +514,28 @@ const LABEL={};for(const [id,label,,dec] of MEAS)LABEL[id]={label,dec};
 /// key means "this inverter has this", a null value means "not right now". Filtering on the
 /// value makes rows appear and vanish as readings go stale.
 function shown(m,id){return m&&m[id]!==undefined}
+/// Counters that do not stop being true when the inverter goes quiet: what it produced today,
+/// in its life, how long it has run. A stale reading carries its value as `last_value` beside a
+/// null `value`; for these -- and ONLY these -- the page shows it, marked, instead of a dash.
+/// Power, voltage and current are what the inverter is doing NOW, and a number from before it
+/// went to sleep would read as current.
+const CUMULATIVE=new Set(['energy.today','energy.total','inverter.operating_hours',
+  'battery.energy_charged','battery.energy_discharged']);
+function held(m,id){
+  const r=m&&m[id];
+  return !!r&&CUMULATIVE.has(id)&&(r.value===null||r.value===undefined)&&r.last_value!=null;
+}
+/// Attribute for the element showing a held reading: dimmed, and says why on hover.
+function heldAttr(m,id){
+  return held(m,id)?' style="color:var(--dim)" title="Last known value: the inverter is not answering"':'';
+}
 function reading(m,id){
   const r=m[id];if(!r)return '—';
   const d=(LABEL[id]||{}).dec??1;
-  if(r.value===null||r.value===undefined)return '—';
-  if(d==='yesno')return r.value?'Yes':'No';
-  return d==='flag'?(r.value?'Closed':'Open'):(fmt(r.value,d)+' '+(r.unit||'')).trim();
+  const v=held(m,id)?r.last_value:r.value;
+  if(v===null||v===undefined)return '—';
+  if(d==='yesno')return v?'Yes':'No';
+  return d==='flag'?(v?'Closed':'Open'):(fmt(v,d)+' '+(r.unit||'')).trim();
 }
 /// The detail groups for one device's measurement map. Empty groups are not rendered: a heading
 /// over nothing is an empty card in a different shape.
@@ -530,7 +546,7 @@ function groupsFor(m,skipHeadline){
     if(group==='H'&&skipHeadline)continue;
     seen.add(group);
     const rows=MEAS.filter(([id,,g])=>g===group&&shown(m,id))
-      .map(([id,label])=>`<div class="row rule"><span class="dim">${esc(label)}</span><span>${esc(reading(m,id))}</span></div>`);
+      .map(([id,label])=>`<div class="row rule"><span class="dim">${esc(label)}</span><span${heldAttr(m,id)}>${esc(reading(m,id))}${held(m,id)?' <span class="tag">last known</span>':''}</span></div>`);
     if(rows.length)html+=`<div><div class="k" style="margin-bottom:6px">${esc(group==='H'?'Headline':group)}</div>${rows.join('')}</div>`;
   }
   return html?`<div class="groups">${html}</div>`:'';
@@ -738,8 +754,8 @@ function paintLive(){
         <div class="between"><span class="k">${esc(histSpan('all'))}</span><span class="hint" style="margin:0">recorded by this browser while open</span></div>
         ${spark('all',460,72,{base:true})}
         <div class="totals">
-          <div><div class="v">${reading(m,'energy.today')}</div><div class="hint">today</div></div>
-          <div><div class="v">${reading(m,'energy.total')}</div><div class="hint">lifetime</div></div>
+          <div><div class="v"${heldAttr(m,'energy.today')}>${reading(m,'energy.today')}</div><div class="hint">today${held(m,'energy.today')?' · last known':''}</div></div>
+          <div><div class="v"${heldAttr(m,'energy.total')}>${reading(m,'energy.total')}</div><div class="hint">lifetime${held(m,'energy.total')?' · last known':''}</div></div>
           ${shown(m,'inverter.temperature')?`<div><div class="v">${reading(m,'inverter.temperature')}</div><div class="hint">inverter</div></div>`:''}
         </div>
       </div></div>`;
@@ -778,7 +794,7 @@ function paintLive(){
     const arrow=state==='charging'?'\u2191':state==='discharging'?'\u2193':'';
     const rows=f.single
       ?MEAS.filter(([id,,g])=>g==='Battery'&&shown(m,id)).map(([id,label])=>
-        `<div class="fact"><div class="k">${esc(label)}</div><div>${esc(reading(m,id))}</div></div>`).join('')
+        `<div class="fact"><div class="k">${esc(label)}</div><div${heldAttr(m,id)}>${esc(reading(m,id))}${held(m,id)?' · last known':''}</div></div>`).join('')
       // Nothing for a fleet row: its one reading, the power, is already the line above the bar
       // ("discharging at 1 240 W"), and a second "1 240 W out" below it said it twice.
       :'';
