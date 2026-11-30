@@ -2062,6 +2062,31 @@ static void test_stale_status_is_null() {
     TEST_ASSERT_FALSE(doc["device"]["online"].as<bool>());
 }
 
+// A cumulative counter is still worth showing after the inverter goes quiet: `value` stays null
+// (nothing may read it as current) and `last_value` carries what it held. Fresh readings and
+// readings that never existed carry no `last_value`.
+static void test_a_stale_reading_keeps_its_last_value_beside_a_null_value() {
+    const DeviceState fresh = fakeDevice(true, true, false, 1500.0, 7.25, 1000);
+    std::string       json;
+    TEST_ASSERT_TRUE(rest::buildMeasurementsPayload(fresh, json));
+    auto doc = parse(json);
+    TEST_ASSERT_FALSE(doc["measurements"]["energy.today"]["value"].isNull());
+    TEST_ASSERT_FALSE(doc["measurements"]["energy.today"]["last_value"].is<double>());
+
+    const DeviceState stale = fakeDevice(false, true, true, 1500.0, 7.25, 1000);
+    TEST_ASSERT_TRUE(rest::buildMeasurementsPayload(stale, json));
+    doc = parse(json);
+    TEST_ASSERT_TRUE(doc["measurements"]["energy.today"]["value"].isNull());
+    TEST_ASSERT_EQUAL_DOUBLE(7.25, doc["measurements"]["energy.today"]["last_value"].as<double>());
+
+    // Never read: nothing to remember.
+    const DeviceState never = fakeDevice(false, false, false, 0.0, 0.0, 0);
+    TEST_ASSERT_TRUE(rest::buildMeasurementsPayload(never, json));
+    doc = parse(json);
+    TEST_ASSERT_TRUE(doc["measurements"]["energy.today"]["value"].isNull());
+    TEST_ASSERT_FALSE(doc["measurements"]["energy.today"]["last_value"].is<double>());
+}
+
 static void test_error_payload_is_uniform() {
     std::string json;
     TEST_ASSERT_TRUE(rest::buildErrorPayload(
@@ -4206,6 +4231,7 @@ int main(int, char**) {
     RUN_TEST(test_status_payload);
     RUN_TEST(test_status_reports_unknown_before_the_first_poll);
     RUN_TEST(test_stale_status_is_null);
+    RUN_TEST(test_a_stale_reading_keeps_its_last_value_beside_a_null_value);
     RUN_TEST(test_error_payload_is_uniform);
     RUN_TEST(test_provision_payload_escapes_the_hostname);
     RUN_TEST(test_devices_payload);

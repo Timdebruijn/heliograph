@@ -80,11 +80,21 @@ inline void addClockFields(JsonObject obj, const BridgeInfo& bridge) {
 /// keeps it out of the statistics; a zero is recorded as a genuine reading, so a dead inverter
 /// would drag an energy average down all night. The rule is identical in MQTT and REST because
 /// it is the same promise to the same consumer -- it lived in both files until this became one.
-inline void writeMeasurement(JsonObject entry, const Measurement& m) {
+///
+/// `lastKnown` (REST only) adds `last_value` while the reading is stale: what the channel held
+/// when the device went quiet. `value` stays null, so nothing that reads `value` can mistake it for
+/// a current reading; the field is for a human looking at a cumulative counter (energy today,
+/// lifetime, operating hours) that does not stop being true because the inverter went to sleep.
+/// Not in MQTT: a retained state topic is read by Home Assistant, which wants unknown here, and
+/// the payload is capped.
+inline void writeMeasurement(JsonObject entry, const Measurement& m, bool lastKnown = false) {
     if (m.valid && !m.stale) {
         entry["value"] = m.value;
     } else {
         entry["value"] = nullptr;
+        if (lastKnown && m.valid) {
+            entry["last_value"] = m.value;
+        }
     }
     entry["unit"]  = unitSymbol(m.unit);
     entry["valid"] = m.valid;

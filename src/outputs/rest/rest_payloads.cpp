@@ -246,7 +246,7 @@ bool buildStatusPayload(const DeviceState& state, const std::string& deviceId,
         if (!m.supported) {
             continue;
         }
-        writeMeasurement(measurements[m.id].to<JsonObject>(), m);
+        writeMeasurement(measurements[m.id].to<JsonObject>(), m, true);
     }
 
     writeDeviceStatus(doc.as<JsonObject>(), state);
@@ -415,7 +415,7 @@ bool buildMeasurementsPayload(const DeviceState& state, std::string& out, size_t
         }
         JsonObject entry = measurements[m.id].to<JsonObject>();
         entry["display_name"] = m.displayName;
-        writeMeasurement(entry, m);
+        writeMeasurement(entry, m, true);
         entry["timestamp_ms"] = m.timestampMs;
     }
     return finish(doc, out, maxBytes);
