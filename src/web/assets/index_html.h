@@ -529,6 +529,14 @@ function held(m,id){
 function heldAttr(m,id){
   return held(m,id)?' style="color:var(--dim)" title="Last known value: the inverter is not answering"':'';
 }
+/// What to call a held energy.today. It resets at midnight, so from 00:00 until the inverter
+/// wakes the held figure is the LAST day it reported, not today's: `f` is the device row, whose
+/// last reply says which day that was.
+function todayWord(m,f,now=Date.now()){
+  if(!held(m,'energy.today')||!f||f.last_successful_poll_seconds_ago==null)return 'today';
+  const then=new Date(now-f.last_successful_poll_seconds_ago*1000);
+  return then.toDateString()===new Date(now).toDateString()?'today':'last reported day';
+}
 function reading(m,id){
   const r=m[id];if(!r)return '—';
   const d=(LABEL[id]||{}).dec??1;
@@ -754,7 +762,7 @@ function paintLive(){
         <div class="between"><span class="k">${esc(histSpan('all'))}</span><span class="hint" style="margin:0">recorded by this browser while open</span></div>
         ${spark('all',460,72,{base:true})}
         <div class="totals">
-          <div><div class="v"${heldAttr(m,'energy.today')}>${reading(m,'energy.today')}</div><div class="hint">today${held(m,'energy.today')?' · last known':''}</div></div>
+          <div><div class="v"${heldAttr(m,'energy.today')}>${reading(m,'energy.today')}</div><div class="hint">${todayWord(m,fleet[0])}${held(m,'energy.today')?' · last known':''}</div></div>
           <div><div class="v"${heldAttr(m,'energy.total')}>${reading(m,'energy.total')}</div><div class="hint">lifetime${held(m,'energy.total')?' · last known':''}</div></div>
           ${shown(m,'inverter.temperature')?`<div><div class="v">${reading(m,'inverter.temperature')}</div><div class="hint">inverter</div></div>`:''}
         </div>

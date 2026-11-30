@@ -955,7 +955,7 @@ def check_last_known(script, scratch):
     and current are not, and a last wattage on screen reads as the current one.
     """
     parts = []
-    for fn in ("held", "heldAttr", "reading"):
+    for fn in ("held", "heldAttr", "todayWord", "reading"):
         body = extract_function(script, fn)
         if body is None:
             print(f"FAIL: {fn}() not found in index_html.h; this check needs updating")
@@ -987,6 +987,12 @@ want(reading(m, 'inverter.operating_hours'), '\u2014', 'a counter with no last v
 m['energy.today'] = { value: 8.5, unit: 'kWh' };
 want(reading(m, 'energy.today'), '8.50 kWh', 'a fresh counter');
 want(heldAttr(m, 'energy.today'), '', 'a fresh counter is not dimmed');
+// energy.today resets at midnight: a held one from an earlier day is not "today".
+const held0 = { 'energy.today': { value: null, last_value: 7.25, unit: 'kWh' } };
+const noon = new Date(2026, 10, 30, 12, 0, 0).getTime();
+want(todayWord(held0, { last_successful_poll_seconds_ago: 3600 }, noon), 'today', 'replied an hour ago');
+want(todayWord(held0, { last_successful_poll_seconds_ago: 13 * 3600 }, noon), 'last reported day', 'replied yesterday');
+want(todayWord(held0, { last_successful_poll_seconds_ago: null }, noon), 'today', 'never replied');
 process.exit(bad === 0 ? 0 : 1);
 """
     )
