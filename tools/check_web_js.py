@@ -910,7 +910,7 @@ def check_live_repaint(script, scratch):
     the tab on old readings.
     """
     parts = []
-    for fn in ("drawIfChanged", "setLive", "readerIsBusy"):
+    for fn in ("drawIfChanged", "setLive", "readerIsBusy", "agoSpan", "tickAges"):
         body = extract_function(script, fn)
         if body is None:
             print(f"FAIL: {fn}() not found in index_html.h; this check needs updating")
@@ -920,8 +920,12 @@ def check_live_repaint(script, scratch):
         """
 let drawn = {}, writes = 0, selected = false, tab = 'live';
 const pane = { contains: (n) => n === 'inside' };
-const el = { set innerHTML(v) { writes++; }, contains: pane.contains };
+const span = { dataset: { ago: 'a' }, textContent: '' };
+const el = { set innerHTML(v) { writes++; }, contains: pane.contains,
+             querySelectorAll: () => [span] };
 const $ = () => el;
+const esc = (x) => String(x);
+let S = null, sAt = 0;
 let anchor = 'inside';
 const getSelection = () => ({ isCollapsed: !selected, anchorNode: anchor });
 const window = { getSelection };
@@ -940,6 +944,17 @@ anchor = 'elsewhere';
 if (readerIsBusy()) { console.error('a selection outside the tab holds it back'); bad++; }
 selected = false;
 if (readerIsBusy()) { console.error('no selection, no focus, yet busy'); bad++; }
+// The "N s ago" beside a reading ticks in place: the number is never in the markup (it would
+// change the signature every second), and it stops with the clock when the bridge goes quiet.
+if (agoSpan('a') !== '<span data-ago="a"></span>') { console.error('age placeholder carries a number'); bad++; }
+S = { devices: [{ id: 'a', last_successful_poll_seconds_ago: 3 }] };
+sAt = Date.now() - 2000; tickAges();
+if (span.textContent !== 5) { console.error(`age ${span.textContent}, want 3 + 2 elapsed`); bad++; }
+S.devices[0].last_successful_poll_seconds_ago = null; tickAges();
+if (span.textContent !== '\u2014') { console.error('never replied is not a dash'); bad++; }
+S.devices[0].last_successful_poll_seconds_ago = 3; span.textContent = 'old';
+sAt = Date.now() - 20000; tickAges();
+if (span.textContent !== 'old') { console.error('a silent bridge still ticks'); bad++; }
 process.exit(bad === 0 ? 0 : 1);
 """
     )
