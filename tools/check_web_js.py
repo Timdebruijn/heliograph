@@ -88,6 +88,7 @@ def main() -> int:
                 status |= check_bridge_clock(script, scratch)
                 status |= check_fleet_mode(script, scratch)
                 status |= check_live_repaint(script, scratch)
+                status |= check_last_known(script, scratch)
                 status |= check_image_board(script, scratch)
                 status |= check_history_span(script, scratch)
                 status |= check_inverters_single_flight(script, scratch)
@@ -961,6 +962,58 @@ process.exit(bad === 0 ? 0 : 1);
 """
     )
     return run_node("live repaint", "live_repaint.js", harness, scratch)
+
+
+def check_last_known(script, scratch):
+    """A stale cumulative counter is shown from `last_value`; nothing instantaneous ever is.
+
+    The firmware sends `value: null` once an inverter stops answering and, beside it,
+    `last_value`. Energy today, lifetime and operating hours are still true then; power, voltage
+    and current are not, and a last wattage on screen reads as the current one.
+    """
+    parts = []
+    for fn in ("held", "heldAttr", "todayWord", "reading"):
+        body = extract_function(script, fn)
+        if body is None:
+            print(f"FAIL: {fn}() not found in index_html.h; this check needs updating")
+            return 1
+        parts.append(body)
+    cum = re.search(r"const CUMULATIVE=new Set\(\[.*?\]\);", script, re.S)
+    if cum is None:
+        print("FAIL: CUMULATIVE not found in index_html.h; this check needs updating")
+        return 1
+    harness = (
+        "const LABEL = {'energy.today': {dec: 2}, 'ac.power.total': {dec: 0}};\n"
+        "const fmt = (v, d) => v.toFixed(d);\n"
+        + cum.group(0)
+        + "\n"
+        + "\n".join(parts)
+        + """
+let bad = 0;
+const want = (got, exp, what) => { if (got !== exp) { console.error(`${what}: ${got}, want ${exp}`); bad++; } };
+const m = {
+  'energy.today': { value: null, last_value: 7.25, unit: 'kWh', stale: true },
+  'ac.power.total': { value: null, last_value: 1500, unit: 'W', stale: true },
+  'inverter.operating_hours': { value: null, unit: 'h', stale: true },
+};
+want(reading(m, 'energy.today'), '7.25 kWh', 'a held counter');
+want(held(m, 'energy.today'), true, 'held counter is marked');
+want(reading(m, 'ac.power.total'), '\u2014', 'power is never held');
+want(held(m, 'ac.power.total'), false, 'power is not marked held');
+want(reading(m, 'inverter.operating_hours'), '\u2014', 'a counter with no last value');
+m['energy.today'] = { value: 8.5, unit: 'kWh' };
+want(reading(m, 'energy.today'), '8.50 kWh', 'a fresh counter');
+want(heldAttr(m, 'energy.today'), '', 'a fresh counter is not dimmed');
+// energy.today resets at midnight: a held one from an earlier day is not "today".
+const held0 = { 'energy.today': { value: null, last_value: 7.25, unit: 'kWh' } };
+const noon = new Date(2026, 10, 30, 12, 0, 0).getTime();
+want(todayWord(held0, { last_successful_poll_seconds_ago: 3600 }, noon), 'today', 'replied an hour ago');
+want(todayWord(held0, { last_successful_poll_seconds_ago: 13 * 3600 }, noon), 'last reported day', 'replied yesterday');
+want(todayWord(held0, { last_successful_poll_seconds_ago: null }, noon), 'today', 'never replied');
+process.exit(bad === 0 ? 0 : 1);
+"""
+    )
+    return run_node("last known", "last_known.js", harness, scratch)
 
 
 def check_address_collision(script, scratch):
