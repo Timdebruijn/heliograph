@@ -260,6 +260,8 @@ static void test_stale_measurements_are_published_as_null() {
     TEST_ASSERT_FALSE(doc["inverter_online"].as<bool>());
     TEST_ASSERT_TRUE(doc["measurements"]["ac.power.total"]["value"].isNull());
     TEST_ASSERT_TRUE(doc["measurements"]["ac.power.total"]["stale"].as<bool>());
+    // REST remembers the last value for a person; MQTT, read by Home Assistant, does not.
+    TEST_ASSERT_TRUE(json.find("last_value") == std::string::npos);
     // The key must still exist -- the channel is supported, just not currently known.
     TEST_ASSERT_TRUE(doc["measurements"]["ac.power.total"].is<JsonObject>());
 }
