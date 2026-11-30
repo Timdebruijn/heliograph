@@ -2058,6 +2058,8 @@ static void test_stale_status_is_null() {
     auto doc = parse(json);
 
     TEST_ASSERT_TRUE(doc["measurements"]["ac.power.total"]["value"].isNull());
+    // /status is what the dashboard reads: the last reading rides along beside the null.
+    TEST_ASSERT_TRUE(doc["measurements"]["ac.power.total"]["last_value"].is<double>());
     TEST_ASSERT_TRUE(doc["status_code"].isNull());
     TEST_ASSERT_FALSE(doc["device"]["online"].as<bool>());
 }

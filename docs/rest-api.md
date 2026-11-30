@@ -171,7 +171,8 @@ knowing if you are building against this API.
 A measurement whose reading has gone stale (the inverter stopped answering) has `"value": null`,
 as everywhere, and also `"last_value"`: what the channel held when the device went quiet. It is
 there for a person reading a cumulative counter (energy today, lifetime, operating hours), which
-does not stop being true at sunset. It is not a current reading and nothing may be summed or
+does not stop being true at sunset (`energy.today` is the exception in spirit: it is the last day
+the inverter reported, and the web UI says so). It is not a current reading and nothing may be summed or
 alerted on it; the key is absent while the reading is fresh, on a channel that never had one, and
 after a reboot (the value is not stored). Only REST carries it: MQTT, Modbus and Prometheus keep
 dropping a stale reading.

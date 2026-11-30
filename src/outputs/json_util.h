@@ -74,7 +74,8 @@ inline void addClockFields(JsonObject obj, const BridgeInfo& bridge) {
     }
 }
 
-/// One measurement entry: `{"value": …, "unit": …, "valid": …, "stale": …[, "derived": true]}`.
+/// One measurement entry: `{"value": …, "unit": …, "valid": …, "stale": …[, "derived": true]
+/// [, "last_value": …]}`.
 ///
 /// null, never 0, for anything not currently usable. Home Assistant maps null to "unknown" and
 /// keeps it out of the statistics; a zero is recorded as a genuine reading, so a dead inverter
