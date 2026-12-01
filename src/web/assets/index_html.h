@@ -572,8 +572,9 @@ function fleetEnergy(fleet,now=Date.now()){
   for(const f of fleet){
     const t=rowToday(f,now);
     if(t.v!=null&&t.today){e.today=(e.today||0)+t.v;e.todayN++;if(t.held)e.todayHeld++}
-    const lt=f.energy_total_kwh??f.last_energy_total_kwh;
-    if(lt!=null){e.total=(e.total||0)+lt;if(f.energy_total_kwh==null)e.totalHeld++}
+    // The rows carry only `last_energy_total_kwh` (the firmware's `energy_total_kwh` is in `totals`),
+    // so a row is held when it is not answering, not when a field the row never has is missing.
+    if(f.last_energy_total_kwh!=null){e.total=(e.total||0)+f.last_energy_total_kwh;if(!(f.online&&f.data_valid&&!f.data_stale))e.totalHeld++}
   }
   return e;
 }
