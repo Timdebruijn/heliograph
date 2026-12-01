@@ -247,6 +247,12 @@ bool validateStaticIp(const Configuration& config, ConfigError& error) {
         error = {"wifi.ip", "is the same as wifi.gateway"};
         return false;
     }
+    // On the subnet but not a host: the bridge would join the LAN with a default route nothing
+    // answers on.
+    if (net::isNetworkAddress(gateway, subnet) || net::isBroadcastAddress(gateway, subnet)) {
+        error = {"wifi.gateway", "is the network or broadcast address, not a host"};
+        return false;
+    }
     uint32_t dns = 0;
     for (const auto& [value, field] : {std::pair{std::cref(w.dns1), "wifi.dns1"},
                                        std::pair{std::cref(w.dns2), "wifi.dns2"}}) {
