@@ -554,6 +554,29 @@ function todayWord(m,f,now=Date.now()){
   const then=new Date(now-f.last_successful_poll_seconds_ago*1000);
   return then.toDateString()===new Date(now).toDateString()?'today':'last reported day';
 }
+/// A fleet row's energy today: the live value, or once the inverter is quiet its last one
+/// (`last_energy_today_kwh`), marked `held`. `today` is false when that last reply was on an earlier
+/// day: energy.today resets at midnight, so it is not today's figure any more.
+function rowToday(f,now=Date.now()){
+  if(f.energy_today_kwh!=null)return {v:f.energy_today_kwh,held:false,today:true};
+  if(f.last_energy_today_kwh==null)return {v:null,held:false,today:true};
+  const ago=f.last_successful_poll_seconds_ago;
+  const today=ago!=null&&new Date(now-ago*1000).toDateString()===new Date(now).toDateString();
+  return {v:f.last_energy_today_kwh,held:true,today};
+}
+/// The fleet hero's energy with quiet inverters' last counters counted in, and how many of each
+/// sum are held. A held "today" from an earlier day stays out: that inverter has not started
+/// today. The firmware's `totals` stay the strict answering-now sums; this is the page's reading.
+function fleetEnergy(fleet,now=Date.now()){
+  const e={today:null,todayN:0,todayHeld:0,total:null,totalHeld:0};
+  for(const f of fleet){
+    const t=rowToday(f,now);
+    if(t.v!=null&&t.today){e.today=(e.today||0)+t.v;e.todayN++;if(t.held)e.todayHeld++}
+    const lt=f.energy_total_kwh??f.last_energy_total_kwh;
+    if(lt!=null){e.total=(e.total||0)+lt;if(f.energy_total_kwh==null)e.totalHeld++}
+  }
+  return e;
+}
 function reading(m,id){
   const r=m[id];if(!r)return '—';
   const d=(LABEL[id]||{}).dec??1;
@@ -736,6 +759,10 @@ function paintLive(){
     const answering=tot.devices_answering??0;
     const sleeping=fleet.filter(f=>asleep(f)).length;
     const short=answering!==expected, dark=fleetVerdict(answering,expected,sleeping)==='off';
+    // With a quiet inverter's last counters in, when there are any; otherwise the bridge's totals.
+    const fe=fleetEnergy(fleet), anyHeld=fe.todayHeld||fe.totalHeld;
+    const eToday=anyHeld?fe.today:tot.energy_today_kwh, eTodayN=anyHeld?fe.todayN:tot.energy_today_devices;
+    const eTotal=anyHeld?fe.total:tot.energy_total_kwh;
     h+=`<div class="hero">
       <div>
         <div class="k">Output now · all inverters</div>
@@ -750,9 +777,9 @@ function paintLive(){
         <div class="between"><span class="k">${esc(histSpan('all'))} · all inverters stacked</span><span class="hint" style="margin:0">recorded by this browser while open</span></div>
         ${spark('all',460,76,{base:true})}
         <div class="totals">
-          <div><div class="v">${fmt(tot.energy_today_kwh,2)}<span class="u"> kWh</span></div><div class="hint">today${
-            tot.energy_today_devices!==expected?', '+esc(tot.energy_today_devices??0)+' of '+esc(expected)+' reporting':''}</div></div>
-          <div><div class="v">${esc(tot.energy_total_kwh==null?'—':sp(Math.round(tot.energy_total_kwh)))}<span class="u"> kWh</span></div><div class="hint">lifetime</div></div>
+          <div><div class="v">${fmt(eToday,2)}<span class="u"> kWh</span></div><div class="hint">today${
+            eTodayN!==expected?', '+esc(eTodayN??0)+' of '+esc(expected)+' reporting':''}${fe.todayHeld?' · '+esc(fe.todayHeld)+' last known':''}</div></div>
+          <div><div class="v">${esc(eTotal==null?'—':sp(Math.round(eTotal)))}<span class="u"> kWh</span></div><div class="hint">lifetime${fe.totalHeld?' · '+esc(fe.totalHeld)+' last known':''}</div></div>
         </div>
       </div></div>`;
   }else{
@@ -840,7 +867,7 @@ function paintLive(){
     h+='<div class="stack" style="margin-top:20px">';
     for(const f of fleet){
       const answering=f.online&&f.data_valid&&!f.data_stale, zz=!answering&&asleep(f);
-      const ago=f.last_successful_poll_seconds_ago;
+      const ago=f.last_successful_poll_seconds_ago, rt=rowToday(f);
       const when=(ago===null||ago===undefined)?'<span style="color:var(--bad)">never answered</span>'
         :zz?`<span class="dim">asleep ${esc(quietSince(f))} · last ${esc(sp(Math.round(f.last_ac_power_w)))} W</span>`
         :`<span class="dim">${f.data_stale?'stale — ':''}replied ${agoSpan(f.id)} s ago</span>`;
@@ -851,7 +878,7 @@ function paintLive(){
         </div>
         <div class="mini">${spark('d:'+f.id,150,34,{weight:1.5,stroke:answering?'var(--acc)':'var(--dim)'})}</div>
         <div class="num"><b>${esc(f.ac_power_w==null?'—':sp(Math.round(f.ac_power_w)))}</b><span class="k" style="font-size:12px">W now</span></div>
-        <div class="num"><b>${fmt(f.energy_today_kwh,2)}</b><span class="k" style="font-size:12px">kWh today</span></div>
+        <div class="num"><b${rt.held?' style="color:var(--dim)" title="Last known value: the inverter is not answering"':''}>${fmt(rt.v,2)}</b><span class="k" style="font-size:12px">${rt.held?(rt.today?'kWh last known':'kWh last day'):'kWh today'}</span></div>
         <div class="when">${when}</div>
       </div>`;
     }

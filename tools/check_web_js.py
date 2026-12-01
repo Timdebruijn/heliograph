@@ -90,6 +90,7 @@ def main() -> int:
                 status |= check_live_repaint(script, scratch)
                 status |= check_inv_ages(script, scratch)
                 status |= check_last_known(script, scratch)
+                status |= check_fleet_energy(script, scratch)
                 status |= check_image_board(script, scratch)
                 status |= check_history_span(script, scratch)
                 status |= check_new_poll(script, scratch)
@@ -1029,6 +1030,50 @@ process.exit(bad === 0 ? 0 : 1);
 """
     )
     return run_node("inverters ages", "inv_ages.js", harness, scratch)
+
+
+def check_fleet_energy(script, scratch):
+    """A quiet inverter's last counters stay in its fleet row and the hero's sums, marked held.
+
+    A held "today" from before midnight is not today's, so it stays out of today's sum.
+    """
+    parts = []
+    for fn in ("rowToday", "fleetEnergy"):
+        body = extract_function(script, fn)
+        if body is None:
+            print(f"FAIL: {fn}() not found in index_html.h; this check needs updating")
+            return 1
+        parts.append(body)
+    harness = (
+        "\n".join(parts)
+        + """
+let bad = 0;
+const want = (got, exp, label) => { if (got !== exp) { console.error(`${label}: ${got}, want ${exp}`); bad++; } };
+const now = new Date(2026, 11, 1, 20, 0, 0).getTime();
+const live = { energy_today_kwh: 8, energy_total_kwh: 1000, last_successful_poll_seconds_ago: 3 };
+const dusk = { energy_today_kwh: null, last_energy_today_kwh: 5, energy_total_kwh: null,
+               last_energy_total_kwh: 2000, last_successful_poll_seconds_ago: 3 * 3600 };
+const lastNight = { energy_today_kwh: null, last_energy_today_kwh: 9, energy_total_kwh: null,
+                    last_energy_total_kwh: 3000, last_successful_poll_seconds_ago: 26 * 3600 };
+const never = { energy_today_kwh: null, last_energy_today_kwh: null, energy_total_kwh: null,
+                last_energy_total_kwh: null, last_successful_poll_seconds_ago: null };
+want(rowToday(live, now).held, false, 'a live row is not held');
+want(rowToday(dusk, now).v, 5, 'a quiet row keeps its day');
+want(rowToday(dusk, now).today, true, 'quiet since this evening is today');
+want(rowToday(lastNight, now).today, false, 'quiet since yesterday is not today');
+want(rowToday(never, now).v, null, 'never answered has nothing to keep');
+const e = fleetEnergy([live, dusk, lastNight, never], now);
+want(e.today, 13, "today: live 8 + this evening's 5, not yesterday's 9");
+want(e.todayN, 2, 'two rows in today');
+want(e.todayHeld, 1, 'one of them held');
+want(e.total, 6000, 'lifetime counts every last counter');
+want(e.totalHeld, 2, 'two lifetimes held');
+const none = fleetEnergy([never], now);
+want(none.today, null, 'nothing reporting is no sum, not 0');
+process.exit(bad === 0 ? 0 : 1);
+"""
+    )
+    return run_node("fleet energy", "fleet_energy.js", harness, scratch)
 
 
 def check_last_known(script, scratch):
