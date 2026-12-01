@@ -422,9 +422,17 @@ const tick=setInterval(async()=>{
     await new Promise(r=>setTimeout(r,150));
     const mark2=document.createElement('span'); mark2.id='panel-probe-2';
     document.getElementById('inv').appendChild(mark2);
-    S.totals.ac_power_w=9999; paintTick();
+    // A timer repaint draws only what CHANGED (paintInverters' `timer`), so change something this
+    // tab shows; the totals it used to change here are not on it.
+    S.bridge.max_devices=(S.bridge.max_devices||8)+1; paintTick();
     await new Promise(r=>setTimeout(r,60));
     if(document.getElementById('panel-probe-2')) say('the tab never repainted again after closing the panel');
+    // And the other half: a timer repaint with nothing changed leaves the tab alone.
+    const mark3=document.createElement('span'); mark3.id='same-probe';
+    document.getElementById('inv').appendChild(mark3);
+    paintTick();
+    await new Promise(r=>setTimeout(r,60));
+    if(!document.getElementById('same-probe')) say('a timer repaint rebuilt the tab with nothing changed');
 
     // 1g. A refusal must reach the reader from a PENDING card too. That card has no form, so
     // no #dv_msg, and say() begins with `if(!m)return` -- a 400 produced nothing at all: no
@@ -470,7 +478,7 @@ const tick=setInterval(async()=>{
       await new Promise(r=>setTimeout(r,50));
       const probe=document.createElement('span'); probe.id='release-probe';
       document.getElementById('inv').appendChild(probe);
-      paintTick();
+      S.bridge.max_devices=(S.bridge.max_devices||8)+1; paintTick();
       await new Promise(r=>setTimeout(r,50));
       if(document.getElementById('release-probe')){
         say('the tab never repainted again after the control was left alone');
