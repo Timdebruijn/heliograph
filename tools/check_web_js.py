@@ -973,7 +973,9 @@ def check_inv_ages(script, scratch):
     """
     body = extract_function(script, "tickInvAges")
     if body is None:
-        print("FAIL: tickInvAges() not found in index_html.h; this check needs updating")
+        print(
+            "FAIL: tickInvAges() not found in index_html.h; this check needs updating"
+        )
         return 1
     harness = (
         """
