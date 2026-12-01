@@ -976,13 +976,16 @@ async function loadInverters(force){
   // Same split as paint()/paintTick(): `force` is somebody's action and always draws. Without
   // it this is the refresh arriving, and it must yield to an open panel exactly as the timer
   // does -- this path is how a raw-bus recording was still being rebuilt mid-run.
-  if(tab==='inv'&&(force||(!readerIsBusy()&&!panel)))paintInverters();
+  if(tab==='inv'&&(force||(!readerIsBusy()&&!panel)))paintInverters(!force);
 }
 function shapeOf(caps){
   if(!caps)return '—';
   return `${caps.phase_count} phase, ${caps.mppt_count} MPPT, ${caps.has_battery?'battery':'no battery'}`;
 }
-function paintInverters(){
+/// `timer` is true for the refresh arriving, false (or absent) for a repaint somebody's action asked
+/// for. Only the timer skips identical markup: other code updates parts of this tab in place (the
+/// wizard, a recording's progress), and an action expects the tab drawn from scratch.
+function paintInverters(timer){
   if(!S){return}
   const b=S.bridge, problems=b.device_problems||[];
   const configured=b.devices_configured??invIds.length;
@@ -1128,7 +1131,10 @@ function paintInverters(){
     <div class="hint">${c.serial?`${esc(c.serial.baud_rate)} ${esc(c.serial.data_bits)}${esc(String(c.serial.parity||'n')[0].toUpperCase())}${esc(c.serial.stop_bits)}, ${c.serial.override?'<b>overridden here</b>':'set by the driver'}`:'—'} · polling every ${esc((c.polling||{}).interval_seconds??10)} s. Only override the line when discovery found a device at a profile the driver does not lead with — otherwise the driver decides, and that is right for almost every install.</div>
     ${panel==='bus'?busForm(c):''}
   </div>`;
-  $('#inv').innerHTML=h;
+  // The tab was rebuilt twice every five seconds -- once by the refresh, once by its own pass --
+  // whether or not anything on it had moved (measured on the production bridge, 2026-12-01).
+  if(!(timer&&drawn.inv===h))$('#inv').innerHTML=h;
+  drawn.inv=h;
   tickInvAges();
   // The gate ran on change only, so a form just opened with an unset must-pick option offered an
   // enabled Save. addressProblem() still refused it, but the button said otherwise first.
@@ -3185,7 +3191,7 @@ function liveFields(){
 /// no way to reach the network settings, the admin password, a backup restore or a manual
 /// firmware upload. Found by review, 2026-07-29, after my own tests missed it: they only ever
 /// opened panels on the Inverters tab, which redraws through loadInverters() instead.
-function paint(){ paintChrome(); liveFields(); drawTab(); }
+function paint(){ paintChrome(); liveFields(); drawTab(false); }
 /// The five-second refresh arriving. Same drawing, but it yields to whoever is using the page.
 function paintTick(){
   paintChrome();
@@ -3201,12 +3207,12 @@ function paintTick(){
   // liveFields() has already run, so the numbers beside the panel stay current. What is frozen
   // is the markup, and only for as long as something is deliberately open.
   if(panel)return;
-  drawTab();
+  drawTab(true);
 }
-function drawTab(){
+function drawTab(timer){
   const b=(S&&S.bridge)||{};
   if(tab==='live')paintLive();
-  else if(tab==='inv')paintInverters();
+  else if(tab==='inv')paintInverters(timer);
   // Configuration AND the connection states this tab exists to report. Leaving those out is
   // the mirror of the bug being fixed: MQTT drops, a Modbus client attaches, and the page keeps
   // showing what was true a minute ago because nothing in its signature moved. Found by listing
