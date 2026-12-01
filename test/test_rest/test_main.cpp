@@ -635,6 +635,8 @@ static void test_a_device_that_reports_nothing_does_not_count_towards_a_total() 
     // Never read, so there is no last reading either -- not a 0 W one that would read as asleep.
     TEST_ASSERT_TRUE(doc["devices"][1]["last_ac_power_w"].isNull());
     TEST_ASSERT_EQUAL_DOUBLE(1200.0, doc["devices"][0]["last_ac_power_w"].as<double>());
+    TEST_ASSERT_TRUE(doc["devices"][1]["last_energy_today_kwh"].isNull());
+    TEST_ASSERT_TRUE(doc["devices"][1]["last_energy_total_kwh"].isNull());
 }
 
 // A stale reading leaves the total, and the row says when the device last answered instead.
@@ -656,6 +658,9 @@ static void test_a_stale_reading_leaves_the_total_and_the_device_is_not_answerin
     TEST_ASSERT_EQUAL_UINT32(0, doc["totals"]["devices_answering"].as<uint32_t>());
     TEST_ASSERT_TRUE(doc["devices"][0]["data_stale"].as<bool>());
     TEST_ASSERT_EQUAL_UINT32(60, doc["devices"][0]["last_successful_poll_seconds_ago"].as<uint32_t>());
+    // The counter stays on the row as last known, and stays out of the total.
+    TEST_ASSERT_TRUE(doc["devices"][0]["energy_today_kwh"].isNull());
+    TEST_ASSERT_EQUAL_DOUBLE(4.0, doc["devices"][0]["last_energy_today_kwh"].as<double>());
 }
 
 // The same thing again, but reached the way the firmware reaches it: a real poll followed by
@@ -685,6 +690,11 @@ static void test_the_night_state_reports_no_production() {
     // asleep since dusk from one that died at full output.
     TEST_ASSERT_TRUE(doc["devices"][0]["ac_power_w"].isNull());
     TEST_ASSERT_EQUAL_DOUBLE(m->value, doc["devices"][0]["last_ac_power_w"].as<double>());
+    const Measurement* total = s.measurements.find(measurement_id::kEnergyTotal);
+    TEST_ASSERT_TRUE(total != nullptr && total->valid);
+    TEST_ASSERT_TRUE(doc["totals"]["energy_total_kwh"].isNull());
+    // Within 10 Wh: the payload carries 18452.7 kWh as 18452.7012, single precision.
+    TEST_ASSERT_DOUBLE_WITHIN(0.01, total->value, doc["devices"][0]["last_energy_total_kwh"].as<double>());
 }
 
 // A bridge with nothing polling still answers /status -- it is the only payload that says how
