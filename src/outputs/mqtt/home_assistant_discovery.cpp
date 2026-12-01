@@ -464,7 +464,11 @@ std::vector<DiscoveryEntity> buildDiscoveryEntities(const DeviceState& state,
         e["payload_available"]   = kPayloadOnline;
         e["payload_not_available"] = kPayloadOffline;
 
-        if (const char* dc = deviceClassFor(m.type)) {
+        // `battery` is a state of charge, not any percentage: an Active Power Limit setpoint
+        // is a Ratio too and would be drawn with a battery icon.
+        const bool notABattery =
+            m.type == MeasurementType::Ratio && std::strncmp(m.id, "battery.", 8) != 0;
+        if (const char* dc = notABattery ? nullptr : deviceClassFor(m.type)) {
             e["device_class"] = dc;
         }
         if (const char* sc = stateClassFor(m.type)) {

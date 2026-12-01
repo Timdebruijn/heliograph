@@ -702,6 +702,25 @@ static void test_a_reply_without_a_tail_gets_the_fault_sensor_but_not_the_words_
     TEST_ASSERT_NULL(findEntity(entities, "heliograph-a1b2c3_inverter_error_words_changed"));
 }
 
+static void test_discovery_calls_only_a_battery_percentage_a_battery() {
+    DeviceState state;
+    state.measurements.declare("battery.soc", MeasurementType::Ratio, Unit::Percent, "Battery SoC");
+    state.measurements.set("battery.soc", 80.0, 1000);
+    state.measurements.declare("control.active_power_limit", MeasurementType::Ratio,
+                               Unit::Percent, "Active Power Limit");
+    state.measurements.set("control.active_power_limit", 60.0, 1000);
+    const auto bridge = makeBridge();
+    const MqttTopics topics(kDefaultBaseTopic, bridge.bridgeId);
+    const auto entities = buildDiscoveryEntities(state, bridge, topics, topics.availability(),
+                               kDefaultDiscoveryPrefix, bridge.bridgeId);
+
+    auto soc = parse(findEntity(entities, "heliograph-a1b2c3_battery_soc")->payload);
+    TEST_ASSERT_EQUAL_STRING("battery", soc["device_class"]);
+    auto limit = parse(findEntity(entities, "heliograph-a1b2c3_control_active_power_limit")->payload);
+    TEST_ASSERT_TRUE(limit["device_class"].isNull());
+    TEST_ASSERT_EQUAL_STRING("%", limit["unit_of_measurement"]);
+}
+
 static void test_discovery_metadata_matches_the_measurement_type() {
     Rig        r;
     const auto state  = r.poll();
@@ -1937,6 +1956,7 @@ int main(int, char**) {
     RUN_TEST(test_unset_fault_flags_are_null_in_the_state_payload);
     RUN_TEST(test_the_fault_flags_publish_real_values);
     RUN_TEST(test_discovery_adds_exactly_the_two_fault_binary_sensors);
+    RUN_TEST(test_discovery_calls_only_a_battery_percentage_a_battery);
     RUN_TEST(test_a_reply_without_a_tail_gets_the_fault_sensor_but_not_the_words_sensor);
     RUN_TEST(test_every_announceable_measurement_is_clearable);
     RUN_TEST(test_a_removed_device_is_forgotten);
