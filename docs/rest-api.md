@@ -41,7 +41,7 @@ Versioning is in the path: `/api/v1/`. Breaking changes → `/api/v2/`.
 | POST | `/api/v1/actions/factory-reset` | **✔** | Erase the stored configuration and return to first-boot setup |
 | POST | `/api/v1/devices/<id>/commands` | **✔** | Submit a setpoint for the write queue — see [Commands](#commands) |
 | GET | `/api/v1/devices/<id>/commands/<request_id>` | — | What happened to a submitted command |
-| POST | `/api/v1/relays/<n>` | **✔** | Switch one relay — relay boards only, see [docs/drm.md](drm.md) |
+| POST | `/api/v1/relays/<n>/set?on=true\|false` | **✔** | Switch one relay — relay boards only, see [docs/drm.md](drm.md) |
 | POST | `/api/v1/drm/set` | **✔** | Set the DRM curtailment mode — see [docs/drm.md](drm.md) |
 | POST | `/api/v1/ota` | **✔** | Firmware upload (`?board=` and `?sha256=` optional; both refuse a mismatch) |
 | GET | `/api/v1/events` | — | Server-Sent Events (live updates) |
@@ -244,7 +244,7 @@ Uniform, for every error:
 | 404 | Unknown device or path |
 | 409 | Discovery already in progress; RS485 bus busy |
 | 413 | Body > 4 KB (8 KB on `/config/restore`, which carries a whole configuration) |
-| 429 | `auth_locked`: too many wrong admin passwords — five in a row from one address (30 s, doubling up to 15 min), or twenty a minute from everyone (60 s); the right password is refused too until it ends. `rate_limited`: rate limit — 1 req/s, shared across **every** write-ish route: `/actions/*`, `POST /devices/<id>/commands`, `POST /relays/<n>` and `POST /drm/set`. One limiter, not one per path |
+| 429 | `auth_locked`: too many wrong admin passwords — five in a row from one address (30 s, doubling up to 15 min), or twenty a minute from everyone (60 s); the right password is refused too until it ends. `rate_limited`: rate limit — 1 req/s, shared across **every** write-ish route: `/actions/*`, `POST /devices/<id>/commands`, `POST /relays/<n>/set` and `POST /drm/set`. One limiter, not one per path |
 | 500 | The bridge could not produce the answer: a response that does not fit its bound or could not be allocated (`payload_too_large`), or a save, backup, restore preview, reset or relay action that failed |
 | 503 | No valid data yet (cold start) |
 
@@ -647,7 +647,7 @@ changed, oldest first. It is a read of RAM: no bus traffic, no auth beyond what
 
 ```json
 {"capacity": 8, "records": [
-  {"time": "2026-11-18T14:03:22+01:00", "uptime_s": 52311, "device": "...",
+  {"time": "2026-11-18 14:03:22", "uptime_s": 52311, "device": "...",
    "reason": "status_changed", "status_code": 2,
    "frame": "AA 55 00 10 01 00 11 82 2C ...", "truncated": false,
    "decoded_unverified": [{"name": "grid_voltage_at_fault", "value": 265.0, "unit": "V"}]}
@@ -670,7 +670,8 @@ changed, oldest first. It is a read of RAM: no bus traffic, no auth beyond what
   document's scaling, never checked against a faulted unit, and left out when the frame holds
   nothing the driver can read or the device is no longer configured. A raw filler word
   (`0xFFFF`) is omitted, not scaled. The frame is the record.
-- `time` is `null` when the clock was not synced; `uptime_s` is always there.
+- `time` is the bridge's local time as `YYYY-MM-DD HH:MM:SS`, with no offset, and `null` when
+  the clock was not synced; `uptime_s` is always there.
 - The ring holds 8 records in RTC memory: it survives a software reset, an OTA restart and a
   panic, **not** a power loss. A device that flaps in and out of a fault on every poll can
   still push older records out.
