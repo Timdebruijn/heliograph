@@ -191,7 +191,7 @@ anything presenting itself as the bridge's health must use. Compare them against
 `devices_configured`, not against each other: a device that failed to start has no row at all,
 and the built-in web UI counts it as not reporting rather than leaving it out of the question.
 
-Five rules, all of which exist because the alternative reads as a fact:
+Six rules, all of which exist because the alternative reads as a fact:
 
 - **A reading counts only while it is valid and fresh.** When a device goes offline the firmware
   marks its measurements stale but keeps them *valid*, so a summary that checked validity alone
@@ -207,7 +207,7 @@ Five rules, all of which exist because the alternative reads as a fact:
 - **`devices[].last_energy_today_kwh` / `last_energy_total_kwh`** are the same kind of field for
   the two energy counters: the last value, kept while the device is quiet, `null` until the first
   reading and after a reboot, and never in `totals`. Counters stay true while an inverter sleeps,
-  so the web UI shows them on a quiet inverter's row, marked as last known. `last_energy_today_kwh`
+  so a client can show them on a quiet inverter's row, marked as last known. `last_energy_today_kwh`
   is the day of the last reply, which after midnight is not today.
 - **`devices_answering`** counts devices that are online, hold valid data and are not stale.
   Started is not answering (see below), and neither is a device whose reading has aged out.

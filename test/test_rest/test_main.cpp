@@ -635,7 +635,10 @@ static void test_a_device_that_reports_nothing_does_not_count_towards_a_total() 
     // Never read, so there is no last reading either -- not a 0 W one that would read as asleep.
     TEST_ASSERT_TRUE(doc["devices"][1]["last_ac_power_w"].isNull());
     TEST_ASSERT_EQUAL_DOUBLE(1200.0, doc["devices"][0]["last_ac_power_w"].as<double>());
+    // Present AS null: a missing key also reads as null, and would pass on a payload without it.
+    TEST_ASSERT_TRUE(doc["devices"][1].as<JsonObjectConst>().containsKey("last_energy_today_kwh"));
     TEST_ASSERT_TRUE(doc["devices"][1]["last_energy_today_kwh"].isNull());
+    TEST_ASSERT_TRUE(doc["devices"][1].as<JsonObjectConst>().containsKey("last_energy_total_kwh"));
     TEST_ASSERT_TRUE(doc["devices"][1]["last_energy_total_kwh"].isNull());
 }
 
