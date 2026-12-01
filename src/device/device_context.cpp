@@ -77,11 +77,15 @@ uint32_t DeviceContext::nextDelayMs() const {
     if (state_.consecutiveFailures == 0) {
         return policy_.intervalMs;
     }
+    // The ceiling never sits below the configured interval: a retry is never faster than the
+    // poll it replaces (interval 3600 s must not retry every 60 s all night).
+    const uint32_t cap = policy_.maxBackoffMs > policy_.intervalMs ? policy_.maxBackoffMs
+                                                                   : policy_.intervalMs;
     uint32_t delay = policy_.intervalMs;
-    for (uint32_t i = 1; i < state_.consecutiveFailures && delay < policy_.maxBackoffMs; ++i) {
+    for (uint32_t i = 1; i < state_.consecutiveFailures && delay < cap; ++i) {
         delay *= 2;
     }
-    return delay > policy_.maxBackoffMs ? policy_.maxBackoffMs : delay;
+    return delay > cap ? cap : delay;
 }
 
 bool DeviceContext::due(uint64_t nowMs) const {

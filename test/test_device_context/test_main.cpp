@@ -71,6 +71,25 @@ static void test_a_successful_poll_still_reports_the_frames_it_lost() {
     TEST_ASSERT_EQUAL_UINT32(0, snapshot.pollFailureTotal);
 }
 
+// polling.interval_seconds goes up to 3600. A silent inverter must not be retried faster than
+// that: the back-off ceiling (60 s) used to clamp the delay below the configured interval.
+static void test_a_retry_is_never_faster_than_the_poll_interval() {
+    ScriptedDriver driver;
+    driver.verdict = PollResult::Timeout;
+    StateStore    store;
+    Diagnostics   diagnostics;
+    PollPolicy    policy;
+    policy.intervalMs = 120000;
+    DeviceContext context(driver, store, diagnostics, clockFn, policy);
+
+    context.pollOnce();
+    TEST_ASSERT_EQUAL_UINT32(120000, context.nextDelayMs());
+    for (int i = 0; i < 10; ++i) {
+        context.pollOnce();
+    }
+    TEST_ASSERT_EQUAL_UINT32(120000, context.nextDelayMs());  // at the interval, not doubled past it
+}
+
 // The driver's counters are cumulative; the metric must move by the difference, not by the
 // total, or every poll would re-report the entire history.
 static void test_only_the_new_errors_are_added() {
@@ -186,6 +205,7 @@ static void test_the_difference_survives_a_counter_wrap() {
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_a_successful_poll_still_reports_the_frames_it_lost);
+    RUN_TEST(test_a_retry_is_never_faster_than_the_poll_interval);
     RUN_TEST(test_only_the_new_errors_are_added);
     RUN_TEST(test_errors_from_before_the_context_are_not_replayed);
     RUN_TEST(test_the_three_counters_do_not_bleed_into_each_other);
