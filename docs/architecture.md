@@ -386,8 +386,8 @@ Per the project brief:
 
 Back-off: 10 s → 20 s → 40 s → 60 s (max) at the default 10 s interval; the ceiling is 60 s or the
 configured `polling.interval_seconds`, whichever is larger, so a retry is never faster than a
-normal poll. After `inverterOnline = false`, the driver keeps
-trying the registration procedure every 60 s. **Never** a reboot, never unbounded logging: a
+normal poll. After `inverterOnline = false`, the bridge keeps
+trying at that ceiling (60 s by default). **Never** a reboot, never unbounded logging: a
 repeated error is logged once at WARN and then counted at DEBUG.
 
 This is exactly the night scenario: the inverter disappears from the bus, the bridge stays
