@@ -104,6 +104,13 @@ struct DeviceSummary {
     double      energyTodayKwh   = 0.0;
     bool        hasEnergyTotal   = false;
     double      energyTotalKwh   = 0.0;
+    /// The last energy counters, kept after the device stops answering, like `lastAcPowerW`.
+    /// Counters stay true while an inverter sleeps, so a client may show them, marked as last
+    /// known; they are never in the totals, which stay the strict answering-now sums.
+    bool        hasLastEnergyToday = false;
+    double      lastEnergyTodayKwh = 0.0;
+    bool        hasLastEnergyTotal = false;
+    double      lastEnergyTotalKwh = 0.0;
     /// Per-device only: these two are never summed. A household total of volts is meaningless
     /// and a total of temperatures worse, so unlike the three above they exist purely so the
     /// fleet strip can show whether one inverter sits at a different voltage or runs hotter

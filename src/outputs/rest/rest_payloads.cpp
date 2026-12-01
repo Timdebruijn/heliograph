@@ -125,16 +125,21 @@ DeviceSummary summariseDevice(const DeviceState& state, const std::string& devic
             value = m->value;
         }
     };
-    take(measurement_id::kAcPowerTotal, s.hasAcPower, s.acPowerW);
     // Valid only, deliberately not fresh: the point is the reading from before the device went
     // quiet, which markAllStale() keeps. Gone after a reboot, since nothing has been read yet.
-    if (const Measurement* m = state.measurements.find(measurement_id::kAcPowerTotal);
-        m != nullptr && m->valid) {
-        s.hasLastAcPower = true;
-        s.lastAcPowerW   = m->value;
-    }
+    const auto keep = [&state](const char* id, bool& has, double& value) {
+        const Measurement* m = state.measurements.find(id);
+        if (m != nullptr && m->valid) {
+            has   = true;
+            value = m->value;
+        }
+    };
+    take(measurement_id::kAcPowerTotal, s.hasAcPower, s.acPowerW);
+    keep(measurement_id::kAcPowerTotal, s.hasLastAcPower, s.lastAcPowerW);
     take(measurement_id::kEnergyToday, s.hasEnergyToday, s.energyTodayKwh);
+    keep(measurement_id::kEnergyToday, s.hasLastEnergyToday, s.lastEnergyTodayKwh);
     take(measurement_id::kEnergyTotal, s.hasEnergyTotal, s.energyTotalKwh);
+    keep(measurement_id::kEnergyTotal, s.hasLastEnergyTotal, s.lastEnergyTotalKwh);
     // L1 specifically, not "the AC voltage": a three-phase inverter has three, and picking one
     // to stand for all of them would be a quiet lie. L1 is the phase every supported driver
     // reports, and the Device tab remains the place to see all of them.
@@ -315,6 +320,16 @@ bool buildStatusPayload(const DeviceState& state, const std::string& deviceId,
             o["last_ac_power_w"] = f.lastAcPowerW;
         } else {
             o["last_ac_power_w"] = nullptr;
+        }
+        if (f.hasLastEnergyToday) {
+            o["last_energy_today_kwh"] = f.lastEnergyTodayKwh;
+        } else {
+            o["last_energy_today_kwh"] = nullptr;
+        }
+        if (f.hasLastEnergyTotal) {
+            o["last_energy_total_kwh"] = f.lastEnergyTotalKwh;
+        } else {
+            o["last_energy_total_kwh"] = nullptr;
         }
     }
     JsonObject t = doc["totals"].to<JsonObject>();

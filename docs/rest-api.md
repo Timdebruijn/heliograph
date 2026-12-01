@@ -155,9 +155,10 @@ knowing if you are building against this API.
   "devices": [
     { "id": "modbus_profile-1", "label": "Schuur", "online": true, "data_valid": true,
       "data_stale": false, "last_successful_poll_seconds_ago": 3, "ac_power_w": 1240.0,
-      "last_ac_power_w": 1240.0 },
+      "last_ac_power_w": 1240.0, "last_energy_today_kwh": 5.25, "last_energy_total_kwh": 24680.0 },
     { "id": "modbus_profile-2", "online": false, "data_valid": false, "data_stale": false,
-      "last_successful_poll_seconds_ago": null, "ac_power_w": null, "last_ac_power_w": null }
+      "last_successful_poll_seconds_ago": null, "ac_power_w": null, "last_ac_power_w": null,
+      "last_energy_today_kwh": null, "last_energy_total_kwh": null }
   ],
   "totals": {
     "devices_polled": 2, "devices_answering": 1,
@@ -190,7 +191,7 @@ anything presenting itself as the bridge's health must use. Compare them against
 `devices_configured`, not against each other: a device that failed to start has no row at all,
 and the built-in web UI counts it as not reporting rather than leaving it out of the question.
 
-Five rules, all of which exist because the alternative reads as a fact:
+Six rules, all of which exist because the alternative reads as a fact:
 
 - **A reading counts only while it is valid and fresh.** When a device goes offline the firmware
   marks its measurements stale but keeps them *valid*, so a summary that checked validity alone
@@ -203,6 +204,11 @@ Five rules, all of which exist because the alternative reads as a fact:
   0 W — asleep — from one that went quiet at full output, which is a fault. The web UI shows the
   first in grey, but only in the evening and the night (quiet since after 15:00, until 10:00 the
   next morning), and the second in red at any hour.
+- **`devices[].last_energy_today_kwh` / `last_energy_total_kwh`** are the same kind of field for
+  the two energy counters: the last value, kept while the device is quiet, `null` until the first
+  reading and after a reboot, and never in `totals`. Counters stay true while an inverter sleeps,
+  so a client can show them on a quiet inverter's row, marked as last known. `last_energy_today_kwh`
+  is the day of the last reply, which after midnight is not today.
 - **`devices_answering`** counts devices that are online, hold valid data and are not stale.
   Started is not answering (see below), and neither is a device whose reading has aged out.
 - **A sum is `null` when no device reported the channel**, never `0`.
