@@ -384,7 +384,9 @@ Per the project brief:
 | 10 failed polls (± 100 s) | `inverterOnline = false`, `dataValid = false` |
 | Valid poll | Everything recovers, `consecutiveFailures = 0` |
 
-Back-off: 10 s → 20 s → 40 s → 60 s (max). After `inverterOnline = false`, the driver keeps
+Back-off: 10 s → 20 s → 40 s → 60 s (max) at the default 10 s interval; the ceiling is 60 s or the
+configured `polling.interval_seconds`, whichever is larger, so a retry is never faster than a
+normal poll. After `inverterOnline = false`, the driver keeps
 trying the registration procedure every 60 s. **Never** a reboot, never unbounded logging: a
 repeated error is logged once at WARN and then counted at DEBUG.
 
