@@ -1050,12 +1050,15 @@ def check_fleet_energy(script, scratch):
 let bad = 0;
 const want = (got, exp, label) => { if (got !== exp) { console.error(`${label}: ${got}, want ${exp}`); bad++; } };
 const now = new Date(2026, 11, 1, 20, 0, 0).getTime();
-const live = { energy_today_kwh: 8, energy_total_kwh: 1000, last_successful_poll_seconds_ago: 3 };
-const dusk = { energy_today_kwh: null, last_energy_today_kwh: 5, energy_total_kwh: null,
+// Row shape as rest_payloads.cpp sends it: no per-row energy_total_kwh, only last_energy_total_kwh.
+const up = { online: true, data_valid: true, data_stale: false };
+const quiet = { online: false, data_valid: false, data_stale: true };
+const live = { ...up, energy_today_kwh: 8, last_energy_total_kwh: 1000, last_successful_poll_seconds_ago: 3 };
+const dusk = { ...quiet, energy_today_kwh: null, last_energy_today_kwh: 5,
                last_energy_total_kwh: 2000, last_successful_poll_seconds_ago: 3 * 3600 };
-const lastNight = { energy_today_kwh: null, last_energy_today_kwh: 9, energy_total_kwh: null,
+const lastNight = { ...quiet, energy_today_kwh: null, last_energy_today_kwh: 9,
                     last_energy_total_kwh: 3000, last_successful_poll_seconds_ago: 26 * 3600 };
-const never = { energy_today_kwh: null, last_energy_today_kwh: null, energy_total_kwh: null,
+const never = { ...quiet, energy_today_kwh: null, last_energy_today_kwh: null,
                 last_energy_total_kwh: null, last_successful_poll_seconds_ago: null };
 want(rowToday(live, now).held, false, 'a live row is not held');
 want(rowToday(dusk, now).v, 5, 'a quiet row keeps its day');
@@ -1068,6 +1071,7 @@ want(e.todayN, 2, 'two rows in today');
 want(e.todayHeld, 1, 'one of them held');
 want(e.total, 6000, 'lifetime counts every last counter');
 want(e.totalHeld, 2, 'two lifetimes held');
+want(fleetEnergy([live, { ...live, last_energy_total_kwh: 500 }], now).totalHeld, 0, 'answering rows hold nothing');
 const none = fleetEnergy([never], now);
 want(none.today, null, 'nothing reporting is no sum, not 0');
 process.exit(bad === 0 ? 0 : 1);
