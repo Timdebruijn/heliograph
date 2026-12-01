@@ -457,6 +457,7 @@ these **must not** change; only append at the end.
 | 32 | `dc.mppt_3.power` | 37 | `dc.mppt_5.current` |
 | 33 | `dc.mppt_4.voltage` | 38 | `dc.mppt_5.power` |
 | 34 | `dc.mppt_4.current` | 39 | `load.power` |
+| 40 | `grid.power` | | |
 
 Bit `n` is in register `610 + n/16`, at bit position `n % 16`.
 
