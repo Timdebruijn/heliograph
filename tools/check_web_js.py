@@ -88,6 +88,7 @@ def main() -> int:
                 status |= check_bridge_clock(script, scratch)
                 status |= check_fleet_mode(script, scratch)
                 status |= check_live_repaint(script, scratch)
+                status |= check_inv_ages(script, scratch)
                 status |= check_last_known(script, scratch)
                 status |= check_image_board(script, scratch)
                 status |= check_history_span(script, scratch)
@@ -962,6 +963,41 @@ process.exit(bad === 0 ? 0 : 1);
 """
     )
     return run_node("live repaint", "live_repaint.js", harness, scratch)
+
+
+def check_inv_ages(script, scratch):
+    """The Inverters cards' "replied N s ago" ticks from the page's own per-device fetch.
+
+    It was in the markup and moved only with the five-second pass, the same frozen-then-jumping
+    readout the Live tab had.
+    """
+    body = extract_function(script, "tickInvAges")
+    if body is None:
+        print(
+            "FAIL: tickInvAges() not found in index_html.h; this check needs updating"
+        )
+        return 1
+    harness = (
+        """
+const span = { dataset: { ago: 'a' }, textContent: '' };
+const $ = () => ({ querySelectorAll: () => [span] });
+const INV_STALE_MS = 15000;
+let devCache = {}, invFetchedAt = {};
+"""
+        + body
+        + """
+let bad = 0;
+devCache.a = { last_successful_poll_seconds_ago: 3 }; invFetchedAt.a = Date.now() - 2000;
+tickInvAges();
+if (span.textContent !== 5) { console.error(`age ${span.textContent}, want 3 + 2`); bad++; }
+invFetchedAt.a = Date.now() - 60000; tickInvAges();
+if (span.textContent !== 18) { console.error(`held card: ${span.textContent}, want 3 + 15 (capped)`); bad++; }
+devCache.a = { last_successful_poll_seconds_ago: null }; tickInvAges();
+if (span.textContent !== '\u2014') { console.error('never replied is not a dash'); bad++; }
+process.exit(bad === 0 ? 0 : 1);
+"""
+    )
+    return run_node("inverters ages", "inv_ages.js", harness, scratch)
 
 
 def check_last_known(script, scratch):
