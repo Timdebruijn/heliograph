@@ -881,6 +881,18 @@ function tickAges(){
   }
 }
 
+/// The Inverters cards' "replied N s ago", ticked the same way from this page's own per-device
+/// fetch. Counting stops at INV_STALE_MS, which is where the card switches to "no answer from the
+/// bridge" anyway; a span drawn after that still gets a number.
+function tickInvAges(){
+  const now=Date.now();
+  for(const e of $('#inv').querySelectorAll('[data-ago]')){
+    const id=e.dataset.ago, a=(devCache[id]||{}).last_successful_poll_seconds_ago;
+    const since=Math.max(0,Math.min(now-(invFetchedAt[id]||now),INV_STALE_MS));
+    e.textContent=a==null?'—':Math.floor(a+since/1000);
+  }
+}
+
 // ---------------- Inverters ----------------
 let invBusy=false, invNextMs=0, invIds=[], invPass=null;
 // When this page last got each device's own answer, and whether a pass has since tried and
@@ -1020,8 +1032,8 @@ function paintInverters(){
     const live=held>INV_STALE_MS?`<span style="color:var(--warn)">no answer from the bridge for ${esc(Math.round(held/1000))} s — showing what it said then</span>`
       :ago==null?'<span style="color:var(--bad)">never answered</span>'
       :zz?`<span class="dim">asleep ${esc(quietSince(row))} — normal after sunset</span>`
-      :dev.data_stale?`<span class="dim">stale — last reply ${esc(ago)} s ago</span>`
-                     :`<span class="dim">replied ${esc(ago)} s ago</span>`;
+      :dev.data_stale?`<span class="dim">stale — last reply ${agoSpan(id)} s ago</span>`
+                     :`<span class="dim">replied ${agoSpan(id)} s ago</span>`;
     const count=Object.keys(m).length;
     h+=`<div class="card${ago==null?' bad':''}">
       <div class="between">
@@ -1100,6 +1112,7 @@ function paintInverters(){
     ${panel==='bus'?busForm(c):''}
   </div>`;
   $('#inv').innerHTML=h;
+  tickInvAges();
   // The gate ran on change only, so a form just opened with an unset must-pick option offered an
   // enabled Save. addressProblem() still refused it, but the button said otherwise first.
   gateForms();
@@ -3356,8 +3369,8 @@ connect();
 setInterval(()=>{if(!document.hidden&&Date.now()-lastEvent>15000)refresh()},5000);
 // The clock ticks between fetches (see clockText). It stops once the last reading is 15 s old:
 // a bridge that stopped answering should not show a clock that looks alive.
-// The "last reply N s ago" on the Live tab ticks with it (tickAges).
-setInterval(()=>{const c=$('#bridge_clock');if(c&&Date.now()-sAt<15000)c.textContent=clockText();tickAges()},1000);
+// The "last reply N s ago" on the Live and Inverters tabs ticks with it (tickAges, tickInvAges).
+setInterval(()=>{const c=$('#bridge_clock');if(c&&Date.now()-sAt<15000)c.textContent=clockText();tickAges();tickInvAges()},1000);
 </script></body></html>
 )HTML";
 
