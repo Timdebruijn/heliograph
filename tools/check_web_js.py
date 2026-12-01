@@ -92,6 +92,7 @@ def main() -> int:
                 status |= check_last_known(script, scratch)
                 status |= check_image_board(script, scratch)
                 status |= check_history_span(script, scratch)
+                status |= check_new_poll(script, scratch)
                 status |= check_inverters_single_flight(script, scratch)
                 status |= check_guarded_poll(script, scratch)
                 status |= check_device_rows_fresh(script, scratch)
@@ -807,10 +808,40 @@ const getJson=async (u)=>{
     return run_node("inverters single flight", "inv_flight.js", harness, scratch)
 
 
+def check_new_poll(script, scratch):
+    """A poll goes on the curve once, however many times /status is fetched while it is current.
+
+    The page fetches on every poll and at least every 5 s between them; sampling per fetch put
+    each 10 s poll on the curve twice.
+    """
+    body = extract_function(script, "newPoll")
+    if body is None:
+        print("FAIL: newPoll() not found in index_html.h; this check needs updating")
+        return 1
+    harness = (
+        "const polledAt = {};\n"
+        + body
+        + """
+let bad = 0;
+const want = (got, exp, label) => { if (got !== exp) { console.error(`${label}: ${got}, want ${exp}`); bad++; } };
+// Poll at bridge second 1000. Fetched 2 s and 7 s later, then the next poll at 1010.
+want(newPoll('d:a', 1002, 2), true, 'first sight of a poll');
+want(newPoll('d:a', 1007, 7), false, 'same poll, fetched again');
+want(newPoll('d:a', 1008, 7), false, 'same poll, rounding moved it a second');
+want(newPoll('d:a', 1011, 1), true, 'the next poll');
+want(newPoll('d:b', 1011, 1), true, 'series are independent');
+want(newPoll('d:a', 1013, null), true, 'no age (older firmware): sample as before');
+want(newPoll('d:a', 5, 1), true, 'a reboot is a new poll');
+process.exit(bad === 0 ? 0 : 1);
+"""
+    )
+    return run_node("new poll", "new_poll.js", harness, scratch)
+
+
 def check_history_span(script, scratch):
     """The power curve is headed with the span it covers, not "Today".
 
-    At most 720 samples, one per refresh, is an hour or two of the page being open; a chart opened
+    At most 720 samples, one per poll, is an hour or two of the page being open; a chart opened
     at 14:00 read "Today" at 17:00 while it showed 15:30 onwards.
     """
     parts = []

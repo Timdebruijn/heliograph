@@ -360,7 +360,7 @@ async function getJson(url){
 // the curve. Capped, so a tab left open for a week cannot grow without bound.
 //
 // Each sample's time is kept beside it (histT), because the curve is headed with where it
-// starts. It was headed "Today" -- but at most 720 samples, one per refresh, is an hour or two of
+// starts. It was headed "Today" -- but at most 720 samples, one per poll, is an hour or two of
 // this page being open, and a chart opened at 14:00 still read "Today" at 17:00 while it showed
 // 15:30 onwards. Values and times are stored as ONE item, so a save cannot keep one half.
 const HMAX=720;
@@ -368,6 +368,23 @@ let hist={}, histT={};
 try{const h=JSON.parse(sessionStorage.getItem('hg_hist2')||'null');
   if(h&&typeof h.v==='object'&&h.v&&typeof h.t==='object'&&h.t){hist=h.v;histT=h.t}}catch(e){}
 let histSaveDue=0;
+/// The bridge-uptime second each series last took a sample from, so a poll goes on the curve once.
+///
+/// /status is fetched on every poll AND at least every 5 s between them, and recording on every
+/// fetch put each 10 s poll on the curve twice: a flat step per reading, half the span the 720
+/// samples were meant to cover, and a Live tab rebuilt every 5 s because the polyline moved
+/// (measured on the production bridge, 2026-11-30). `up - ago` names the poll a row comes from.
+function newPoll(key,up,ago){
+  if(up==null||ago==null)return true;   // older firmware, or no poll yet: sample as before
+  const at=up-ago;
+  // ponytail: both are whole seconds rounded down on the bridge, so one poll reads as `at` or
+  // at+1 and anything under 2 s apart is taken as the same poll. A 1-2 s poll interval is then
+  // sampled every other poll or so; still one point per real reading, never a repeat.
+  if(polledAt[key]!=null&&Math.abs(at-polledAt[key])<2)return false;
+  polledAt[key]=at;
+  return true;
+}
+const polledAt={};
 function record(key,watts,now=Date.now()){
   if(watts===null||watts===undefined)return;
   const a=hist[key]||(hist[key]=[]);
@@ -3273,9 +3290,15 @@ async function refreshOnce(){
     // the fleet rows need no per-device fetch. The sparkline series come from here too.
     const tot=S.totals||{}, fleet=S.devices||[];
     // Same question, same answer as the headline above it: see isFleet().
-    if(isFleet(S))record('all',tot.ac_power_w);
-    else record('all',(S.measurements&&S.measurements['ac.power.total']||{}).value);
-    for(const f of fleet)record('d:'+f.id,f.ac_power_w);
+    // One sample per POLL, not per fetch: see newPoll(). The total moves when any device was read.
+    const up=bb.uptime_seconds;
+    const moved=fleet.filter(f=>newPoll('d:'+f.id,up,f.last_successful_poll_seconds_ago));
+    const allMoved=fleet.length?moved.length>0:newPoll('all',up,(S.device||{}).last_successful_poll_seconds_ago);
+    if(allMoved){
+      if(isFleet(S))record('all',tot.ac_power_w);
+      else record('all',(S.measurements&&S.measurements['ac.power.total']||{}).value);
+    }
+    for(const f of moved)record('d:'+f.id,f.ac_power_w);
     saveHist();
     // /config, then /diagnostics (unauthenticated, and every tab shows something from it), but
     // NOT awaited: the first paint needs only /status, and on a fresh load these two used to
