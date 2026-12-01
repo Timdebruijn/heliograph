@@ -303,6 +303,7 @@ static void test_a_malformed_payload_is_refused_rather_than_half_decoded() {
         const char* what;
     };
     const Case cases[] = {
+        {"", "an empty payload"},
         {"CAC", "a code with no '=' and no value"},
         {"CAC=", "a code with '=' and nothing after it"},
         {"=1F3E", "a value with no code"},

@@ -194,6 +194,9 @@ ParseResult parseReply(const char* frame, size_t length, uint8_t expectedSender,
 
     const size_t payloadStart = markerAt + sizeof(kPayloadMarker) - 1;
     const size_t payloadEnd   = checksumAt - 1;  // the closing '|'
+    // The length floor above lets an empty payload through (19 is its exact size); it carries
+    // no reading, so it must not read as a device that answered.
+    if (payloadStart == payloadEnd) return ParseResult::Malformed;
     size_t       p            = payloadStart;
     while (p < payloadEnd) {
         // CODE
