@@ -956,6 +956,20 @@ static void test_taking_the_gateways_own_address_is_refused() {
     TEST_ASSERT_EQUAL_STRING("wifi.ip", e.field.c_str());
 }
 
+/// A gateway on the subnet is not enough: the network and broadcast addresses are not hosts, and
+/// a default route to either is accepted, stored and dead.
+static void test_a_gateway_on_the_network_or_broadcast_address_is_refused() {
+    ConfigError e;
+    for (const char* gw : {"192.168.1.255", "192.168.1.0"}) {
+        auto c         = staticConfig();
+        c.wifi.ip      = "192.168.1.50";
+        c.wifi.subnet  = "255.255.255.0";
+        c.wifi.gateway = gw;
+        TEST_ASSERT_FALSE(validate(c, e));
+        TEST_ASSERT_EQUAL_STRING("wifi.gateway", e.field.c_str());
+    }
+}
+
 /// THE quiet one. With no DNS the stack resolves nothing: the bridge boots, answers on its
 /// address, looks healthy -- and never syncs its clock, because pool.ntp.org is a name. Nothing
 /// throws. This is the only moment anyone is looking.
@@ -1753,6 +1767,7 @@ int main(int, char**) {
     RUN_TEST(test_an_unreachable_gateway_is_refused);
     RUN_TEST(test_the_network_and_broadcast_addresses_are_refused);
     RUN_TEST(test_taking_the_gateways_own_address_is_refused);
+    RUN_TEST(test_a_gateway_on_the_network_or_broadcast_address_is_refused);
     RUN_TEST(test_a_static_address_with_no_dns_is_refused_while_a_name_is_configured);
     RUN_TEST(test_no_dns_is_fine_when_nothing_is_configured_by_name);
     RUN_TEST(test_a_static_address_needs_an_ntp_server_even_with_use_dhcp_on);
