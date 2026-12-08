@@ -17,10 +17,10 @@
 :root{--bg:#141415;--card:#1b1b1d;--fg:#ededed;--dim:#a1a1a6;--line:#2c2c2f}
 @media(prefers-color-scheme:light){:root{--bg:#fafafa;--card:#fff;--fg:#171717;--dim:#5c5c61;--line:#e4e4e7}}
 *{box-sizing:border-box}
-body{margin:0;padding:24px;font:15px/1.55 system-ui,-apple-system,sans-serif;
+body{margin:0;padding:24px;font:0.9375rem/1.55 system-ui,-apple-system,sans-serif;
 background:var(--bg);color:var(--fg);display:flex;justify-content:center}
 .w{max-width:520px;width:100%}
-h1{font-size:20px;font-weight:600;margin:0 0 4px}
+h1{font-size:1.25rem;font-weight:600;margin:0 0 4px}
 b{font-weight:600}
 p.sub{color:var(--dim);margin:0 0 20px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}
@@ -28,8 +28,12 @@ ol{margin:8px 0 0;padding-left:20px;color:var(--dim)}
 li{margin-bottom:4px}
 esp-web-install-button{--esp-tools-button-color:var(--fg);--esp-tools-button-text-color:var(--bg);
   --esp-tools-button-border-radius:8px}
+/* ESP Web Tools turns the Connect button's outline off inside its shadow root, and keeps
+   :focus-visible there too, so the ring is drawn on the host, and only after a Tab: the host
+   matches :focus-within on a mouse click as well. */
+html[data-kbd] esp-web-install-button:focus-within{outline:2px solid var(--fg);outline-offset:2px;border-radius:8px}
 a{color:inherit;text-decoration-color:var(--dim);text-underline-offset:2px}
-.hint{font-size:13px;color:var(--dim);margin-top:12px}
+.hint{font-size:0.8125rem;color:var(--dim);margin-top:12px}
 </style>
 </head>
 <body><div class="w">
@@ -47,7 +51,7 @@ a{color:inherit;text-decoration-color:var(--dim);text-underline-offset:2px}
 
 <div class="card">
   <b>Install</b>
-  <label for="board" style="display:block;font-size:13px;color:var(--dim);margin:8px 0 4px">
+  <label for="board" style="display:block;font-size:0.8125rem;color:var(--dim);margin:8px 0 4px">
     Which board do you have? It is printed on the PCB.</label>
   <select id="board" autocomplete="off" style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit;margin-bottom:12px">
     <option value="rs485-can">Waveshare ESP32-S3-RS485-CAN</option>
@@ -74,6 +78,10 @@ const syncManifest = () =>
 board.addEventListener('change', syncManifest);
 window.addEventListener('pageshow', syncManifest);
 syncManifest();
+// Keyboard use, for the Connect button's focus ring (see the style above): on after a Tab, off
+// again at the next pointer press.
+addEventListener('keydown', e => { if (e.key === 'Tab') document.documentElement.dataset.kbd = ''; });
+addEventListener('pointerdown', () => { delete document.documentElement.dataset.kbd; });
 </script>
 
 <script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>

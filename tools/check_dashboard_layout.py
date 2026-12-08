@@ -24,6 +24,7 @@
 # a runner image that stops shipping Chrome shows up as a red check rather than as a layout
 # check that quietly stopped rendering anything.
 
+import html
 import json
 import pathlib
 import re
@@ -784,6 +785,37 @@ const tick=setInterval(async()=>{
 """
 
 
+# 400 % zoom of a 1280 by 1024 desktop: a viewport of 320 by 256. The widths above prove that
+# nothing scrolls sideways; this is the two things that fit and still hid: tabs past the end of a
+# row that scrolled, and the sign-in window's buttons under its bottom edge.
+ZOOM_JS = r"""
+(function(){
+const fail=[];
+const say=m=>fail.push(m);
+let tries=0;
+const tick=setInterval(async()=>{
+  if((!cfg||!S) && ++tries<=80) return;
+  clearInterval(tick);
+  try{
+    if(innerWidth!==320||innerHeight!==256) say('the viewport is '+innerWidth+' by '+innerHeight+', not 320 by 256');
+    for(const b of document.querySelectorAll('nav button')){
+      const r=b.getBoundingClientRect();
+      if(r.left<0||r.right>innerWidth) say('the '+b.textContent+' tab is outside the window');
+    }
+    askAuth(false);
+    await new Promise(r=>setTimeout(r,200));
+    const d=document.querySelector('#authdlg'), box=d.getBoundingClientRect();
+    for(const b of d.querySelectorAll('button')){
+      const r=b.getBoundingClientRect();
+      if(r.bottom>Math.min(box.bottom,innerHeight)+0.5) say('"'+b.textContent+'" is under the edge of the sign-in window: '+Math.round(r.bottom)+' of '+Math.round(box.bottom)+' in '+innerWidth+'x'+innerHeight);
+    }
+    d.close('cancel');
+  }catch(e){ say('the zoom assertions threw: '+e.message); }
+  document.title=fail.length?'LAYOUT-FAIL '+fail.join(' || '):'LAYOUT-OK';
+},25);
+})();
+"""
+
 # The Bridge tab, which is all configuration and two readouts that move on their own. Nothing
 # there needs rebuilding when the clock ticks -- and rebuilding it cost a ticked "include
 # passwords" box and a chosen backup file every few seconds, because innerHTML replaces the
@@ -1008,6 +1040,21 @@ def build_page(stripped: str, stub: str, battery: str, extra_js: str) -> str:
     return page.replace("</body>", f"<script>{extra_js}</script></body>", 1)
 
 
+def framed(page: str, width: int, height: int) -> str:
+    """The page in an iframe of exactly width by height, its verdict copied to the top title.
+
+    Headless Chrome will not make a window narrower than 500 px, so a viewport of 320 by 256
+    -- a desktop at 400 % zoom -- exists only inside a frame.
+    """
+    doc = html.escape(page, quote=True)
+    return (
+        "<!DOCTYPE html><html><head><title></title></head><body style=margin:0>"
+        f'<iframe style="border:0;width:{width}px;height:{height}px" srcdoc="{doc}"></iframe>'
+        "<script>setInterval(()=>{const t=frames[0].document.title;"
+        "if(t.startsWith('LAYOUT-'))document.title=t},25)</script></body></html>"
+    )
+
+
 def render(chrome: str, page: str, width: int, scratch: str, tag: str) -> str:
     path = pathlib.Path(scratch) / f"page-{tag}.html"
     path.write_text(page, encoding="utf-8")
@@ -1196,6 +1243,12 @@ def main() -> int:
         page = build_page(stripped, stub, BATTERY_STATE, INTEGRATIONS_JS)
         verdict = render(chrome, page, 1000, scratch, "int")
         status |= report("integrations still reports what changed", verdict)
+
+        page = build_page(stripped, stub, BATTERY_STATE, ZOOM_JS)
+        verdict = render(chrome, framed(page, 320, 256), 1000, scratch, "zoom")
+        status |= report(
+            "at 400 % zoom every tab and the sign-in buttons are in view", verdict
+        )
 
         page = build_page(stripped, stub, BATTERY_STATE, SAVE_JS)
         verdict = render(chrome, page, 1000, scratch, "save")
