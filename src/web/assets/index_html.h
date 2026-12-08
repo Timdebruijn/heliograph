@@ -426,7 +426,11 @@ function histSpan(key,now=Date.now()){
 /// curve rather than flattening it.
 function spark(key,w,h,opts={}){
   const a=hist[key]||[];
-  if(a.length<2)return `<div class="hint" style="height:${h}px">Collecting…</div>`;
+  // Two readings make a line, and a new tab starts with none (the curve lives in this tab's
+  // sessionStorage), so say why the chart is empty rather than look broken. No promise of WHEN:
+  // a sleeping or silent inverter records nothing (record() skips null watts). The fleet rows
+  // are 34 px high and 90-150 px wide, where only the short word fits.
+  if(a.length<2)return `<div class="hint" style="height:${h}px">${h<50?'Collecting…':'No line yet: this tab draws it from its own readings, and needs two.'}</div>`;
   const max=Math.max(...a,1)*1.08, pad=2;
   const pts=a.map((y,i)=>((i/(a.length-1))*w).toFixed(1)+','+(h-pad-(y/max)*(h-pad)).toFixed(1));
   return `<svg class="spark" width="100%" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
