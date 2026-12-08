@@ -251,20 +251,27 @@ function togglePanel(id){
 // Every repaint replaces innerHTML, and the element that had the focus goes with it: the browser
 // drops the focus to <body>, and a keyboard or screen-reader user starts again from the top of
 // the page. It happened on every panel's own Change button, because togglePanel() repaints the
-// tab, and every few seconds on any link or button on Live and in the log on Health (a11y
-// audit, 2026-12-08). There are some twenty innerHTML sites, so instead of teaching each one to
-// put the focus back, one observer notices the moment it is lost and moves it to the same
-// control in the new markup. "The same" is decided by what survives a repaint -- an id, a
-// data-act/data-val pair or an inline handler -- and not by the label, which does not:
-// "Change" becomes "Close" in the very repaint that drops the focus.
-let focusWas=null, focusNext=null;
+// tab, and every few seconds on any link or button on Live (a11y audit, 2026-12-08). There are
+// some twenty innerHTML sites, so instead of teaching each one to put the focus back, one
+// observer notices the moment it is lost and moves it to the same control in the new markup.
+// "The same" is decided by what survives a repaint -- an id, a data-act/data-val pair, an inline
+// handler or a real href -- and not by the label, which does not: "Change" becomes "Close" in
+// the very repaint that drops the focus. A control that went away for good (Save or Cancel in
+// a panel that closed) hands the focus to the button that opens that panel.
+//
+// Only focus lost to a repaint counts. Focus the reader gave up -- a click on plain text, or a
+// browser that does not focus buttons on click -- clears focusWas (see the focusout listener),
+// or the next repaint would pull the focus back onto a control they had left (review,
+// 2026-12-08).
+let focusWas=null, focusNext=null, lastPanel=null;
 const toggleFor=id=>b=>b.getAttribute('data-act')==='panel'&&b.getAttribute('data-val')===id;
 function sameControl(el){
   const tag=el.tagName, act=el.getAttribute('data-act'), val=el.getAttribute('data-val'),
-    on=el.getAttribute('onclick');
+    on=el.getAttribute('onclick'), href=el.getAttribute('href');
   if(el.id)return b=>b.id===el.id;
   if(act)return b=>b.tagName===tag&&b.getAttribute('data-act')===act&&b.getAttribute('data-val')===val;
   if(on)return b=>b.tagName===tag&&b.getAttribute('onclick')===on;
+  if(href&&href!=='#')return b=>b.tagName===tag&&b.getAttribute('href')===href;
   return null;
 }
 const inView=el=>!!el&&el.getClientRects().length>0;
@@ -273,18 +280,33 @@ function keepFocus(){
   // so a toggle added later cannot forget it.
   document.querySelectorAll('[data-act="panel"]').forEach(b=>
     b.setAttribute('aria-expanded',String(b.getAttribute('data-val')===panel)));
-  const was=focusWas;
+  if(panel)lastPanel=panel;
+  // Taken now, whatever happens below: a focusNext left over from a close that did not lose the
+  // focus must not steer some later, unrelated repaint.
+  const next=focusNext, was=focusWas;
+  focusNext=null;
   if(!was||(was.isConnected&&inView(was))||document.activeElement!==document.body)return;
   if(document.querySelector('dialog[open]'))return;  // a modal manages its own focus
+  const same=sameControl(was);
+  // Nothing to recognise it by -- the off-screen textarea a copy uses, say. Leave the focus be.
+  if(!same&&!next)return;
   const find=match=>match?[...document.querySelectorAll('a,button,input,select,textarea,[tabindex]')]
     .find(b=>match(b)&&inView(b)):null;
   // Last resort is the tab's own button, never <body>: from there Tab leads into the tab.
-  const to=find(focusNext)||find(sameControl(was))||(panel?find(toggleFor(panel)):null)||
+  const to=find(next)||find(same)||(lastPanel?find(toggleFor(lastPanel)):null)||
     find(b=>b.matches('nav button')&&b.dataset.t===tab);
-  focusNext=null;
   if(to)to.focus({preventScroll:true});
 }
 document.addEventListener('focusin',e=>{focusWas=e.target});
+// Checked a task later, not in the handler: Chrome fires focusout while it removes the focused
+// node, when that node still counts as connected, and clearing focusWas there undid the whole
+// mechanism (measured, 2026-12-08). By the next task the observer has run and a removed node
+// reads as removed; a node still in the page with the focus on <body> was let go of.
+document.addEventListener('focusout',e=>{
+  const t=e.target;
+  if(!e.relatedTarget)setTimeout(()=>{
+    if(focusWas===t&&t.isConnected&&document.activeElement===document.body)focusWas=null},0);
+});
 new MutationObserver(keepFocus).observe(document.body,{childList:true,subtree:true});
 
 // Attribute-borne DATA, never attribute-borne CODE. The browser HTML-decodes an attribute

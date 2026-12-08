@@ -784,10 +784,6 @@ const tick=setInterval(async()=>{
 """
 
 
-# The Bridge tab, which is all configuration and two readouts that move on their own. Nothing
-# there needs rebuilding when the clock ticks -- and rebuilding it cost a ticked "include
-# passwords" box and a chosen backup file every few seconds, because innerHTML replaces the
-# elements underneath it and takes everything not in cfg with them.
 # A repaint replaces innerHTML, and the control that had the keyboard focus goes with it: the
 # browser drops the focus to <body> and a keyboard or screen-reader user starts over at the top.
 # Three ways it happened (a11y audit, 2026-12-08), each asserted on the control that must hold
@@ -795,7 +791,8 @@ const tick=setInterval(async()=>{
 # would also satisfy:
 #   opening a panel: the toggle keeps it, now saying it is expanded;
 #   closing it with Cancel: it goes back to that toggle, which says it is collapsed;
-#   the timer redrawing Live: the link that had it still has it.
+#   the timer redrawing Live: the link that had it still has it;
+#   and the reverse: focus the reader let go of is not pulled back by the next redraw.
 FOCUS_JS = r"""
 (function(){
 const fail=[];
@@ -833,6 +830,9 @@ const tick=setInterval(async()=>{
       const now=document.querySelector('#live a');
       if(now===link) say('Live was not redrawn, so this proves nothing');
       else if(document.activeElement!==now) say('the Live redraw left the focus on '+where());
+      now.blur();await new Promise(r=>setTimeout(r,20));
+      drawn.live=null;paintTick();await tick0();
+      if(document.activeElement!==document.body) say('a redraw took the focus back after the reader let go of it: '+where());
     }
   }catch(e){ say('the focus assertions threw: '+e.message); }
   document.title=fail.length?'LAYOUT-FAIL '+fail.join(' || '):'LAYOUT-OK';
@@ -841,6 +841,10 @@ const tick=setInterval(async()=>{
 """
 
 
+# The Bridge tab, which is all configuration and two readouts that move on their own. Nothing
+# there needs rebuilding when the clock ticks -- and rebuilding it cost a ticked "include
+# passwords" box and a chosen backup file every few seconds, because innerHTML replaces the
+# elements underneath it and takes everything not in cfg with them.
 BRIDGE_JS = r"""
 (function(){
 const fail=[];

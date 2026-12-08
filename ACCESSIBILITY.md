@@ -30,7 +30,7 @@ Not part of these assessments:
 - Every field has a visible label tied to it, except three selects (see below). Password fields carry the right `autocomplete` tokens, and pasting into them works.
 - The admin sign-in is a native modal dialog with a name: the focus goes to the password field, Tab stays inside the dialog, Escape closes it and the focus returns to the button that opened it. A refused password is announced.
 - What an action did is announced: saving, refusing, restoring and copying go through two live regions that exist from the moment the page loads, and the same message twice is read twice. Progress of a firmware upload is a progress bar with a name and a value.
-- The focus stays where it was when the dashboard redraws: a panel's button keeps it when the panel opens and gets it back when the panel closes, and says whether its panel is open; a link or button on Live or Health keeps it through a refresh.
+- The focus stays where it was when the dashboard redraws: a panel's button keeps it when the panel opens and gets it back when the panel closes, and says whether its panel is open; a link or button on Live keeps it through a refresh, and a refresh never takes the focus back from somewhere you moved it.
 - Typing is never interrupted: the dashboard refreshes its readings up to once a second, but leaves a field that is being typed in, an open select and selected text alone.
 - Text is at least 4.5 to 1 against its background in both themes. The interface follows the system's light or dark theme.
 - Every view that was measured fits a window 320 px wide, which is what a desktop shows at 400 % zoom, without scrolling sideways, and nothing is cut off with the wider text spacing of WCAG 1.4.12.
