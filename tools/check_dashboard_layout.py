@@ -788,6 +788,59 @@ const tick=setInterval(async()=>{
 # there needs rebuilding when the clock ticks -- and rebuilding it cost a ticked "include
 # passwords" box and a chosen backup file every few seconds, because innerHTML replaces the
 # elements underneath it and takes everything not in cfg with them.
+# A repaint replaces innerHTML, and the control that had the keyboard focus goes with it: the
+# browser drops the focus to <body> and a keyboard or screen-reader user starts over at the top.
+# Three ways it happened (a11y audit, 2026-12-08), each asserted on the control that must hold
+# the focus afterwards -- not merely "not body", which a focus thrown onto any random button
+# would also satisfy:
+#   opening a panel: the toggle keeps it, now saying it is expanded;
+#   closing it with Cancel: it goes back to that toggle, which says it is collapsed;
+#   the timer redrawing Live: the link that had it still has it.
+FOCUS_JS = r"""
+(function(){
+const fail=[];
+const say=m=>fail.push(m);
+const tick0=()=>new Promise(r=>setTimeout(r,0));  // the observer runs after the repaint
+const where=()=>{const a=document.activeElement;return a===document.body?'body':a.tagName+' '+JSON.stringify(a.textContent.trim().slice(0,30))};
+let tries=0;
+const tick=setInterval(async()=>{
+  if(!cfg && ++tries<=80) return;
+  clearInterval(tick);
+  try{
+    goTab('int');
+    await new Promise(r=>setTimeout(r,200));
+    const toggle=()=>document.querySelector('[data-act="panel"][data-val="mqtt"]');
+    if(!toggle()) say('no MQTT toggle on Integrations');
+    else{
+      toggle().focus();toggle().click();await tick0();
+      if(document.activeElement!==toggle()) say('opening the MQTT panel left the focus on '+where());
+      else if(toggle().getAttribute('aria-expanded')!=='true') say('the open MQTT toggle does not say it is expanded');
+      const cancel=[...document.querySelectorAll('#int button')].find(b=>b.textContent.trim()==='Cancel');
+      if(!cancel) say('no Cancel in the open MQTT panel');
+      else{
+        cancel.focus();cancel.click();await tick0();
+        if(document.activeElement!==toggle()) say('Cancel left the focus on '+where()+', not on the toggle that opened the panel');
+        else if(toggle().getAttribute('aria-expanded')!=='false') say('the closed MQTT toggle does not say it is collapsed');
+      }
+    }
+    goTab('live');
+    await new Promise(r=>setTimeout(r,200));
+    const link=document.querySelector('#live a');
+    if(!link) say('no link on Live to hold the focus');
+    else{
+      link.focus();
+      drawn.live=null;paintTick();await tick0();  // force the redraw the timer would do
+      const now=document.querySelector('#live a');
+      if(now===link) say('Live was not redrawn, so this proves nothing');
+      else if(document.activeElement!==now) say('the Live redraw left the focus on '+where());
+    }
+  }catch(e){ say('the focus assertions threw: '+e.message); }
+  document.title=fail.length?'LAYOUT-FAIL '+fail.join(' || '):'LAYOUT-OK';
+},25);
+})();
+"""
+
+
 BRIDGE_JS = r"""
 (function(){
 const fail=[];
@@ -1188,6 +1241,10 @@ def main() -> int:
         page = build_page(stripped, stub, BATTERY_STATE, BRIDGE_JS)
         verdict = render(chrome, page, 1000, scratch, "bridge")
         status |= report("bridge tab keeps what you typed", verdict)
+
+        page = build_page(stripped, stub, BATTERY_STATE, FOCUS_JS)
+        verdict = render(chrome, page, 1000, scratch, "focus")
+        status |= report("a repaint keeps the keyboard focus", verdict)
 
         page = build_page(stripped, stub, BATTERY_STATE, HEALTH_JS)
         verdict = render(chrome, page, 1000, scratch, "health")

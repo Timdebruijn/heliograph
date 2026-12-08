@@ -239,7 +239,53 @@ function goTab(name){
 }
 /// Opens/closes an in-card panel. One at a time: two open forms on one screen is how a value
 /// gets typed into the wrong section.
-function togglePanel(id){panel=panel===id?null:id;devDraft=null;paint()}
+function togglePanel(id){
+  const next=panel===id?null:id;
+  // Closing takes the control that closed it (Cancel, or the toggle itself) away with the
+  // panel's markup, so the focus goes back to the button that opened it. See keepFocus below.
+  focusNext=panel&&next===null?toggleFor(panel):null;
+  panel=next;devDraft=null;paint();
+}
+
+// ---------------- keeping the keyboard focus ----------------
+// Every repaint replaces innerHTML, and the element that had the focus goes with it: the browser
+// drops the focus to <body>, and a keyboard or screen-reader user starts again from the top of
+// the page. It happened on every panel's own Change button, because togglePanel() repaints the
+// tab, and every few seconds on any link or button on Live and in the log on Health (a11y
+// audit, 2026-12-08). There are some twenty innerHTML sites, so instead of teaching each one to
+// put the focus back, one observer notices the moment it is lost and moves it to the same
+// control in the new markup. "The same" is decided by what survives a repaint -- an id, a
+// data-act/data-val pair or an inline handler -- and not by the label, which does not:
+// "Change" becomes "Close" in the very repaint that drops the focus.
+let focusWas=null, focusNext=null;
+const toggleFor=id=>b=>b.getAttribute('data-act')==='panel'&&b.getAttribute('data-val')===id;
+function sameControl(el){
+  const tag=el.tagName, act=el.getAttribute('data-act'), val=el.getAttribute('data-val'),
+    on=el.getAttribute('onclick');
+  if(el.id)return b=>b.id===el.id;
+  if(act)return b=>b.tagName===tag&&b.getAttribute('data-act')===act&&b.getAttribute('data-val')===val;
+  if(on)return b=>b.tagName===tag&&b.getAttribute('onclick')===on;
+  return null;
+}
+const inView=el=>!!el&&el.getClientRects().length>0;
+function keepFocus(){
+  // A disclosure button says whether its panel is open. Set here rather than in each template,
+  // so a toggle added later cannot forget it.
+  document.querySelectorAll('[data-act="panel"]').forEach(b=>
+    b.setAttribute('aria-expanded',String(b.getAttribute('data-val')===panel)));
+  const was=focusWas;
+  if(!was||(was.isConnected&&inView(was))||document.activeElement!==document.body)return;
+  if(document.querySelector('dialog[open]'))return;  // a modal manages its own focus
+  const find=match=>match?[...document.querySelectorAll('a,button,input,select,textarea,[tabindex]')]
+    .find(b=>match(b)&&inView(b)):null;
+  // Last resort is the tab's own button, never <body>: from there Tab leads into the tab.
+  const to=find(focusNext)||find(sameControl(was))||(panel?find(toggleFor(panel)):null)||
+    find(b=>b.matches('nav button')&&b.dataset.t===tab);
+  focusNext=null;
+  if(to)to.focus({preventScroll:true});
+}
+document.addEventListener('focusin',e=>{focusWas=e.target});
+new MutationObserver(keepFocus).observe(document.body,{childList:true,subtree:true});
 
 // Attribute-borne DATA, never attribute-borne CODE. The browser HTML-decodes an attribute
 // value before the JS parser compiles an inline handler, so a quote that esc() turned into
@@ -1027,7 +1073,7 @@ function paintInverters(timer){
         configured!==invIds.length?` of ${esc(configured)} configured`:''}`}</div>
       <div class="hint">All on the onboard RS485 bus, polled in turn. Up to ${esc(b.max_devices||8)}.</div></div>
     <div class="acts" style="margin:0">
-      <button onclick="togglePanel('wiz')">${panel==='wiz'?'Close':'Find inverters'}</button>
+      <button data-act="panel" data-val="wiz">${panel==='wiz'?'Close':'Find inverters'}</button>
       <button class="alt" onclick="addExtra()">Add one by hand</button>
     </div></div>`;
   if(panel==='wiz')h+=`<div class="card" style="margin-top:12px" id="wizcard">${wizardHtml()}</div>`;
@@ -1056,7 +1102,7 @@ function paintInverters(timer){
         </div>
         <div style="border:1px solid var(--line);border-radius:8px;padding:12px 16px">
           <div class="between"><b>2 · A and B swapped</b>
-            <button class="alt sm" onclick="togglePanel('cap')">${panel==='cap'?'Close':'Record the raw bus'}</button></div>
+            <button class="alt sm" data-act="panel" data-val="cap">${panel==='cap'?'Close':'Record the raw bus'}</button></div>
           <div class="hint">The single most common cause, and swapping them back cannot damage anything — sometimes labelled D+ / D−. A recording with bytes but no valid checksum means the line speed is wrong instead; one with nothing at all points back at the wiring. Connect the ground too: without a shared reference the bus can stay silent however the data wires are arranged.</div>
           ${panel==='cap'?captureHtml():''}
         </div>
@@ -1159,7 +1205,7 @@ function paintInverters(timer){
   const c=cfg||{};
   h+=`<div class="card" style="margin-top:12px">
     <div class="between"><div><b>Bus &amp; polling</b> <span class="tag warn">changes here need a restart</span></div>
-      <button class="alt sm" onclick="togglePanel('bus')">${panel==='bus'?'Close':'Change'}</button></div>
+      <button class="alt sm" data-act="panel" data-val="bus">${panel==='bus'?'Close':'Change'}</button></div>
     <div class="hint">${c.serial?`${esc(c.serial.baud_rate)} ${esc(c.serial.data_bits)}${esc(String(c.serial.parity||'n')[0].toUpperCase())}${esc(c.serial.stop_bits)}, ${c.serial.override?'<b>overridden here</b>':'set by the driver'}`:'—'} · polling every ${esc((c.polling||{}).interval_seconds??10)} s. Only override the line when discovery found a device at a profile the driver does not lead with — otherwise the driver decides, and that is right for almost every install.</div>
     ${panel==='bus'?busForm(c):''}
   </div>`;
@@ -1308,7 +1354,7 @@ function paintInt(){
       <div class="fact"><div class="k">Base topic</div><div><code>${esc(c.mqtt.base_topic)}</code></div></div>
       <div class="fact"><div class="k">Publishes refused</div><div>${esc(diag&&diag.mqtt_publish_failure_total!=null?diag.mqtt_publish_failure_total:'—')}</div></div>
     </div>
-    <div class="acts"><button class="alt sm" onclick="togglePanel('mqtt')">${panel==='mqtt'?'Close':'Change MQTT settings'}</button></div>
+    <div class="acts"><button class="alt sm" data-act="panel" data-val="mqtt">${panel==='mqtt'?'Close':'Change MQTT settings'}</button></div>
     ${panel==='mqtt'?mqttForm(c):''}
   </div>
   <div class="card">
@@ -1319,7 +1365,7 @@ function paintInt(){
     <table><tr><th style="width:96px">Unit id</th><th>Inverter</th></tr>
       ${units.map((f,i)=>`<tr><td>${esc(Number(c.modbus.unit_id)+i)}</td><td>${esc(f.label||f.id)}</td></tr>`).join('')}
     </table>
-    <div class="acts"><button class="alt sm" onclick="togglePanel('modbus')">${panel==='modbus'?'Close':'Change Modbus settings'}</button></div>
+    <div class="acts"><button class="alt sm" data-act="panel" data-val="modbus">${panel==='modbus'?'Close':'Change Modbus settings'}</button></div>
     ${panel==='modbus'?modbusForm(c):''}
   </div>
   <div class="card">
@@ -1638,7 +1684,7 @@ function paintBridge(){
   h+=`<div class="stack" style="margin-top:${pending.length?'12px':'0'}">
   <div class="card">
     <div class="between"><b>Network</b>
-      <button class="alt sm" onclick="togglePanel('net')">${panel==='net'?'Close':'Change'}</button></div>
+      <button class="alt sm" data-act="panel" data-val="net">${panel==='net'?'Close':'Change'}</button></div>
     <div class="cols" style="margin-top:12px">
       <div class="fact"><div class="k">WiFi</div><div>${esc(c.wifi.ssid||'—')}<span id="bridge_wifi"></span></div></div>
       <div class="fact"><div class="k">Address</div><div>${c.wifi.ip?esc(c.wifi.ip)+' (static)':'automatic (DHCP)'}</div></div>
@@ -1648,7 +1694,7 @@ function paintBridge(){
   </div>
   <div class="card">
     <div class="between"><b>Access &amp; safety</b>
-      <button class="alt sm" onclick="togglePanel('access')">${panel==='access'?'Close':'Change'}</button></div>
+      <button class="alt sm" data-act="panel" data-val="access">${panel==='access'?'Close':'Change'}</button></div>
     <div class="note ${c.security.read_only_mode!==false?'ok':''}" style="${c.security.read_only_mode===false?'border-color:var(--warn)':''}">
       <span class="dot ${c.security.read_only_mode!==false?'ok':'warn'}"></span>
       <span>${c.security.read_only_mode!==false
@@ -1668,7 +1714,7 @@ function paintBridge(){
     <div class="hint"><b>Off by default, and think before turning it on.</b> With it on the file holds those passwords in plain text, and it will sit in your downloads folder, sync to whatever cloud drive is watching it, and be the obvious thing to attach to a bug report. Without them a restore onto <i>this</i> bridge still works — an absent password means keep the one it already has. Even so the file names your WiFi network, the broker and both usernames: treat it as private either way.</div>
     <div class="acts">
       <button class="alt sm" onclick="downloadBackup()">Download backup</button>
-      <button class="alt sm" onclick="togglePanel('restore')">${panel==='restore'?'Close':'Restore from a file'}</button>
+      <button class="alt sm" data-act="panel" data-val="restore">${panel==='restore'?'Close':'Restore from a file'}</button>
       <button class="alt sm" style="color:var(--dim)" onclick="undoRestore()">Undo the last restore</button>
     </div>
     <div id="bk_msg" class="msg hide"></div>
@@ -1686,7 +1732,7 @@ function paintBridge(){
     <div class="hint">The check runs in <b>this browser</b>: it fetches one small file from the project's GitHub Pages site and compares it with the version this bridge reports. The bridge never opens a connection to the internet for it.</div>
     <div class="acts">
       <button class="alt sm" onclick="manualCheck()">Check now</button>
-      <button class="alt sm" onclick="togglePanel('ota')">${panel==='ota'?'Close':'Install a .bin by hand'}</button>
+      <button class="alt sm" data-act="panel" data-val="ota">${panel==='ota'?'Close':'Install a .bin by hand'}</button>
       <button class="alt sm" onclick="reboot('#fw_msg')">Restart bridge</button>
     </div>
     <div id="fw_msg" class="msg hide"></div>
