@@ -91,8 +91,9 @@ answer at once and their replies collide. Read
 looks like and why it works on the bench and fails in the roof.
 
 > **Several inverters on one bus are polled in turn**, up to eight, each with its own address.
-> They are all set up on the **Inverters** tab: *Find inverters* runs the wizard, *Add one by hand*
-> adds a row — one row per inverter, each with its own driver and whatever that driver needs to address it.
+> They are all set up on the **Inverters** tab: *Find inverters* runs the wizard, *Add one by
+> hand* adds a row — one row per inverter, each with its own driver and whatever that driver
+> needs to address it.
 > The page refuses to save a row with no driver, an unset register map, or an address already
 > in use, because all three are mistakes the firmware can only report as a log line at boot.
 > Save, then restart. Afterwards the **Inverters** tab lists every inverter that is actually being
@@ -132,9 +133,9 @@ looks like and why it works on the bench and fails in the roof.
 - **From source:** `pio run -e waveshare-rs485-can` (or the environment for your board), then
   flash `.pio/build/waveshare-rs485-can/firmware.factory.bin`.
 
-Already running Heliograph? Update over the air instead — on the **Bridge** tab, *Firmware* card,
-*Install a .bin by hand* with the release's `heliograph-<version>-<board>.bin`. **Settings survive an over-the-air update;
-a factory flash erases them.**
+Already running Heliograph? Update over the air instead — on the **Bridge** tab, *Firmware*
+card, *Install a .bin by hand* with the release's `heliograph-<version>-<board>.bin`.
+**Settings survive an over-the-air update; a factory flash erases them.**
 
 ## 3. Connect it to your WiFi
 
@@ -207,10 +208,10 @@ terminators go — read [docs/rs485-bus.md](rs485-bus.md) **before** you buy cab
 
 ## 5. Find your inverter
 
-Open the dashboard and run the wizard on the **Inverters** tab: *Find inverters*. It tries the supported
-protocols and proposes a driver. It identifies the **protocol**, not the model — so a driver
-that ships several register maps still needs the map chosen, and the wizard's confirm step
-asks for it.
+Open the dashboard and run the wizard on the **Inverters** tab: *Find inverters*. It tries the
+supported protocols and proposes a driver. It identifies the **protocol**, not the model — so a
+driver that ships several register maps still needs the map chosen, and the wizard's confirm
+step asks for it.
 
 The wizard offers two modes. **Quick** tries each driver at its own default address, which is
 what you want for one inverter. **Extended** additionally sweeps addresses 1–8, which is slower
@@ -229,10 +230,9 @@ and is how you check that the addresses you assigned to several inverters actual
 5. **Check the unit id.** Most vendors ship 1 — GoodWe ships this family at **247**, and a
    wrong address looks exactly like a wiring fault. Extended discovery finds it for you.
 6. **Then turn the log level up to `trace`** in the *Log* card on the **Health** tab and watch
-   the lines below it. It
-   shows exactly what is being sent and whether anything comes back, which separates "my wiring
-   is wrong" from "it replied and we could not read it" — a distinction worth having before you
-   open an issue.
+   the lines below it. They show exactly what is being sent and whether anything comes back,
+   which separates "my wiring is wrong" from "it replied and we could not read it" — a
+   distinction worth having before you open an issue.
 
 <p align="center">
   <img src="images/discovery.png" width="480" alt="The Discovery wizard stepping through mode, probing, candidates, confirm, bus check and save">
@@ -242,9 +242,9 @@ and is how you check that the addresses you assigned to several inverters actual
 
 ## 6. Connect your tooling
 
-MQTT and Home Assistant discovery are configured on the **Integrations** tab; enable MQTT, point it at
-your broker, and the entities appear in Home Assistant by themselves. Modbus TCP listens on
-port 502, Prometheus scrapes `/metrics`, and the JSON API lives under `/api/v1/`.
+MQTT and Home Assistant discovery are configured on the **Integrations** tab; enable MQTT, point
+it at your broker, and the entities appear in Home Assistant by themselves. Modbus TCP listens
+on port 502, Prometheus scrapes `/metrics`, and the JSON API lives under `/api/v1/`.
 
 ---
 

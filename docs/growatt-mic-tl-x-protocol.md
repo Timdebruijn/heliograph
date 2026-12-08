@@ -230,16 +230,15 @@ address in turn and confirm exactly one answers, at the address you expect.
    something else, run **extended** discovery (quick only tries the first profile) and the
    wizard stores the line settings that answered.
 3. Configure the driver: `modbus_profile`, register map `mic_tl_x`, `unit_id` as set in step 1.
-   Both are fields in the discovery wizard's confirm step, and in the inverter's settings on the
-   **Inverters** tab. The
-   wizard offers back whatever is already stored, so re-running it does not undo a working
-   setup — but on a fresh bridge the map starts unset and the step cannot be completed until
-   you pick one. That is deliberate: getting the map wrong is the one mistake here that does
-   not announce itself. See the warning below.
+   Both are fields in the discovery wizard's confirm step, and under *Name, driver and address*
+   on the inverter's card on the **Inverters** tab. The wizard offers back whatever is already
+   stored, so re-running it does not undo a working setup — but on a fresh bridge the map starts
+   unset and the step cannot be completed until you pick one. That is deliberate: getting the
+   map wrong is the one mistake here that does not announce itself. See the warning below.
 
-   > **For the second and third unit**, add a row each with *Add one by hand* on the **Inverters** tab: same
-   > driver and register map, its own `unit_id`. Save and restart. Over the API it is the same
-   > field, and sending the array replaces it:
+   > **For the second and third unit**, add a row each with *Add one by hand* on the
+   > **Inverters** tab: same driver and register map, its own `unit_id`. Save and restart. Over
+   > the API it is the same field, and sending the array replaces it:
    >
    > ```
    > curl -u admin:PASSWORD -X PATCH http://<bridge>/api/v1/config \
@@ -305,9 +304,9 @@ address in turn and confirm exactly one answers, at the address you expect.
 > Two consequences for checking your work. The wizard's own bus check **cannot** confirm the map:
 > it displays exactly the AC power figure that coincides. Neither can the raw dump in step 4 —
 > the dump is raw registers, byte-identical under either map, so it confirms the addresses in the
-> TOML rather than which map is configured. Compare the **published measurements**: the
-> bridge's **Inverters** tab lists every polled inverter with its measurement count in the header,
-> side by side — twelve means `mic_tl_x`, two means `sph`. Same data at
+> TOML rather than which map is configured. Compare the **published measurements**: on the
+> bridge's **Inverters** tab each inverter's card has an *All N readings* button, side by side —
+> twelve means `mic_tl_x`, two means `sph`. Same data at
 > `GET /api/v1/devices/<id>/measurements`.
 6. Confirm the two odd scales specifically — frequency should read ~50.0 Hz (not 5.0 or
    500.0), and operating hours should be plausible for the age of the unit.
