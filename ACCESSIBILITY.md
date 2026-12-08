@@ -1,6 +1,6 @@
 # Accessibility statement for Heliograph
 
-This statement covers the three web interfaces of Heliograph: the dashboard that a bridge serves, the setup portal it serves while it has no WiFi, and the web installer on GitHub Pages. It follows the structure of the [W3C accessibility statement](https://www.w3.org/WAI/planning/statements/) and describes Heliograph v0.40.0.
+This statement covers the three web interfaces of Heliograph: the dashboard that a bridge serves, the setup portal it serves while it has no WiFi, and the web installer on GitHub Pages. It follows the structure of the [W3C accessibility statement](https://www.w3.org/WAI/planning/statements/) and describes Heliograph v0.40.1.
 
 ## Conformance status
 
@@ -12,7 +12,7 @@ This is a self-evaluation. Nobody outside the project has audited Heliograph.
 
 On 6 November 2026 the three interfaces, then v0.32.0, were audited against all 55 level A and AA criteria of WCAG 2.2: by reading the source, with automated checks (axe-core) in Chrome, with scripted keyboard walks through every tab, and with measurements of contrast and layout at 320 px, in the light and the dark theme, in forced colours and with a deuteranopia simulation. Two of its findings were fixed in v0.33.1: a "Saved." confirmation that the next repaint wiped before anyone could read it, and result messages that were shown but never announced.
 
-On 8 December 2026 the interfaces, then v0.40.0 (commit `12bc0ec`), were audited again in the same way, now also at 768 and 1024 px and with the open states of the dashboard (the add-inverter wizard, the device editor, the MQTT and network settings) measured as well as the five tabs. It counted 15 of the 55 criteria as not met, 28 as met, 11 as not applicable and one, the wording of error messages that come from the firmware, as not tested. Most of the 15 fail in one or two places. Fixes for part of them followed in v0.40.1: they were checked with scripted scenarios in `tools/check_dashboard_layout.py` and by hand in Chrome, not with a new audit. The list below is what is left.
+On 8 December 2026 the interfaces, then v0.40.0 (commit `12bc0ec`), were audited again in the same way, now also at 768 and 1024 px and with the open states of the dashboard (the add-inverter wizard, the device editor, the MQTT and network settings) measured as well as the five tabs. It counted 15 of the 55 criteria as not met, 28 as met, 11 as not applicable and one, the wording of error messages that come from the firmware, as not tested. Most of the 15 fail in one or two places. Fixes for part of them followed in v0.40.1: they were checked with scripted scenarios in `tools/check_dashboard_layout.py` and by hand in Chrome, not with a new audit. The list under Known limitations is what is left.
 
 The dashboard was measured against the demo fleet in `tools/demo_fleet.js`, served by `tools/preview_web.py`: one single-phase inverter, one three-phase hybrid with a battery and one inverter that never answered. The setup portal was measured in its first-run mode, with no password set.
 
