@@ -30,6 +30,7 @@ Not part of these assessments:
 - Every field has a visible label tied to it, except three selects (see below). Password fields carry the right `autocomplete` tokens, and pasting into them works.
 - The admin sign-in is a native modal dialog with a name: the focus goes to the password field, Tab stays inside the dialog, Escape closes it and the focus returns to the button that opened it. A refused password is announced.
 - What an action did is announced: saving, refusing, restoring and copying go through two live regions that exist from the moment the page loads, and the same message twice is read twice. Progress of a firmware upload is a progress bar with a name and a value.
+- The focus stays where it was when the dashboard redraws: a panel's button keeps it when the panel opens and gets it back when the panel closes, and says whether its panel is open; a link or button on Live keeps it through a refresh, and a refresh never takes the focus back from somewhere you moved it.
 - Typing is never interrupted: the dashboard refreshes its readings up to once a second, but leaves a field that is being typed in, an open select and selected text alone.
 - Text is at least 4.5 to 1 against its background in both themes. The interface follows the system's light or dark theme.
 - Every view that was measured fits a window 320 px wide, which is what a desktop shows at 400 % zoom, without scrolling sideways, and nothing is cut off with the wider text spacing of WCAG 1.4.12.
@@ -39,11 +40,10 @@ Not part of these assessments:
 
 ## Known limitations
 
-- **The focus is lost when the dashboard redraws.** Opening or closing a panel or the add-inverter wizard (the Change buttons, "Find inverters", "Name, driver and address") puts the focus at the start of the page instead of in the panel. On Live and in the log on Health, a link or button that has the focus loses it to the next refresh, a few seconds later. Keyboard and screen reader users start again from the top. (WCAG 2.4.3)
 - **No headings on the dashboard.** Card titles are bold text, so a screen reader's list of headings is empty and there is nothing to jump to. (WCAG 1.3.1, 2.4.6)
 - **Switching tabs is not announced.** The tab that is open is not marked for assistive technology, the page title stays "Heliograph" on all five tabs, and the open tab is shown only by a slightly lighter background, which disappears in forced colours. (WCAG 4.1.2, 2.4.2, 1.4.1, 1.4.11)
 - **Three selects without a name.** The log level and the register space on Health, and the list of networks that Scan shows in the network settings on Bridge, are read as an unnamed combo box. (WCAG 4.1.2, 3.3.2)
-- **Buttons with the same name.** Each inverter has its own "Name, driver and address" and "Remove", and Bridge has two "Change" buttons, with nothing in their name that says which one they act on. Buttons that open a panel do not say whether it is open. (WCAG 2.4.6, 4.1.2)
+- **Buttons with the same name.** Each inverter has its own "Name, driver and address" and "Remove", and Bridge has two "Change" buttons, with nothing in their name that says which one they act on. (WCAG 2.4.6, 4.1.2)
 - **Two settings save without an announcement.** The log level and "check for updates" save the moment they are changed; when that fails, or succeeds, the message is shown but not announced. (WCAG 4.1.3)
 - **Status in colour only.** The status chips at the top, the dots in the inverter rows and the red or amber edge of a card show their state by colour; some chips read the same in both states, such as "Modbus TCP · 0 clients". The single-inverter chip says "Inverter" with a green or red dot. The current step of the add-inverter wizard is shown by an amber edge. In forced colours the dots and the bars disappear. (WCAG 1.4.1, 1.4.11)
 - **Faint field edges.** The border of text fields and selects is 1.2 to 1.3 to 1 against the card, in both themes, under the 3 to 1 asked for. (WCAG 1.4.11)
