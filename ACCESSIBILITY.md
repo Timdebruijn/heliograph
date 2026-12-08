@@ -27,9 +27,13 @@ Not part of these assessments:
 
 ## What the interface provides
 
-- Every field has a visible label tied to it, except three selects (see below). Password fields carry the right `autocomplete` tokens, and pasting into them works.
+- Every field has a name: a visible label tied to it, or, for the three small selects (log level, register space, the list of networks that Scan finds), an `aria-label`. Password fields carry the right `autocomplete` tokens, and pasting into them works.
 - The admin sign-in is a native modal dialog with a name: the focus goes to the password field, Tab stays inside the dialog, Escape closes it and the focus returns to the button that opened it. A refused password is announced.
 - What an action did is announced: saving, refusing, restoring and copying go through two live regions that exist from the moment the page loads, and the same message twice is read twice. Progress of a firmware upload is a progress bar with a name and a value.
+- The dashboard has one level-1 heading, a heading for the open tab and a heading for every card, so a screen reader can jump by heading. Its navigation is named, the open tab is marked as the current page and named in the page title, and a skip link, visible only when it has the keyboard focus, jumps to the main content. The status chips and the error banner sit in a labelled region.
+- The setup portal and the web installer have a main landmark and headings on their cards.
+- Buttons that repeat on every inverter, and the Change buttons on Bridge, carry the name of what they act on in their accessible name, which begins with the text on the button. Key and value tables mark the key as a row header and the other tables mark their column headers. The trend of a sparkline is given in words; the level bars, which repeat a percentage shown as text, and the arrows are hidden from assistive technology, and a missing reading on Live and in the readings lists is read as "no value".
+- The steps of the add-inverter wizard are a list, with the current step marked.
 - Typing is never interrupted: the dashboard refreshes its readings up to once a second, but leaves a field that is being typed in, an open select and selected text alone.
 - Text is at least 4.5 to 1 against its background in both themes. The interface follows the system's light or dark theme.
 - Every view that was measured fits a window 320 px wide, which is what a desktop shows at 400 % zoom, without scrolling sideways, and nothing is cut off with the wider text spacing of WCAG 1.4.12.
@@ -40,21 +44,15 @@ Not part of these assessments:
 ## Known limitations
 
 - **The focus is lost when the dashboard redraws.** Opening or closing a panel or the add-inverter wizard (the Change buttons, "Find inverters", "Name, driver and address") puts the focus at the start of the page instead of in the panel. On Live and in the log on Health, a link or button that has the focus loses it to the next refresh, a few seconds later. Keyboard and screen reader users start again from the top. (WCAG 2.4.3)
-- **No headings on the dashboard.** Card titles are bold text, so a screen reader's list of headings is empty and there is nothing to jump to. (WCAG 1.3.1, 2.4.6)
-- **Switching tabs is not announced.** The tab that is open is not marked for assistive technology, the page title stays "Heliograph" on all five tabs, and the open tab is shown only by a slightly lighter background, which disappears in forced colours. (WCAG 4.1.2, 2.4.2, 1.4.1, 1.4.11)
-- **Three selects without a name.** The log level and the register space on Health, and the list of networks that Scan shows in the network settings on Bridge, are read as an unnamed combo box. (WCAG 4.1.2, 3.3.2)
-- **Buttons with the same name.** Each inverter has its own "Name, driver and address" and "Remove", and Bridge has two "Change" buttons, with nothing in their name that says which one they act on. Buttons that open a panel do not say whether it is open. (WCAG 2.4.6, 4.1.2)
+- **The open tab is shown only by a slightly lighter background,** which disappears in forced colours. (WCAG 1.4.1, 1.4.11)
+- **Buttons that open a panel do not say whether it is open.** (WCAG 4.1.2)
 - **Two settings save without an announcement.** The log level and "check for updates" save the moment they are changed; when that fails, or succeeds, the message is shown but not announced. (WCAG 4.1.3)
 - **Status in colour only.** The status chips at the top, the dots in the inverter rows and the red or amber edge of a card show their state by colour; some chips read the same in both states, such as "Modbus TCP · 0 clients". The single-inverter chip says "Inverter" with a green or red dot. The current step of the add-inverter wizard is shown by an amber edge. In forced colours the dots and the bars disappear. (WCAG 1.4.1, 1.4.11)
 - **Faint field edges.** The border of text fields and selects is 1.2 to 1.3 to 1 against the card, in both themes, under the 3 to 1 asked for. (WCAG 1.4.11)
-- **Charts without a text alternative.** The sparklines and level bars have no name; the trend a sparkline shows is not given in text. Arrows and the dash that stands for "no value" are read out as symbol names. (WCAG 1.1.1)
+- **Tables have no caption,** and a missing reading outside Live and the readings lists, such as in the inverter facts, is still read as a dash. (WCAG 1.3.1)
 - **Changing the admin password asks once.** The setup portal asks for a new password twice; the dashboard asks once, and a typing error there locks you out until a reset on the board. (WCAG 3.3.4)
 - **Hints and errors not tied to their field.** The hint under a field is not read with it. Errors, on the dashboard and in the setup portal, appear as one message near the Save button and do not mark the field; a port of 99999 is accepted until the bridge refuses it. (WCAG 3.3.2)
-- **Key and value tables without header cells.** The tables that pair a name with a value use ordinary cells for the names, and no table has a caption. (WCAG 1.3.1)
-- **The status chips and the error banner** stand outside the page's landmarks, and the setup portal and the web installer have no main landmark. (WCAG 1.3.1)
 - **The Connect button of the web installer** shows no focus ring. It is drawn by ESP Web Tools. (WCAG 2.4.7)
-- **"Release notes"** opens a new tab without saying so. (WCAG 2.4.4)
-- **One Dutch word** in an example, the placeholder "Schuur", is not marked as Dutch. (WCAG 3.1.2)
 - **Three names for one thing.** The admin sign-in is called "Admin sign-in", "Unlock" and "Admin password" in different places. (WCAG 3.2.4)
 - **Text sizes set in pixels.** No text follows the default font size set in the browser; zooming the page does work. Help texts are 12 to 13 px. (Not a WCAG AA failure.)
 - **Small targets.** Checkboxes are 13 by 13 px inside a label that can be clicked; tabs and buttons are 34 to 35 px high. That meets the 24 px minimum, not the 44 px that is easier with a tremor. (Not a WCAG AA failure.)
