@@ -221,8 +221,9 @@ would silently not run. The firmware is the right place for it anyway — it als
 the page cannot see.
 
 **The bridge itself makes no outbound connection for this.** The check runs in your browser,
-against the project's GitHub Pages site. Turning it off in *Settings → Firmware release* stops
-the background request; the "check now" button still works, because that is a deliberate act.
+against the project's GitHub Pages site. Turning it off in the *Firmware* card on the **Bridge**
+tab stops the background request; the "check now" button still works, because that is a
+deliberate act.
 
 **OTA images are not cryptographically signed.** The upload is gated by the admin password
 and checked for the ESP32 image magic (`0xE9`) before any byte reaches flash, and a bad image

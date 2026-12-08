@@ -125,7 +125,7 @@ track so a burst of setpoint traffic can never swallow them. See docs/architectu
 
 1. Flash the build for your board (e.g. `waveshare-rs485-can` — every image carries all hardware
    driver, this one included), join it to WiFi via the setup wizard.
-2. **Settings → Logging → Level → `trace`** (applied immediately, no restart). The raw
+2. **Health** tab, *Log* card, level **`trace`** (applied immediately, no restart). The raw
    register dumps are TRACE-only; with the default `info` level the logs endpoint will show
    no register data at all — the response's `level` field tells you which level is active.
 3. Wire RS485 to the SYS/COM port, run the **extended** discovery scan (quick tries only
