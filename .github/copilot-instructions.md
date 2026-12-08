@@ -4,8 +4,9 @@
 
 Heliograph is ESP32-S3 firmware that reads solar inverters over RS485 and republishes
 their data as MQTT + Home Assistant discovery, Modbus TCP, REST/JSON, and Prometheus.
-It targets the **Waveshare ESP32-S3-RS485-CAN** board and is built with **PlatformIO**
-using the Arduino framework (pioarduino, Arduino core 3.x / ESP-IDF 5.5.x).
+It targets the **Waveshare ESP32-S3-RS485-CAN** board, plus the **Relay-1CH** and **Relay-6CH**
+boards for DRM relay curtailment, and is built with **PlatformIO** using the Arduino framework
+(pioarduino, Arduino core 3.x / ESP-IDF 5.5.x). `AGENTS.md` carries the same rules in more detail.
 
 ## The single most important rule
 
@@ -25,13 +26,16 @@ Physical  → Transport → Driver → State (DeviceContext/DeviceState) → Out
 
 | Layer | Location | May depend on |
 |---|---|---|
-| Transport | `src/transport/` | Physical only |
+| Transport | `src/transport/` | The board's pin map (`src/boards/`) |
+| Protocols | `src/protocols/` | Transport; framing only, no brand |
 | Driver | `src/drivers/<driver>/` | Transport, protocols, device model |
-| State | `src/device/`, `src/state/` | Device model only |
+| Device model | `src/device/` | Nothing above it |
+| State | `src/state/` | Device model only |
 | Outputs | `src/outputs/` | Read state snapshots; commands go to the dispatcher, never to a driver |
-| Protocols | `src/protocols/` | Nothing above Transport |
 
 Outputs read immutable `DeviceState` snapshots. They never talk to a driver directly.
+`tools/check_layering.sh` enforces the brand rule and the Arduino-free host core, not include
+direction: a wrong include between these layers is caught in review or not at all.
 
 ## Adding a Modbus device — no C++ required
 
@@ -46,8 +50,11 @@ See `docs/adding-a-device.md` for the full workflow.
 
 | Environment | Command | Purpose |
 |---|---|---|
-| `native` | `pio test -e native` | 1,055 host tests, no hardware needed |
-| `waveshare-rs485-can` etc. | `pio run -e waveshare-rs485-can` | Production firmware, one env per board (all drivers) |
+| `native` | `pio test -e native` | Host tests, no hardware needed |
+| `waveshare-rs485-can` | `pio run -e waveshare-rs485-can` | Production firmware |
+| `waveshare-relay-1ch` | `pio run -e waveshare-relay-1ch` | Relay-1CH board (DRM) |
+| `waveshare-relay-6ch` | `pio run -e waveshare-relay-6ch` | Relay-6CH board (DRM) |
+| `debug-rs485-can` | `pio run -e debug-rs485-can` | RS485-CAN with a debug build, for the built-in JTAG |
 | `mock` | `pio run -e mock` | Full output stack with a simulated inverter |
 
 The `native` environment only compiles platform-independent sources. If a source file
@@ -56,14 +63,20 @@ needs an Arduino header it must not be in the `native` filter — that is a desi
 ## Checks to run before every PR
 
 ```bash
-pio test -e native                    # host test suite
-bash tools/check_layering.sh          # layering invariants — read RESULT: PASS/FAIL at the end
-python3 tools/gen_profiles.py --check # profile schema (when touching profiles/)
-python3 tools/check_web_js.py         # embedded JS (when touching src/web/)
-ruff check tools/                     # Python tooling lint
+pio test -e native                      # host tests, no hardware needed
+bash tools/check_layering.sh            # layering invariants — read RESULT: PASS/FAIL at the end
+python3 tools/gen_profiles.py --check   # profile schema (when touching profiles/)
+python3 tools/check_measurement_ids.py  # measurement ids vs the Prometheus gauges
+bash tools/check_version.sh --self-test # version-tag check (when touching src/main.cpp versions)
+python3 tools/check_web_js.py           # embedded JS (when touching src/web/)
+python3 tools/build_web.py              # strip + gzip web pages (when touching src/web/)
+python3 tools/check_dashboard_layout.py # the page in headless Chrome against tools/demo_fleet.js (src/web/)
+ruff check tools/ && ruff format --check tools/   # Python tooling lint + format
 ```
 
-CI runs the same checks plus a firmware build for each of the four environments.
+CI runs the same checks, cppcheck (`pio check -e native`, and `pio check -e <env>` next to each
+firmware build), and a firmware build for each of the four firmware environments
+(`waveshare-rs485-can`, `waveshare-relay-1ch`, `waveshare-relay-6ch`, `mock`).
 
 ## Code style
 
@@ -71,8 +84,10 @@ CI runs the same checks plus a firmware build for each of the four environments.
 - No heap allocations in hot paths (the poll loop, packet parsers).
 - No new dependencies without a concrete reason; pin library versions explicitly.
 - Comments explain *why* (protocol constraints, hardware quirks), not *what*.
-- All code and commit messages are in **English** (architecture docs are Dutch — leave
-  them as-is).
+- Generated files are never edited by hand: `test/fixtures/eversolar_frames.h` comes from
+  `tools/gen_fixtures.py`; `profiles_generated.cpp` and `src/web/assets/generated/` are built and
+  gitignored. Change the generator or its source instead.
+- All code, commit messages and docs (`docs/`, README) are in **English**.
 
 ## Key files and directories
 
@@ -81,7 +96,7 @@ CI runs the same checks plus a firmware build for each of the four environments.
 | `src/drivers/` | All brand-specific code |
 | `src/drivers/driver_registry.cpp` | Registers every driver |
 | `src/drivers/discovery_engine.cpp` | Auto-detects the connected inverter |
-| `src/protocols/` | Protocol parsers (PMU AA55, Modbus RTU) |
+| `src/protocols/` | Protocol framing (PMU AA55, Modbus RTU, MaxTalk) |
 | `src/device/` | `DeviceContext`, `DeviceState`, and measurement models |
 | `src/state/` | Thread-safe state store; immutable snapshots |
 | `src/outputs/` | MQTT, Modbus TCP, REST, Prometheus adapters |
@@ -91,25 +106,33 @@ CI runs the same checks plus a firmware build for each of the four environments.
 | `tools/check_layering.sh` | Enforces the layering rules |
 | `docs/architecture.md` | Detailed architecture and task model |
 | `docs/adding-a-device.md` | Step-by-step guide for new device support |
-| `partitions_16mb_ota.csv` | Custom partition table (dual-app OTA rollback) |
+| `partitions_16mb_ota.csv`, `partitions_8mb_ota.csv` | Partition tables (dual-app OTA rollback); 8 MB for the Relay-6CH |
 | `platformio.ini` | All build environments and flags |
 
 ## Hardware notes
 
-- **Board**: Waveshare ESP32-S3-RS485-CAN (16 MB flash, 8 MB PSRAM; no relay, no RTC).
+- **Boards**: Waveshare ESP32-S3-RS485-CAN (production; 8 MB PSRAM, PCF85063AT RTC, no relay),
+  Relay-1CH and Relay-6CH (DRM relays). Pins, flash, PSRAM and RTC per board: `docs/hardware.md`.
 - Use `pioarduino` platform URL, not `platform = espressif32` — the official registry
   still ships Arduino core 2.x. See `docs/decisions.md`.
-- OTA uses a dual-app partition scheme (`partitions_16mb_ota.csv`). A watchdog-backed
-  bootloader rollback reverts a bad image automatically.
-- RS485 A/B connects to the inverter's COM port; the relay output is separate.
+- OTA uses a dual-app partition scheme (`partitions_16mb_ota.csv`; `partitions_8mb_ota.csv` on the
+  8 MB Relay-6CH). A watchdog-backed bootloader rollback reverts a bad image automatically.
+- RS485 A/B connects to the inverter's COM port. The relays (relay boards only) are separate
+  outputs for DRM curtailment.
 
 ## Supported inverter families
 
 | Family | Protocol | Driver directory |
 |---|---|---|
 | EverSolar / Zeversolar legacy TL | PMU (AA55) over RS485 | `src/drivers/eversolar_legacy/` |
-| Growatt SPH hybrid, MIC TL-X | Modbus RTU | `src/drivers/modbus_profile/` (profile-driven) |
+| Modbus devices described by a TOML profile in `profiles/`: Growatt, Deye, GoodWe, Huawei, LuxPower, Sofar, Solis, Sungrow | Modbus RTU | `src/drivers/modbus_profile/` |
 | SolaX X1 series | PMU (AA55) over RS485 | `src/drivers/solax_x1/` |
+| SolarMax | MaxTalk over RS485 | `src/drivers/solarmax/` |
+| SunSpec-capable devices | Modbus RTU | `src/drivers/sunspec/` |
+
+The profile list grows by adding TOML, so read `profiles/` rather than this table for the current
+set. Each profile and driver carries its own support level; most are `experimental` until a real
+device has confirmed them.
 
 **Do not describe this firmware as read-only.** It monitors by default and **controls on opt-in**.
 Two drivers (`modbus_profile`, `sunspec`) declare `supportsWrite` and implement `execute()`, and
