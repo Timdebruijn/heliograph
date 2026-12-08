@@ -303,8 +303,11 @@ cleared. Two more rules exist because their failure is silent rather than loud:
 - a static address with NTP enabled and **no `ntp.server`**, even with `ntp.use_dhcp` on: there
   is no lease to provide one
 
-What no check can know is whether the address is already taken. If a bridge does go missing,
-hold BOOT for five seconds to factory-reset and start again from the setup portal.
+What no check can know is whether the address is already taken, or whether the gateway answers.
+The setup portal only returns when association fails, so it does not come back for a wrong address.
+If a bridge does go missing, hold BOOT for five seconds to factory-reset and start again from the
+setup portal ([hardware.md](hardware.md#recovery--hold-boot-to-factory-reset)). That erases every
+setting, so download a backup before switching to a static address.
 
 `PATCH` accepts `"password": "..."` / `"username": "..."` to set either. An omitted field stays
 unchanged. Credentials never appear in logs, in SSE, in MQTT, or in Prometheus.
