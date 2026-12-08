@@ -29,9 +29,10 @@ Physical  → Transport → Driver → State (DeviceContext/DeviceState) → Out
 | Transport | `src/transport/` | The board's pin map (`src/boards/`) |
 | Protocols | `src/protocols/` | Transport; framing only, no brand |
 | Driver | `src/drivers/<driver>/` | Transport, protocols, device model |
-| Device model | `src/device/` | Nothing above it |
-| State | `src/state/` | Device model only |
-| Outputs | `src/outputs/` | Read state snapshots; commands go to the dispatcher, never to a driver |
+| Device model | `src/device/` (`DeviceState`, measurements, identity, capabilities) | Nothing above it |
+| State | `src/state/` (`StateStore`, `DeviceManager`) | Device model only |
+| Device runtime | `src/device/device_context.*` | A driver and the state store: `DeviceContext` runs one driver's polls and publishes its snapshots |
+| Outputs | `src/outputs/` | State snapshots; driver *metadata* (`driver_registry.h`, `driver_descriptor.h`) to list what exists. Commands go to the dispatcher, never to a driver |
 
 Outputs read immutable `DeviceState` snapshots. They never talk to a driver directly.
 `tools/check_layering.sh` enforces the brand rule and the Arduino-free host core, not include
