@@ -426,7 +426,9 @@ function histSpan(key,now=Date.now()){
 /// curve rather than flattening it.
 function spark(key,w,h,opts={}){
   const a=hist[key]||[];
-  if(a.length<2)return `<div class="hint" style="height:${h}px">Collecting…</div>`;
+  // Two readings make a line, and a new tab starts with none (the curve lives in this tab's
+  // sessionStorage): say when it appears, so an empty chart does not read as a broken one.
+  if(a.length<2)return `<div class="hint" style="height:${h}px">${a.length?'The line starts at the next reading.':'The line starts after two readings.'}</div>`;
   const max=Math.max(...a,1)*1.08, pad=2;
   const pts=a.map((y,i)=>((i/(a.length-1))*w).toFixed(1)+','+(h-pad-(y/max)*(h-pad)).toFixed(1));
   return `<svg class="spark" width="100%" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
