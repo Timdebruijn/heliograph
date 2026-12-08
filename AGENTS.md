@@ -87,9 +87,9 @@ ruff check tools/ && ruff format --check tools/   # Python tooling lint + format
 `check_layering.sh` prints every rule it checks. **Always read the final `RESULT:` line**;
 an earlier check may have failed even if the last sub-check printed "OK".
 
-CI runs the same checks, cppcheck (`pio check -e native`), and a firmware build for each of the
-four firmware environments (`waveshare-rs485-can`, `waveshare-relay-1ch`, `waveshare-relay-6ch`,
-`mock`).
+CI runs the same checks, cppcheck (`pio check -e native`, and `pio check -e <env>` next to each
+firmware build), and a firmware build for each of the four firmware environments
+(`waveshare-rs485-can`, `waveshare-relay-1ch`, `waveshare-relay-6ch`, `mock`).
 
 ---
 
