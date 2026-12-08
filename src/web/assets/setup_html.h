@@ -69,11 +69,11 @@ tr:last-child td{border-bottom:0}
 
 <form id="f" class="card">
   <label for="ssid">WiFi network</label>
-  <select id="ssid"><option value="">scanning…</option></select>
-  <div class="hint">Not listed? Pick “Other…” and type the name.</div>
+  <select id="ssid" aria-describedby="ssidhint"><option value="">scanning…</option></select>
+  <div class="hint" id="ssidhint">Not listed? Pick “Other…” and type the name.</div>
 
   <label for="ssid2" id="ssid2l" style="display:none">Network name</label>
-  <input id="ssid2" style="display:none" autocomplete="off">
+  <input id="ssid2" style="display:none" autocomplete="off" aria-required="true">
 
   <label for="pw">WiFi password</label>
   <input id="pw" type="password" autocomplete="new-password">
@@ -81,13 +81,13 @@ tr:last-child td{border-bottom:0}
   stored for this network.</div>
 
   <label for="admin">Admin password</label>
-  <input id="admin" type="password" autocomplete="new-password">
-  <div class="hint">Required, at least 8 characters. Protects settings, OTA and reboot. There is no
+  <input id="admin" type="password" autocomplete="new-password" aria-required="true" aria-describedby="adminhint">
+  <div class="hint" id="adminhint">Required, at least 8 characters. Protects settings, OTA and reboot. There is no
   default.</div>
 
   <label for="admin2">Admin password (again)</label>
-  <input id="admin2" type="password" autocomplete="new-password">
-  <div class="hint">Type it twice — a typo here means holding BOOT for 5 seconds to factory-reset,
+  <input id="admin2" type="password" autocomplete="new-password" aria-required="true" aria-describedby="admin2hint">
+  <div class="hint" id="admin2hint">Type it twice — a typo here means holding BOOT for 5 seconds to factory-reset,
   or re-flashing over USB.</div>
 
   <!-- Shown only when this bridge already has an admin password, i.e. the setup network came
@@ -101,8 +101,8 @@ tr:last-child td{border-bottom:0}
     <input id="curuser" autocomplete="username" autocapitalize="none" autocorrect="off"
            spellcheck="false" value="admin">
     <label for="cur">Admin password</label>
-    <input id="cur" type="password" autocomplete="current-password">
-    <div class="hint">This bridge is already set up, so changing its network needs the admin
+    <input id="cur" type="password" autocomplete="current-password" aria-required="true" aria-describedby="curhint">
+    <div class="hint" id="curhint">This bridge is already set up, so changing its network needs the admin
     password you chose. Forgotten it? Hold <b>BOOT</b> for ~5 seconds while the board is running
     to erase the configuration and start over.</div>
   </div>
@@ -172,7 +172,7 @@ const setupReady=fetch('/api/v1/config').then(r=>r.json()).then(c=>{
   reauth=!!sec.password_set;
   modeKnown=true;
   if(reauth){
-    $('pwhint').style.display='block';
+    $('pwhint').style.display='block';$('pw').setAttribute('aria-describedby','pwhint');
     $('reauth').style.display='block';
     // The existing password stays as it is; this flow only moves the bridge to a new network.
     for(const id of ['admin','admin2']){const el=$(id);el.style.display='none';

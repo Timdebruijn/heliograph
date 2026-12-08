@@ -265,6 +265,25 @@ document.addEventListener('click',e=>{
   else if(a==='log-filter'){logFilter=v;loadLogs(true)}
   else if(a==='wiz-pick')wizPick(v,JSON.parse(t.getAttribute('data-opts')||'{}'));
 });
+// Enter in a settings field saves, as in any form: the browser clicks the panel's Save button
+// itself (its first button without type="button"), and this keeps the page from navigating.
+// novalidate on the forms, because Save already checks and says what is wrong in its message.
+document.addEventListener('submit',e=>{if(e.target.matches('form[data-form]'))e.preventDefault()});
+// A hint is read with the field it explains. Paired by position -- the hint right after its
+// field, or after the checkbox label holding it -- so no template has to carry ids for it. A
+// hidden hint is skipped: a description is read even from a hidden element.
+let hintSeq=0;
+function describeHints(root){
+  root.querySelectorAll('.hint').forEach(h=>{
+    const prev=h.previousElementSibling;
+    const f=prev&&(prev.matches('input,select,textarea')?prev:prev.matches('label.check')?prev.querySelector('input'):null);
+    if(!f||f.hasAttribute('aria-describedby')||h.classList.contains('hide')||h.style.display==='none')return;
+    if(!h.id)h.id='hint'+(++hintSeq);
+    f.setAttribute('aria-describedby',h.id);
+  });
+}
+new MutationObserver(ms=>{new Set(ms.map(m=>m.target)).forEach(t=>{if(t.isConnected)describeHints(t)})})
+  .observe(document.body,{childList:true,subtree:true});
 
 // ---------------- admin auth ----------------
 // fetch() never raises the browser's Basic-auth dialog: a 401 is just a 401. So ask once, keep
@@ -1208,7 +1227,7 @@ function deviceForm(slot){
   // option once got saved into the wrong driver's config.
   const stored=drvId===storedDrvId?st.options:{};
   const drv=list.find(x=>x.id===drvId);
-  let h=`<div class="hair" data-form="dev:${esc(slot)}">
+  let h=`<form class="hair" novalidate data-form="dev:${esc(slot)}">
     <span class="tag warn">changes here need a restart</span>
     <label for="dv_label">Name</label>
     <input id="dv_label" value="${esc(devDraft.label)}" placeholder="Schuur" autocomplete="off"
@@ -1222,13 +1241,13 @@ function deviceForm(slot){
   h+=optionFields(drv,stored,'dv_o_');
   h+=`<div class="acts">
       <button data-act="save-device" data-val="${slot}">Save</button>
-      <button class="alt" onclick="togglePanel(null)">Cancel</button>
+      <button type="button" class="alt" onclick="togglePanel(null)">Cancel</button>
       <span style="flex:1"></span>
-      ${primary?'':`<button class="dangerAlt" data-act="remove-extra" data-val="${slot-1}">Remove this inverter</button>`}
+      ${primary?'':`<button type="button" class="dangerAlt" data-act="remove-extra" data-val="${slot-1}">Remove this inverter</button>`}
     </div>
     <div class="hint">${primary?'This is the first inverter, which every build has. Point it at a different driver rather than removing it.'
       :'Removing it does not remove what it already published: the old entities stay in Home Assistant, available, showing their last value.'}</div>
-    <div id="dv_msg" class="msg hide"></div></div>`;
+    <div id="dv_msg" class="msg hide"></div></form>`;
   return h;
 }
 /// A driver's declared options, at their stored-or-declared values. Rendered from the driver's
@@ -1334,7 +1353,7 @@ function paintInt(){
   $('#int').innerHTML=h;
 }
 function mqttForm(c){
-  return `<div class="hair" data-form="mqtt">
+  return `<form class="hair" novalidate data-form="mqtt">
     <span class="tag warn">changes here need a restart</span>
     <label class="check"><input id="mq_en" type="checkbox" ${c.mqtt.enabled?'checked':''}> Publish over MQTT</label>
     <label class="check"><input id="mq_disc" type="checkbox" ${c.mqtt.discovery_enabled?'checked':''}> Home Assistant discovery — entities appear on their own</label>
@@ -1345,11 +1364,11 @@ function mqttForm(c){
     <div class="hint">Neither is ever sent back to this page. Blank means keep.</div>
     <label for="mq_topic">Base topic</label><input id="mq_topic" value="${esc(c.mqtt.base_topic)}" autocomplete="off">
     <div class="hint">Topics become <code>${esc(c.mqtt.base_topic)}/&lt;inverter id&gt;/&lt;measurement&gt;</code>. Changing it leaves the old topics behind in the broker.</div>
-    <div class="acts"><button onclick="saveMqtt()">Save</button><button class="alt" onclick="togglePanel(null)">Cancel</button></div>
-    <div id="mq_msg" class="msg hide"></div></div>`;
+    <div class="acts"><button onclick="saveMqtt()">Save</button><button type="button" class="alt" onclick="togglePanel(null)">Cancel</button></div>
+    <div id="mq_msg" class="msg hide"></div></form>`;
 }
 function modbusForm(c){
-  return `<div class="hair" data-form="modbus">
+  return `<form class="hair" novalidate data-form="modbus">
     <span class="tag warn">changes here need a restart</span>
     <label class="check"><input id="mb_en" type="checkbox" ${c.modbus.enabled?'checked':''}> Serve Modbus TCP</label>
     <label for="mb_port">Port</label><input id="mb_port" class="sh" type="number" value="${esc(c.modbus.port)}">
@@ -1358,8 +1377,8 @@ function modbusForm(c){
     <label for="mb_max">Max clients at once</label><input id="mb_max" class="sh" type="number" min="1" max="8" value="${esc(c.modbus.max_clients)}">
     <label for="mb_idle">Idle timeout (seconds)</label><input id="mb_idle" class="sh" type="number" min="0" value="${esc(c.modbus.idle_timeout_seconds)}">
     <div class="hint">Eight at once is this firmware's ceiling. Past the limit a client still connects but is never answered, so raise it if Home Assistant, a scraper and a poller share this bridge. The idle timeout drops a silent client to free its slot; 0 never drops one.</div>
-    <div class="acts"><button onclick="saveModbus()">Save</button><button class="alt" onclick="togglePanel(null)">Cancel</button></div>
-    <div id="mb_msg" class="msg hide"></div></div>`;
+    <div class="acts"><button onclick="saveModbus()">Save</button><button type="button" class="alt" onclick="togglePanel(null)">Cancel</button></div>
+    <div id="mb_msg" class="msg hide"></div></form>`;
 }
 // readonly-until-focus on every credential field: browsers autofill saved passwords at render
 // time whatever autocomplete says, and an autofilled field is indistinguishable from a typed
@@ -1541,7 +1560,7 @@ function renderLogs(){
 }
 async function setLogLevel(level){
   const r=await patch({logging:{level}});
-  if(r.ok){logNote='';if(cfg)cfg.logging.level=level;loadLogs(true);return}
+  if(r.ok){logNote='';if(cfg)cfg.logging.level=level;loadLogs(true);announce('Log level set to '+level+'.');return}
   // Refused or unreachable: the select already shows the new level, the bridge still runs the old
   // one. Put the select back and say why, or the log silently never gets verbose. Kept in logNote
   // so the next log refresh, a second later, does not wipe the reason off the line it shares.
@@ -1550,6 +1569,7 @@ async function setLogLevel(level){
   logNote='log level not changed: '+r.why;
   const li=$('#loginfo');
   if(li)li.textContent=logMeta+' · '+logNote;
+  announce(logNote,true);
 }
 // Confirms in the button itself. Silent success is indistinguishable from a broken button.
 //
@@ -1712,12 +1732,12 @@ function paintBridge(){
 }
 function netForm(c){
   const isStatic=!!c.wifi.ip;
-  return `<div class="hair" data-form="net">
+  return `<form class="hair" novalidate data-form="net">
     <span class="tag warn">changes here need a restart</span>
     <label for="nw_ssid">WiFi network</label>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;max-width:420px">
       <input id="nw_ssid" value="${esc(c.wifi.ssid||'')}" autocomplete="off" style="flex:1 1 220px">
-      <button class="alt sm" id="nw_scanbtn" onclick="scanNetworks()">Scan</button>
+      <button type="button" class="alt sm" id="nw_scanbtn" onclick="scanNetworks()">Scan</button>
     </div>
     <span id="nw_scanmsg" class="hint"></span>
     <select id="nw_pick" class="hide" onchange="if(this.value)document.querySelector('#nw_ssid').value=this.value"></select>
@@ -1753,8 +1773,8 @@ function netForm(c){
       <input id="nw_tzcustom" value="${esc(c.ntp.timezone||'')}" autocomplete="off">
       <div class="hint">For zones not in the list, e.g. <code>CET-1CEST,M3.5.0,M10.5.0/3</code>.</div>
     </span>
-    <div class="acts"><button onclick="saveNetwork()">Save</button><button class="alt" onclick="togglePanel(null)">Cancel</button></div>
-    <div id="nw_msg" class="msg hide"></div></div>`;
+    <div class="acts"><button onclick="saveNetwork()">Save</button><button type="button" class="alt" onclick="togglePanel(null)">Cancel</button></div>
+    <div id="nw_msg" class="msg hide"></div></form>`;
 }
 // Hidden rather than disabled on DHCP: an empty field still on screen reads as "you may fill
 // this in", and on DHCP filling it in is exactly what the firmware refuses.
@@ -1801,7 +1821,7 @@ function controlState(c){
     rl:!!(c.relays||{}).enabled,roles:(c.relays||{}).roles||[]};
 }
 function accessForm(c,b){
-  return `<div class="hair" data-form="access">
+  return `<form class="hair" novalidate data-form="access">
     <span class="tag">applied immediately</span>
     ${credField('ac_user','Admin username',true)}
     ${pwField('ac_pw','Admin password',c.security.password_set)}
@@ -1815,11 +1835,11 @@ function accessForm(c,b){
       ${b.relays.map((_,i)=>`<label for="ac_r${i}">Relay ${i+1} role</label>
         <select id="ac_r${i}" data-role="${i}" class="sh">${Object.keys(DRM_ROLES).map(r=>
           `<option value="${r}" ${r===(((c.relays||{}).roles||[])[i]||'none')?'selected':''}>${esc(roleLabel(r))}</option>`).join('')}</select>`).join('')}`:''}
-    <div class="acts"><button onclick="saveAccess()">Save</button><button class="alt" onclick="togglePanel(null)">Cancel</button></div>
-    <div id="ac_msg" class="msg hide"></div></div>`;
+    <div class="acts"><button onclick="saveAccess()">Save</button><button type="button" class="alt" onclick="togglePanel(null)">Cancel</button></div>
+    <div id="ac_msg" class="msg hide"></div></form>`;
 }
 function busForm(c){
-  return `<div class="hair" data-form="bus">
+  return `<form class="hair" novalidate data-form="bus">
     <span class="tag warn">changes here need a restart</span>
     <label for="bs_int">Poll interval (seconds)</label>
     <input id="bs_int" class="sh" type="number" min="2" max="600" value="${esc((c.polling||{}).interval_seconds??10)}">
@@ -1833,8 +1853,8 @@ function busForm(c){
       <div><label for="bs_db">Data bits</label><input id="bs_db" type="number" value="${esc(c.serial.data_bits)}"></div>
       <div><label for="bs_sb">Stop bits</label><input id="bs_sb" type="number" value="${esc(c.serial.stop_bits)}"></div>
     </div>
-    <div class="acts"><button onclick="saveBus()">Save</button><button class="alt" onclick="togglePanel(null)">Cancel</button></div>
-    <div id="bs_msg" class="msg hide"></div></div>`;
+    <div class="acts"><button onclick="saveBus()">Save</button><button type="button" class="alt" onclick="togglePanel(null)">Cancel</button></div>
+    <div id="bs_msg" class="msg hide"></div></form>`;
 }
 function wireBusForm(){
   const on=$('#bs_ovr')&&$('#bs_ovr').checked;
@@ -2243,8 +2263,9 @@ async function addExtraOnce(){
 }
 async function saveUpdateCheck(on){
   const r=await patch({updates:{check_enabled:on}});
-  if(!r.ok){$('#upd_en').checked=!on;$('#upd_toggle_msg').textContent='Could not save: '+r.why;return}
-  $('#upd_toggle_msg').textContent=on?'Checking for updates is on.':'Checking for updates is off.';
+  const m=$('#upd_toggle_msg');
+  if(!r.ok){$('#upd_en').checked=!on;m.textContent='Could not save: '+r.why;announce(m.textContent,true);return}
+  m.textContent=on?'Checking for updates is on.':'Checking for updates is off.';announce(m.textContent);
 }
 // Work a restart would cut off, as words for the confirmation; empty when nothing is running.
 function busyWork(){
