@@ -144,7 +144,7 @@ tr:last-child td{border-bottom:0}
 dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:12px;padding:20px;width:90%;max-width:340px}
 dialog::backdrop{background:#000a}
 /* At 400 % zoom the viewport is 256 px high, and Cancel and Unlock sat under the window's edge. */
-@media(max-height:320px){dialog{padding:12px}dialog label{margin:6px 0 2px}dialog .acts{margin-top:8px}}
+@media(max-height:320px){dialog{padding:12px;max-height:calc(100% - 8px)}dialog label{margin:4px 0 2px}dialog input{padding:6px 10px}dialog .acts{margin-top:8px}}
 /* High contrast replaces backgrounds, and a background is all the dots, the upload bar and the
    level bars are drawn with: they vanished. They keep their own colours, a dot gets an edge, and
    the open tab, otherwise only a lighter background, gets an outline. */
