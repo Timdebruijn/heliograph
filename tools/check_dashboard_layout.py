@@ -784,6 +784,140 @@ const tick=setInterval(async()=>{
 """
 
 
+# Names and structure, per tab. Everything a sighted reader sees is the same with or without
+# them, so nothing else in this file can notice them going missing: a select without a name, an
+# inverter's button that does not say which inverter it acts on, a tab with no heading, a title that
+# stays "Heliograph" whichever tab is open. This is what keeps them there.
+NAMES_JS = r"""
+(function(){
+const fail=[];
+const say=m=>fail.push(m);
+let tries=0;
+const norm=t=>(t||'').replace(/\s+/g,' ').trim();
+const nameOf=el=>{
+  const l=el.getAttribute('aria-label'); if(l&&l.trim()) return norm(l);
+  const by=el.getAttribute('aria-labelledby');
+  if(by){const t=by.split(/\s+/).map(i=>{const x=document.getElementById(i);return x?x.textContent:''}).join(' '); if(norm(t)) return norm(t);}
+  if(el.id){const lab=document.querySelector('label[for="'+el.id+'"]'); if(lab&&norm(lab.textContent)) return norm(lab.textContent);}
+  const wrap=el.closest('label'); if(wrap&&norm(wrap.textContent)) return norm(wrap.textContent);
+  return norm(el.textContent);
+};
+const visible=el=>el.getClientRects().length>0;
+const tick=setInterval(async()=>{
+  if((!cfg||!S||!diag) && ++tries<=80) return;
+  clearInterval(tick);
+  try{
+    if(document.querySelectorAll('h1').length!==1) say('expected exactly one h1, found '+document.querySelectorAll('h1').length);
+    const nav=document.querySelector('nav');
+    if(!nav||!nav.getAttribute('aria-label')) say('the nav has no name');
+    if(!document.querySelector('a.skip[href="#main"]')||!document.querySelector('main#main')) say('no skip link to the main content');
+    if(!document.querySelector('#chips').closest('section,main,aside,[role=region]')) say('the status chips sit outside every landmark');
+    for(const t of TABS){
+      goTab(t);
+      if(t==='bridge') togglePanel('net');
+      if(t==='inv') togglePanel('wiz');
+      await new Promise(r=>setTimeout(r,500));
+      const sec=document.querySelector('#'+t);
+      const btn=document.querySelector('nav button[data-t="'+t+'"]');
+      const cur=[...document.querySelectorAll('nav button[aria-current]')];
+      if(cur.length!==1||cur[0]!==btn||btn.getAttribute('aria-current')!=='page') say(t+': aria-current is not on the active tab alone');
+      if(!document.title.startsWith(btn.textContent.trim())) say(t+': the title does not name the tab: '+document.title);
+      const h2=document.querySelector('main h2');
+      if(!h2||h2.textContent.trim()!==btn.textContent.trim()) say(t+': the tab heading is missing or wrong');
+      if(!sec.querySelector('h3')) say(t+': no card heading under the tab heading');
+      for(const h of document.querySelectorAll('h1,h2,h3,h4')){
+        if(!norm(h.textContent)) say(t+': an empty '+h.tagName.toLowerCase());
+      }
+      for(const sel of sec.querySelectorAll('select')){
+        if(!nameOf(sel)) say(t+': select #'+sel.id+' has no accessible name');
+      }
+      if(t==='inv'){
+        const ol=sec.querySelector('#wizcard ol');
+        if(!ol||ol.querySelectorAll('li[aria-current="step"]').length!==1) say('inv: the wizard steps are not a list with one current step');
+        // The duplicate check below catches two rows reading alike; this catches every row
+        // reading alike in a way that still differs, such as by a count, and so names no one.
+        const who=Object.values(devCache).map(d=>d.label).filter(Boolean);
+        if(!who.length) say('inv: no inverter to test the per-inverter names on');
+        else if(![...sec.querySelectorAll('button[aria-label]')].some(b=>who.some(w=>b.getAttribute('aria-label').endsWith(' of '+w))))
+          say('inv: no button names the inverter it acts on');
+      }
+      const seen={};
+      let named=0;
+      for(const b of sec.querySelectorAll('button')){
+        if(!visible(b)) continue;
+        named++;
+        const n=nameOf(b);
+        if(!n) say(t+': a button without a name');
+        else if(seen[n]) say(t+': two buttons are both called "'+n+'"');
+        seen[n]=1;
+      }
+      // Live has links, no buttons; every other tab has buttons, so none seen means none tested.
+      if(!named&&t!=='live') say(t+': no visible buttons, so nothing above was tested');
+    }
+  }catch(e){ say('the names assertions threw: '+e.message); }
+  document.title=fail.length?'LAYOUT-FAIL '+fail.join(' || '):'LAYOUT-OK';
+},25);
+})();
+"""
+
+
+# A repaint replaces innerHTML, and the control that had the keyboard focus goes with it: the
+# browser drops the focus to <body> and a keyboard or screen-reader user starts over at the top.
+# Three ways it happened (a11y audit, 2026-12-08), each asserted on the control that must hold
+# the focus afterwards -- not merely "not body", which a focus thrown onto any random button
+# would also satisfy:
+#   opening a panel: the toggle keeps it, now saying it is expanded;
+#   closing it with Cancel: it goes back to that toggle, which says it is collapsed;
+#   the timer redrawing Live: the link that had it still has it;
+#   and the reverse: focus the reader let go of is not pulled back by the next redraw.
+FOCUS_JS = r"""
+(function(){
+const fail=[];
+const say=m=>fail.push(m);
+const tick0=()=>new Promise(r=>setTimeout(r,0));  // the observer runs after the repaint
+const where=()=>{const a=document.activeElement;return a===document.body?'body':a.tagName+' '+JSON.stringify(a.textContent.trim().slice(0,30))};
+let tries=0;
+const tick=setInterval(async()=>{
+  if(!cfg && ++tries<=80) return;
+  clearInterval(tick);
+  try{
+    goTab('int');
+    await new Promise(r=>setTimeout(r,200));
+    const toggle=()=>document.querySelector('[data-act="panel"][data-val="mqtt"]');
+    if(!toggle()) say('no MQTT toggle on Integrations');
+    else{
+      toggle().focus();toggle().click();await tick0();
+      if(document.activeElement!==toggle()) say('opening the MQTT panel left the focus on '+where());
+      else if(toggle().getAttribute('aria-expanded')!=='true') say('the open MQTT toggle does not say it is expanded');
+      const cancel=[...document.querySelectorAll('#int button')].find(b=>b.textContent.trim()==='Cancel');
+      if(!cancel) say('no Cancel in the open MQTT panel');
+      else{
+        cancel.focus();cancel.click();await tick0();
+        if(document.activeElement!==toggle()) say('Cancel left the focus on '+where()+', not on the toggle that opened the panel');
+        else if(toggle().getAttribute('aria-expanded')!=='false') say('the closed MQTT toggle does not say it is collapsed');
+      }
+    }
+    goTab('live');
+    await new Promise(r=>setTimeout(r,200));
+    const link=document.querySelector('#live a');
+    if(!link) say('no link on Live to hold the focus');
+    else{
+      link.focus();
+      drawn.live=null;paintTick();await tick0();  // force the redraw the timer would do
+      const now=document.querySelector('#live a');
+      if(now===link) say('Live was not redrawn, so this proves nothing');
+      else if(document.activeElement!==now) say('the Live redraw left the focus on '+where());
+      now.blur();await new Promise(r=>setTimeout(r,20));
+      drawn.live=null;paintTick();await tick0();
+      if(document.activeElement!==document.body) say('a redraw took the focus back after the reader let go of it: '+where());
+    }
+  }catch(e){ say('the focus assertions threw: '+e.message); }
+  document.title=fail.length?'LAYOUT-FAIL '+fail.join(' || '):'LAYOUT-OK';
+},25);
+})();
+"""
+
+
 # Settings panels as forms. None of it shows: Enter in a field saving, a hint read with its field,
 # and the outcome of the two settings that save on change being announced. So nothing else here
 # would notice a panel turned back into a div, or a Cancel button that submits.
@@ -841,6 +975,7 @@ const tick=setInterval(async()=>{
 },25);
 })();
 """
+
 
 # The Bridge tab, which is all configuration and two readouts that move on their own. Nothing
 # there needs rebuilding when the clock ticks -- and rebuilding it cost a ticked "include
@@ -1247,9 +1382,17 @@ def main() -> int:
         verdict = render(chrome, page, 1000, scratch, "bridge")
         status |= report("bridge tab keeps what you typed", verdict)
 
+        page = build_page(stripped, stub, BATTERY_STATE, FOCUS_JS)
+        verdict = render(chrome, page, 1000, scratch, "focus")
+        status |= report("a repaint keeps the keyboard focus", verdict)
+
         page = build_page(stripped, stub, BATTERY_STATE, HEALTH_JS)
         verdict = render(chrome, page, 1000, scratch, "health")
         status |= report("health keeps your place in the log", verdict)
+
+        page = build_page(stripped, stub, BATTERY_STATE, NAMES_JS)
+        verdict = render(chrome, page, 1000, scratch, "names")
+        status |= report("every tab has headings, names and a current marker", verdict)
 
         page = build_page(stripped, stub, BATTERY_STATE, INTEGRATIONS_JS)
         verdict = render(chrome, page, 1000, scratch, "int")

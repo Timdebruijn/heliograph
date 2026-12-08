@@ -39,6 +39,8 @@ inline const char kSetupHtml[] PROGMEM = R"HTML(<!DOCTYPE html>
 background:var(--bg);color:var(--fg);display:flex;justify-content:center}
 .w{max-width:420px;width:100%}
 h1{font-size:20px;font-weight:600;margin:0 0 4px}
+/* Card title: a heading for the outline, drawn exactly as the <b> it replaced. */
+h2{display:inline;margin:0;font:inherit;font-weight:bolder}
 p.sub{color:var(--dim);margin:0 0 20px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}
 label{display:block;font-size:13px;color:var(--dim);margin:12px 0 4px}
@@ -57,13 +59,15 @@ table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
 td,th{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top;
   word-break:break-word}
 th{color:var(--dim);font-weight:500;font-size:12px}
+th[scope=row]{font:inherit;color:var(--fg)}
+tr:last-child th[scope=row]{border-bottom:0}
 tr:last-child td{border-bottom:0}
 /* Visually hidden, still read. The two live regions below are the page's only voice for a
    screen reader: every message and every restore result goes through them. */
 .sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 </style></head><body>
 <div id="srs" class="sr" role="status"></div><div id="sra" class="sr" role="alert"></div>
-<div class="w">
+<main class="w">
 <h1>Heliograph setup</h1>
 <p class="sub">Connect this bridge to your network.</p>
 
@@ -116,7 +120,7 @@ tr:last-child td{border-bottom:0}
      backup carries all of them. This is the context that makes the feature worth having, which
      is why it is on the setup page and not only in Settings. -->
 <div class="card">
-  <b>Restore from a backup</b>
+  <h2>Restore from a backup</h2>
   <p class="hint" style="margin-top:8px">Have a configuration backup from this or another
   Heliograph? Apply it here instead of filling in the form. You will see exactly what it
   changes before anything happens.</p>
@@ -138,7 +142,7 @@ tr:last-child td{border-bottom:0}
   it is wired to. Open <b>Inverters</b> on the dashboard and let it search — the RS485 pair (A, B
   and ground) needs to be connected first.</p>
 </div>
-</div>
+</main>
 <script>
 const $=s=>document.getElementById(s);
 // Emptied first, so the same message twice is still spoken the second time.
@@ -339,8 +343,8 @@ async function previewRestore(){
   // it will happily accept, leaving a bridge that cannot join anything.
   const noWifiPw=!b.includes_secrets;
   $('rp').innerHTML=`<div class="hint">${src}</div>
-    <table><thead><tr><th>Setting</th><th>Now</th><th>After</th></tr></thead><tbody>
-    ${(d.changes||[]).map(c=>`<tr><td>${esc(c.field)}</td><td>${esc(c.before)}</td>
+    <table><thead><tr><th scope="col">Setting</th><th scope="col">Now</th><th scope="col">After</th></tr></thead><tbody>
+    ${(d.changes||[]).map(c=>`<tr><th scope="row">${esc(c.field)}</th><td>${esc(c.before)}</td>
       <td><b>${esc(c.after)}</b></td></tr>`).join('')}</tbody></table>
     <div class="hint">${d.change_count} setting(s) would change.${
       d.reboot_required?' The bridge restarts afterwards.':''}</div>
