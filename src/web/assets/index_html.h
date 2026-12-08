@@ -54,8 +54,9 @@ nav{display:flex;gap:4px;padding:8px 20px;border-bottom:1px solid var(--line);ov
 nav button{background:none;border:0;color:var(--dim);padding:6px 12px;margin:0;border-radius:6px;cursor:pointer;font:inherit;white-space:nowrap;flex:0 0 auto}
 nav button.on{background:var(--card);color:var(--fg)}
 /* ...except at 320 px, the width a desktop shows at 400 % zoom: there the scrolling row hid two of
-   the five tabs with nothing to say they were there, so they wrap. A phone is wider than this. */
-@media(max-width:359px){nav{flex-wrap:wrap}}
+   the five tabs with nothing to say they were there, so they wrap. A phone is wider than this.
+   In em, so a larger default text size, which widens the row, moves the line up with it. */
+@media(max-width:22.4375em){nav{flex-wrap:wrap}}
 .chips{display:flex;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap;align-items:center}
 /* Same on a narrow screen while everything is fine: the status chips take one line and scroll,
    the first one -- the inverters -- always in view. Not while one is red (.alarm, set in
