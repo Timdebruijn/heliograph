@@ -271,7 +271,8 @@ document.addEventListener('click',e=>{
 document.addEventListener('submit',e=>{if(e.target.matches('form[data-form]'))e.preventDefault()});
 // A hint is read with the field it explains. Paired by position -- the hint right after its
 // field, or after the checkbox label holding it -- so no template has to carry ids for it. A
-// hidden hint is skipped: a description is read even from a hidden element.
+// hint hidden when it is drawn is skipped, because a description is read even from a hidden
+// element; one shown later without a redraw stays unpaired, and no panel does that today.
 let hintSeq=0;
 function describeHints(root){
   root.querySelectorAll('.hint').forEach(h=>{

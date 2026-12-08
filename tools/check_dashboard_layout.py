@@ -809,6 +809,7 @@ const tick=setInterval(async()=>{
       // The button Enter clicks: the first one that submits, in tree order.
       const def=f.querySelector('button:not([type]),button[type=submit],input[type=submit]');
       if(!def||def.textContent.trim()!=='Save') say(p+': Enter would press "'+(def?def.textContent.trim():'nothing')+'", not Save');
+      for(const b of f.querySelectorAll('button')) if(b!==def&&b.type!=='button') say(p+': "'+b.textContent.trim()+'" submits the form');
       const ev=new Event('submit',{bubbles:true,cancelable:true});
       f.dispatchEvent(ev);
       if(!ev.defaultPrevented) say(p+': submitting would navigate away');
@@ -820,6 +821,11 @@ const tick=setInterval(async()=>{
       togglePanel(null); await wait(50);
     }
     if(described<5) say('only '+described+' fields are described by their hint');
+    // And the pairing itself, on a field whose hint is right under it.
+    goTab('int'); togglePanel('mqtt'); await wait(300);
+    const top=document.querySelector('#mq_topic'), next=top&&top.nextElementSibling;
+    if(!top||!next||top.getAttribute('aria-describedby')!==next.id) say('#mq_topic is not described by the hint under it');
+    togglePanel(null);
     patch=async()=>({ok:false,why:'refused in test'});
     goTab('health'); await wait(300);
     await setLogLevel('trace'); await wait(120);
