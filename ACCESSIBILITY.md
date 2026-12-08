@@ -28,8 +28,9 @@ Not part of these assessments:
 ## What the interface provides
 
 - Every field has a name: a visible label tied to it, or, for the three small selects (log level, register space, the list of networks that Scan finds), an `aria-label`. Password fields carry the right `autocomplete` tokens, and pasting into them works.
+- The settings panels are forms: Enter in a field saves, as the Save button does. The hint under a field is read with it, and the setup portal marks its required fields as required.
 - The admin sign-in is a native modal dialog with a name: the focus goes to the password field, Tab stays inside the dialog, Escape closes it and the focus returns to the button that opened it. A refused password is announced.
-- What an action did is announced: saving, refusing, restoring and copying go through two live regions that exist from the moment the page loads, and the same message twice is read twice. Progress of a firmware upload is a progress bar with a name and a value.
+- What an action did is announced: saving, refusing, restoring and copying, and the two settings that save the moment they change (the log level and the check for updates), go through two live regions that exist from the moment the page loads, and the same message twice is read twice. Progress of a firmware upload is a progress bar with a name and a value.
 - The focus stays where it was when the dashboard redraws: a panel's button keeps it when the panel opens and gets it back when the panel closes, and says whether its panel is open; a link or button on Live keeps it through a refresh, and a refresh never takes the focus back from somewhere you moved it.
 - The dashboard has one level-1 heading, a heading for the open tab and a heading for every card that has a title, so a screen reader can jump by heading. Its navigation is named, the open tab is marked as the current page and named in the page title, and a skip link, visible only when it has the keyboard focus, jumps to the main content. The status chips and the error banner sit in a labelled region.
 - The setup portal and the web installer have a main landmark and headings on their cards.
@@ -45,12 +46,12 @@ Not part of these assessments:
 ## Known limitations
 
 - **The open tab is shown only by a slightly lighter background,** which disappears in forced colours. (WCAG 1.4.1, 1.4.11)
-- **Two settings save without an announcement.** The log level and "check for updates" save the moment they are changed; when that fails, or succeeds, the message is shown but not announced. (WCAG 4.1.3)
 - **Status in colour only.** The status chips at the top, the dots in the inverter rows and the red or amber edge of a card show their state by colour; some chips read the same in both states, such as "Modbus TCP · 0 clients". The single-inverter chip says "Inverter" with a green or red dot. The current step of the add-inverter wizard is shown by an amber edge. In forced colours the dots and the bars disappear. (WCAG 1.4.1, 1.4.11)
 - **Faint field edges.** The border of text fields and selects is 1.2 to 1.3 to 1 against the card, in both themes, under the 3 to 1 asked for. (WCAG 1.4.11)
 - **Tables have no caption,** and a missing reading outside Live and the readings lists, such as in the inverter facts, is still read as a dash. (WCAG 1.3.1)
+- **Password and user name fields in the settings panels are read-only until they get the focus.** In browse mode a screen reader reads them as read-only, and a password manager does not fill them. This is deliberate: a browser that fills a saved password into a field it was not asked to fill would otherwise have it stored with the next Save of anything in that panel. (Not a WCAG AA failure: the state is reported as it is.)
 - **Changing the admin password asks once.** The setup portal asks for a new password twice; the dashboard asks once, and a typing error there locks you out until a reset on the board. (WCAG 3.3.4)
-- **Hints and errors not tied to their field.** The hint under a field is not read with it. Errors, on the dashboard and in the setup portal, appear as one message near the Save button and do not mark the field; a port of 99999 is accepted until the bridge refuses it. (WCAG 3.3.2)
+- **Errors not tied to their field.** Errors, on the dashboard and in the setup portal, appear as one message near the Save button and do not mark the field; a port of 99999 is accepted until the bridge refuses it. (WCAG 3.3.2)
 - **The Connect button of the web installer** shows no focus ring. It is drawn by ESP Web Tools. (WCAG 2.4.7)
 - **Three names for one thing.** The admin sign-in is called "Admin sign-in", "Unlock" and "Admin password" in different places. (WCAG 3.2.4)
 - **Text sizes set in pixels.** No text follows the default font size set in the browser; zooming the page does work. Help texts are 12 to 13 px. (Not a WCAG AA failure.)

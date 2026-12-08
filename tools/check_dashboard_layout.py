@@ -918,6 +918,65 @@ const tick=setInterval(async()=>{
 """
 
 
+# Settings panels as forms. None of it shows: Enter in a field saving, a hint read with its field,
+# and the outcome of the two settings that save on change being announced. So nothing else here
+# would notice a panel turned back into a div, or a Cancel button that submits.
+FORMS_JS = r"""
+(function(){
+const fail=[];
+const say=m=>fail.push(m);
+let tries=0;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const tick=setInterval(async()=>{
+  if((!cfg||!S) && ++tries<=80) return;
+  clearInterval(tick);
+  try{
+    goTab('inv');
+    for(let i=0;i<40&&!invIds.length;i++) await wait(50);
+    const panels=[['inv','bus'],['inv','s:'+invIds[0]],['int','mqtt'],['int','modbus'],['bridge','net'],['bridge','access']];
+    let described=0;
+    for(const [t,p] of panels){
+      goTab(t); togglePanel(p); await wait(300);
+      const f=document.querySelector('form[data-form]');
+      if(!f){ say(p+': the panel is not a form'); continue; }
+      if(!f.noValidate) say(p+': the form validates natively next to its own message');
+      // The button Enter clicks: the first one that submits, in tree order.
+      const def=f.querySelector('button:not([type]),button[type=submit],input[type=submit]');
+      if(!def||def.textContent.trim()!=='Save') say(p+': Enter would press "'+(def?def.textContent.trim():'nothing')+'", not Save');
+      for(const b of f.querySelectorAll('button')) if(b!==def&&b.type!=='button') say(p+': "'+b.textContent.trim()+'" submits the form');
+      const ev=new Event('submit',{bubbles:true,cancelable:true});
+      f.dispatchEvent(ev);
+      if(!ev.defaultPrevented) say(p+': submitting would navigate away');
+      for(const el of f.querySelectorAll('[aria-describedby]')){
+        const h=document.getElementById(el.getAttribute('aria-describedby'));
+        if(!h||!h.classList.contains('hint')) say(p+': #'+el.id+' is described by something that is not its hint');
+        else described++;
+      }
+      togglePanel(null); await wait(50);
+    }
+    if(described<5) say('only '+described+' fields are described by their hint');
+    // And the pairing itself, on a field whose hint is right under it.
+    goTab('int'); togglePanel('mqtt'); await wait(300);
+    const top=document.querySelector('#mq_topic'), next=top&&top.nextElementSibling;
+    if(!top||!next||top.getAttribute('aria-describedby')!==next.id) say('#mq_topic is not described by the hint under it');
+    togglePanel(null);
+    patch=async()=>({ok:false,why:'refused in test'});
+    goTab('health'); await wait(300);
+    await setLogLevel('trace'); await wait(120);
+    if(!/not changed/.test(document.querySelector('#sra').textContent)) say('a refused log level is not announced');
+    goTab('bridge'); await wait(300);
+    await saveUpdateCheck(false); await wait(120);
+    if(!/Could not save/.test(document.querySelector('#sra').textContent)) say('a refused update-check setting is not announced');
+    patch=async()=>({ok:true});
+    await saveUpdateCheck(true); await wait(120);
+    if(!/is on/.test(document.querySelector('#srs').textContent)) say('a saved update-check setting is not announced');
+  }catch(e){ say('the forms assertions threw: '+e.message); }
+  document.title=fail.length?'LAYOUT-FAIL '+fail.join(' || '):'LAYOUT-OK';
+},25);
+})();
+"""
+
+
 # The Bridge tab, which is all configuration and two readouts that move on their own. Nothing
 # there needs rebuilding when the clock ticks -- and rebuilding it cost a ticked "include
 # passwords" box and a chosen backup file every few seconds, because innerHTML replaces the
@@ -1338,6 +1397,10 @@ def main() -> int:
         page = build_page(stripped, stub, BATTERY_STATE, INTEGRATIONS_JS)
         verdict = render(chrome, page, 1000, scratch, "int")
         status |= report("integrations still reports what changed", verdict)
+
+        page = build_page(stripped, stub, BATTERY_STATE, FORMS_JS)
+        verdict = render(chrome, page, 1000, scratch, "forms")
+        status |= report("settings panels are forms that say what they did", verdict)
 
         page = build_page(stripped, stub, BATTERY_STATE, SAVE_JS)
         verdict = render(chrome, page, 1000, scratch, "save")
