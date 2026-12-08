@@ -12,7 +12,7 @@ This is a self-evaluation. Nobody outside the project has audited Heliograph.
 
 On 6 November 2026 the three interfaces, then v0.32.0, were audited against all 55 level A and AA criteria of WCAG 2.2: by reading the source, with automated checks (axe-core) in Chrome, with scripted keyboard walks through every tab, and with measurements of contrast and layout at 320 px, in the light and the dark theme, in forced colours and with a deuteranopia simulation. Two of its findings were fixed in v0.33.1: a "Saved." confirmation that the next repaint wiped before anyone could read it, and result messages that were shown but never announced.
 
-On 8 December 2026 the interfaces, then v0.40.0 (commit `12bc0ec`), were audited again in the same way, now also at 768 and 1024 px and with the open states of the dashboard (the add-inverter wizard, the device editor, the MQTT and network settings) measured as well as the five tabs. It counted 15 of the 55 criteria as not met, 28 as met, 11 as not applicable and one, the wording of error messages that come from the firmware, as not tested. Most of the 15 fail in one or two places; what they are is listed below.
+On 8 December 2026 the interfaces, then v0.40.0 (commit `12bc0ec`), were audited again in the same way, now also at 768 and 1024 px and with the open states of the dashboard (the add-inverter wizard, the device editor, the MQTT and network settings) measured as well as the five tabs. It counted 15 of the 55 criteria as not met, 28 as met, 11 as not applicable and one, the wording of error messages that come from the firmware, as not tested. Most of the 15 fail in one or two places. Fixes for part of them followed in v0.40.1: they were checked with scripted scenarios in `tools/check_dashboard_layout.py` and by hand in Chrome, not with a new audit. The list below is what is left.
 
 The dashboard was measured against the demo fleet in `tools/demo_fleet.js`, served by `tools/preview_web.py`: one single-phase inverter, one three-phase hybrid with a battery and one inverter that never answered. The setup portal was measured in its first-run mode, with no password set.
 
@@ -74,4 +74,4 @@ If something in Heliograph does not work for you, open an issue at <https://gith
 
 ## Date
 
-This statement was written on 8 December 2026 for v0.40.0, after the second audit. Changes merged after v0.40.0 have not been checked against it. It is reviewed with every release that changes the interface.
+This statement was written on 8 December 2026 for v0.40.0, after the second audit, and updated for v0.40.1 with the fixes that followed it. Changes merged after v0.40.1 have not been checked against it. It is reviewed with every release that changes the interface.
