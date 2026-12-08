@@ -41,28 +41,32 @@ inline const char kIndexHtml[] PROGMEM = R"HTML(<!DOCTYPE html>
 :root{--bg:#141415;--card:#1b1b1d;--fg:#ededed;--dim:#a1a1a6;--mid:#cfcfd3;--ok:#4cc38a;--bad:#ec5d62;--warn:#f0883e;--acc:#f5b335;--line:#2c2c2f;--hair:#222224}
 @media(prefers-color-scheme:light){:root{--bg:#fafafa;--card:#fff;--fg:#171717;--dim:#5c5c61;--mid:#3a3a3d;--ok:#15803d;--bad:#dc2626;--warn:#c2410c;--acc:#c2820f;--line:#e4e4e7;--hair:#f0f0f2}}
 *{box-sizing:border-box}
-body{margin:0;font:15px/1.5 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
+body{margin:0;font:0.9375rem/1.5 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
 b{font-weight:600}
 /* Headings that look like the <b> or .k they replaced: screen readers get a structure to jump
    by, a sighted reader sees no change. Inline like <b>, block for the .k captions that were divs. */
 h1,h2,h3,h4{display:inline;margin:0;font:inherit;font-weight:600}
 h3.k,h4.k{display:block;font-weight:400}
 a{color:inherit;text-decoration-color:var(--dim);text-underline-offset:2px}a:hover{text-decoration-color:currentColor}
-code{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+code{font:0.75rem/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
 /* --- chrome ------------------------------------------------------------------------ */
 header{padding:12px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-header h1{font-size:16px}
+header h1{font-size:1rem}
 /* One row that scrolls sideways rather than wrapping: on a phone the fifth tab dropped onto a
    line of its own, and with the chips below the headline wattage sat under the fold. */
 nav{display:flex;gap:4px;padding:8px 20px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:thin}
 nav button{background:none;border:0;color:var(--dim);padding:6px 12px;margin:0;border-radius:6px;cursor:pointer;font:inherit;white-space:nowrap;flex:0 0 auto}
 nav button.on{background:var(--card);color:var(--fg)}
+/* ...except at 320 px, the width a desktop shows at 400 % zoom: there the scrolling row hid two of
+   the five tabs with nothing to say they were there, so they wrap. A phone is wider than this.
+   In em, so a larger default text size, which widens the row, moves the line up with it. */
+@media(max-width:22.4375em){nav{flex-wrap:wrap}}
 .chips{display:flex;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap;align-items:center}
 /* Same on a narrow screen while everything is fine: the status chips take one line and scroll,
    the first one -- the inverters -- always in view. Not while one is red (.alarm, set in
    paintChrome): a fault must never sit behind a swipe, so then they wrap and all show. */
 @media(max-width:600px){.chips:not(.alarm){flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.chips:not(.alarm) .chip{white-space:nowrap;flex:0 0 auto}}
-.chip{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--dim)}
+.chip{display:inline-flex;align-items:center;gap:8px;font-size:0.8125rem;color:var(--dim)}
 /* One centred column for the whole page, chrome included, so the header lines up with the
    content under it. The borders still run edge to edge; only the contents are held in. */
 header,nav,.chips,main{padding-inline:max(20px,calc((100% - 1040px)/2))}
@@ -73,13 +77,13 @@ main{padding-top:20px;padding-bottom:20px}
 .stack{display:flex;flex-direction:column;gap:12px}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:0 0 auto}
 .dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}.dot.off{background:var(--dim)}
-.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:6px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+.tag{display:inline-block;font-size:0.75rem;padding:2px 8px;border-radius:6px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
 .tag.warn{border-color:var(--warn);color:var(--warn)}.tag.bad{border-color:var(--bad);color:var(--bad)}
 .dim{color:var(--dim)}.hide{display:none}.hair{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}
-.k{color:var(--dim);font-size:13px}
-.v{font-size:20px;font-weight:500;margin-top:4px;font-variant-numeric:tabular-nums}
-.u{font-size:13px;color:var(--dim);font-weight:400}
-.hint{font-size:12px;color:var(--dim);margin-top:4px}
+.k{color:var(--dim);font-size:0.8125rem}
+.v{font-size:1.25rem;font-weight:500;margin-top:4px;font-variant-numeric:tabular-nums}
+.u{font-size:0.8125rem;color:var(--dim);font-weight:400}
+.hint{font-size:0.75rem;color:var(--dim);margin-top:4px}
 .between{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
 .row{display:flex;justify-content:space-between;gap:16px;padding:4px 0}
 .row span:last-child{font-variant-numeric:tabular-nums}
@@ -87,35 +91,35 @@ main{padding-top:20px;padding-bottom:20px}
 .tiles{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
 .cols{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
 .groups{display:grid;gap:20px;grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
-.fact .k{font-size:12px}.fact div+div{font-size:14px;margin-top:2px;overflow-wrap:anywhere}
+.fact .k{font-size:0.75rem}.fact div+div{font-size:0.875rem;margin-top:2px;overflow-wrap:anywhere}
 /* --- buttons and fields ------------------------------------------------------------ */
 button{padding:8px 16px;border:0;border-radius:8px;background:var(--fg);color:var(--bg);font:inherit;font-weight:500;cursor:pointer;margin:0}
 button:disabled{opacity:.5;cursor:default}
 button.alt{background:none;border:1px solid var(--line);color:var(--fg)}
 button.danger{background:var(--bad);color:var(--bg)}
 button.dangerAlt{background:none;border:1px solid var(--bad);color:var(--bad)}
-button.sm{padding:6px 12px;font-size:13px;font-weight:400}
-button.pill{padding:4px 8px;font-size:12px;border-radius:6px;font-weight:400}
+button.sm{padding:6px 12px;font-size:0.8125rem;font-weight:400}
+button.pill{padding:4px 8px;font-size:0.75rem;border-radius:6px;font-weight:400}
 button.pill.off{background:none;border:1px solid var(--line);color:var(--dim)}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
-label{display:block;font-size:13px;color:var(--dim);margin:12px 0 4px}
-label.check{display:flex;gap:8px;align-items:center;color:var(--fg);font-size:14px;margin:12px 0 0}
+label{display:block;font-size:0.8125rem;color:var(--dim);margin:12px 0 4px}
+label.check{display:flex;gap:8px;align-items:center;color:var(--fg);font-size:0.875rem;margin:12px 0 0}
 input,select{width:100%;max-width:420px;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit}
 input[type=checkbox]{width:auto}
 input.sh,select.sh{max-width:200px}
 input:disabled,select:disabled{color:var(--dim)}
-select.tiny{width:auto;padding:4px 8px;border-radius:6px;font-size:12px}
+select.tiny{width:auto;padding:4px 8px;border-radius:6px;font-size:0.75rem}
 /* --- messages ---------------------------------------------------------------------- */
 .msg{padding:12px;border-radius:8px;margin-top:12px}
 .msg.err{background:color-mix(in srgb,var(--bad) 12%,transparent);border:1px solid var(--bad)}
 .msg.ok{background:color-mix(in srgb,var(--ok) 12%,transparent);border:1px solid var(--ok)}
 .msg.warn{background:color-mix(in srgb,var(--warn) 12%,transparent);border:1px solid var(--warn)}
 .banner{margin:16px max(20px,calc((100% - 1040px)/2)) 0;background:color-mix(in srgb,var(--bad) 12%,transparent);border:1px solid var(--bad);border-radius:12px;padding:12px 16px}
-.note{display:flex;align-items:center;gap:8px;margin-top:12px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;font-size:13px}
+.note{display:flex;align-items:center;gap:8px;margin-top:12px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;font-size:0.8125rem}
 .note.ok{border-color:var(--ok)}
 /* --- live -------------------------------------------------------------------------- */
 .hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px;align-items:end}
-.big{font-size:56px;font-weight:500;letter-spacing:-.02em;line-height:1.05;font-variant-numeric:tabular-nums}
+.big{font-size:3.5rem;font-weight:500;letter-spacing:-.02em;line-height:1.05;font-variant-numeric:tabular-nums}
 .bar{margin-top:8px;height:6px;background:var(--card);border:1px solid var(--line);border-radius:99px;overflow:hidden}
 svg{display:block}
 .totals{display:flex;gap:24px;margin-top:8px;flex-wrap:wrap}
@@ -124,20 +128,20 @@ svg{display:block}
 .fleetrow .name{flex:1 1 200px;min-width:0}
 .fleetrow .mini{flex:0 1 150px;min-width:90px}
 .fleetrow .num{flex:0 1 90px;text-align:right}
-.fleetrow .num b{font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;display:block}
-.fleetrow .when{flex:0 1 140px;text-align:right;font-size:13px}
+.fleetrow .num b{font-size:1.25rem;font-weight:500;font-variant-numeric:tabular-nums;display:block}
+.fleetrow .when{flex:0 1 140px;text-align:right;font-size:0.8125rem}
 .soc{display:flex;align-items:center;gap:16px;margin-top:12px;flex-wrap:wrap}
-.soc .pct{font-size:32px;font-weight:500;font-variant-numeric:tabular-nums}
+.soc .pct{font-size:2rem;font-weight:500;font-variant-numeric:tabular-nums}
 .soc .track{flex:1 1 200px;min-width:160px}
 .soc .track>.bar2{height:10px;background:var(--bg);border:1px solid var(--line);border-radius:99px;overflow:hidden}
 /* --- log --------------------------------------------------------------------------- */
 #logbox{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;
-  font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all;
+  font:0.75rem/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all;
   max-height:320px;overflow-y:auto;margin-top:12px}
 #logbox .lw{color:var(--warn)}#logbox .le{color:var(--bad)}
-table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+table{width:100%;border-collapse:collapse;font-size:0.875rem;margin-top:8px}
 td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--dim);font-weight:500;font-size:13px}
+th{color:var(--dim);font-weight:500;font-size:0.8125rem}
 /* A row header must read like the plain cell it replaced (key/value tables, the unit-id column). */
 th[scope=row]{font:inherit;color:var(--fg)}th.dim[scope=row]{color:var(--dim)}
 tr:last-child th[scope=row]{border-bottom:0}
@@ -147,6 +151,13 @@ tr:last-child td{border-bottom:0}
 .prog>div{height:100%;width:0%;background:var(--acc)}
 dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:12px;padding:20px;width:90%;max-width:340px}
 dialog::backdrop{background:#000a}
+/* At 400 % zoom the viewport is 256 px high, and Cancel and Unlock sat under the window's edge. */
+@media(max-height:320px){dialog{padding:12px;max-height:calc(100% - 8px)}dialog label{margin:4px 0 2px}dialog input{padding:6px 10px}dialog .acts{margin-top:8px}}
+/* High contrast replaces backgrounds, and a background is all the dots, the upload bar and the
+   level bars are drawn with: they vanished. They keep their own colours, a dot gets an edge, and
+   the open tab, otherwise only a lighter background, gets an outline. */
+@media(forced-colors:active){.dot,.prog>div,.bar svg,.bar2 svg{forced-color-adjust:none}
+  .dot{border:1px solid CanvasText}.prog>div{background:Highlight}nav button.on{outline:2px solid Highlight}}
 /* Visually hidden, still read. The two live regions below are the page's only voice for a
    screen reader: every result message (say() with a class) and every banner goes through them. */
 .sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
@@ -158,11 +169,11 @@ main:focus{outline:none}
 <div id="srs" class="sr" role="status"></div><div id="sra" class="sr" role="alert"></div>
 
 <header><h1>Heliograph</h1>
-<span id="host" class="dim" style="font-size:12px"></span>
+<span id="host" class="dim" style="font-size:0.75rem"></span>
 <span style="flex:1"></span>
 <button id="pending" class="tag warn hide" style="cursor:pointer;background:none" onclick="goTab('bridge')"></button>
 <a id="updbadge" class="tag hide" href="#" onclick="gotoUpdate();return false" style="border-color:var(--acc);color:var(--fg);text-decoration:none">update available</a>
-<span id="ver" class="dim" style="font-size:12px"></span></header>
+<span id="ver" class="dim" style="font-size:0.75rem"></span></header>
 
 <nav aria-label="Sections">
 <button data-t="live" class="on" aria-current="page">Live</button>
@@ -802,7 +813,7 @@ function paintChrome(){
     showBanner(el,false);
   }else if(b.devices_configured!==undefined&&started!==undefined&&(problems||started<b.devices_configured)){
     el.innerHTML=`<div><b>${esc(started)} of ${esc(b.devices_configured)} configured inverters started.</b></div>
-      <div style="color:var(--mid);font-size:14px;margin-top:4px">The other inverters answer on this bus, so the bridge and the line speed are fine — which narrows it down.
+      <div style="color:var(--mid);font-size:0.875rem;margin-top:4px">The other inverters answer on this bus, so the bridge and the line speed are fine — which narrows it down.
       <a href="#" onclick="goTab('inv');return false">Three things to check <span aria-hidden="true">→</span></a></div>`;
     showBanner(el,false);
   }else{el.classList.add('hide');delete el.dataset.said}
@@ -856,7 +867,7 @@ function neverConfigured(){
 /// repeats the title above it and offers to take you where you are reads like a bug.
 function firstRunCard(here){
   return `<div class="card" style="margin-top:20px">
-    ${here?'':'<h3 style="display:block;font-size:16px">No inverter set up yet</h3>'}
+    ${here?'':'<h3 style="display:block;font-size:1rem">No inverter set up yet</h3>'}
     <div class="hint" style="margin-top:6px">The bridge is on your network and reachable — that
       part is done. What it does not know yet is what is on the other end of the RS485 pair.</div>
     <div class="hint" style="margin-top:8px">Wire A, B and ground to the inverter first, then let
@@ -887,7 +898,7 @@ function paintLive(){
       <div>
         <h3 class="k">Output now · all inverters</h3>
         <div style="display:flex;align-items:baseline;gap:8px;margin-top:2px">
-          <span class="big">${tot.ac_power_w==null?NOVAL:esc(sp(Math.round(tot.ac_power_w)))}</span><span style="font-size:20px" class="dim">W</span></div>
+          <span class="big">${tot.ac_power_w==null?NOVAL:esc(sp(Math.round(tot.ac_power_w)))}</span><span style="font-size:1.25rem" class="dim">W</span></div>
         <div class="hint" style="margin-top:2px${short&&!dark?';color:var(--bad)':''}">${
           dark?`${esc(answering)} of ${esc(expected)} inverters answering · ${esc(sleeping)} asleep`
           :short?`${esc(answering)} of ${esc(expected)} inverters answering — this total is short`
@@ -915,7 +926,7 @@ function paintLive(){
       <div>
         <h3 class="k">${heroLabel}</h3>
         <div style="display:flex;align-items:baseline;gap:8px;margin-top:2px">
-          <span class="big">${now==null?NOVAL:esc(sp(Math.round(now)))}</span><span style="font-size:20px" class="dim">W</span></div>
+          <span class="big">${now==null?NOVAL:esc(sp(Math.round(now)))}</span><span style="font-size:1.25rem" class="dim">W</span></div>
         ${rated&&now!=null?bar(now/rated*100)+`<div class="hint">${Math.round(now/rated*100)}% of this inverter's ${esc(sp(rated))} W</div>`:''}
         <div class="hint">${d.online?'Last reply '+agoSpan(fleet[0]?fleet[0].id:d.id)+' s ago'
           :asleep(fleet[0])?'Asleep '+esc(quietSince(fleet[0]))+' — normal after sunset'
@@ -972,9 +983,9 @@ function paintLive(){
       :'';
     h+=`<div class="card" style="margin-top:20px">
       <div class="between"><h3 class="k">Battery${f.single?'':' · '+esc(f.label||f.id)}</h3>
-        <div style="font-size:13px;color:${dirColour}" title="${esc(state)}">${arrow?`<span aria-hidden="true">${arrow}</span>`:''} ${esc(unknownP?'power —':idle?'idle':state+' at '+fmt(Math.abs(p),0)+' W')}</div></div>
+        <div style="font-size:0.8125rem;color:${dirColour}" title="${esc(state)}">${arrow?`<span aria-hidden="true">${arrow}</span>`:''} ${esc(unknownP?'power —':idle?'idle':state+' at '+fmt(Math.abs(p),0)+' W')}</div></div>
       <div class="soc">
-        <div style="display:flex;align-items:baseline;gap:6px"><span class="pct">${esc(fmt(soc,0))}</span><span class="dim" style="font-size:16px">%</span></div>
+        <div style="display:flex;align-items:baseline;gap:6px"><span class="pct">${esc(fmt(soc,0))}</span><span class="dim" style="font-size:1rem">%</span></div>
         <div class="track"><div class="bar2"><svg aria-hidden="true" width="100%" height="8" viewBox="0 0 100 8" preserveAspectRatio="none">
           <rect x="0" y="0" width="${Math.max(0,Math.min(100,Number(soc)||0))}" height="8" fill="${socColour(soc)}"></rect></svg></div>
           <div class="between hint" style="margin-top:4px"><span>empty</span><span>full</span></div></div>
@@ -997,8 +1008,8 @@ function paintLive(){
           ${f.label?`<div class="hint" style="margin-top:2px">${esc(f.id)}</div>`:''}
         </div>
         <div class="mini">${spark('d:'+f.id,150,34,{weight:1.5,stroke:answering?'var(--acc)':'var(--dim)'})}</div>
-        <div class="num"><b>${f.ac_power_w==null?NOVAL:esc(sp(Math.round(f.ac_power_w)))}</b><span class="k" style="font-size:12px">W now</span></div>
-        <div class="num"><b${rt.held?' style="color:var(--dim)" title="Last known value: the inverter is not answering"':''}>${fmt(rt.v,2)}</b><span class="k" style="font-size:12px">${rt.held?(rt.today?'kWh last known':'kWh last day'):'kWh today'}</span></div>
+        <div class="num"><b>${f.ac_power_w==null?NOVAL:esc(sp(Math.round(f.ac_power_w)))}</b><span class="k" style="font-size:0.75rem">W now</span></div>
+        <div class="num"><b${rt.held?' style="color:var(--dim)" title="Last known value: the inverter is not answering"':''}>${fmt(rt.v,2)}</b><span class="k" style="font-size:0.75rem">${rt.held?(rt.today?'kWh last known':'kWh last day'):'kWh today'}</span></div>
         <div class="when">${when}</div>
       </div>`;
     }
@@ -1137,7 +1148,7 @@ function paintInverters(timer){
   const b=S.bridge, problems=b.device_problems||[];
   const configured=b.devices_configured??invIds.length;
   let h=`<div class="between">
-    <div><div style="font-size:16px;font-weight:600">${neverConfigured()?'No inverter set up yet'
+    <div><div style="font-size:1rem;font-weight:600">${neverConfigured()?'No inverter set up yet'
       :`${esc(invIds.length)} inverter${invIds.length===1?'':'s'} polled${
         configured!==invIds.length?` of ${esc(configured)} configured`:''}`}</div>
       <div class="hint">All on the onboard RS485 bus, polled in turn. Up to ${esc(b.max_devices||8)}.</div></div>
@@ -1160,7 +1171,7 @@ function paintInverters(timer){
     const who=silent.map(id=>esc((devCache[id]||{}).label||id)).join(', ');
     h+=`<div class="card bad" style="margin-top:12px">
       <h3>${silent.length?who+(silent.length===1?' has':' have')+' never replied':'Not every configured inverter started'}</h3>
-      ${problems.length?`<ul style="margin:8px 0 0 20px;color:var(--dim);font-size:13px">${problems.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>`
+      ${problems.length?`<ul style="margin:8px 0 0 20px;color:var(--dim);font-size:0.8125rem">${problems.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>`
         :`<div class="hint">Started at boot, so the driver was built — it is the bus reply that is missing.${
           invIds.length>silent.length?' The others answer on this bus, so the bridge and the line speed are fine.':''}</div>`}
       <div class="stack" style="margin-top:16px">
@@ -1209,7 +1220,7 @@ function paintInverters(timer){
           <h3>${esc(dev.label||id)}</h3>
           ${drv.support_level?`<span class="tag">${esc(drv.support_level)}</span>`:''}
         </div>
-        <span style="font-size:13px">${live}</span>
+        <span style="font-size:0.8125rem">${live}</span>
       </div>
       <div class="cols" style="margin-top:16px">
         <div class="fact"><div class="k">Driver</div><div>${esc(drv.display_name||ident.driver_id||'—')}</div></div>
@@ -1562,7 +1573,7 @@ function paintHealth(){
         <span class="hint" style="margin:0">level</span>
         <select id="loglevel" class="tiny" aria-label="Log level" onchange="setLogLevel(this.value)">${['error','warn','info','debug','trace'].map(l=>
           `<option ${cfg&&cfg.logging.level===l?'selected':''}>${l}</option>`).join('')}</select>
-        <label class="check" style="margin:0;font-size:12px;color:var(--dim)"><input type="checkbox" ${logPaused?'checked':''} onchange="logPaused=this.checked"> pause</label>
+        <label class="check" style="margin:0;font-size:0.75rem;color:var(--dim)"><input type="checkbox" ${logPaused?'checked':''} onchange="logPaused=this.checked"> pause</label>
         <button class="alt pill" onclick="copyForIssue(this)">Copy for an issue</button>
       </div></div>
     <div class="hint">Level is here, next to the log, instead of on a settings page — it is the one setting you change while reading this. Filtering happens in this browser, so it costs the bridge nothing.</div>

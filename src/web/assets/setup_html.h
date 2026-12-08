@@ -35,15 +35,15 @@ inline const char kSetupHtml[] PROGMEM = R"HTML(<!DOCTYPE html>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%3E%3Ccircle%20cx='8'%20cy='8'%20r='3.4'%20fill='%23e0a028'/%3E%3Cg%20stroke='%23e0a028'%20stroke-width='2'%20stroke-linecap='butt'%3E%3Cpath%20d='M8%201v2M8%2013v2M1%208h2M13%208h2M3.05%203.05l1.4%201.4M11.55%2011.55l1.4%201.4M12.95%203.05l-1.4%201.4M4.45%2011.55l-1.4%201.4'/%3E%3C/g%3E%3C/svg%3E"><style>
 :root{--bg:#141415;--card:#1b1b1d;--fg:#ededed;--dim:#a1a1a6;--ok:#4cc38a;--bad:#ec5d62;--line:#2c2c2f}
 @media(prefers-color-scheme:light){:root{--bg:#fafafa;--card:#fff;--fg:#171717;--dim:#5c5c61;--ok:#15803d;--bad:#dc2626;--line:#e4e4e7}}
-*{box-sizing:border-box}body{margin:0;padding:24px;font:15px/1.55 system-ui,-apple-system,sans-serif;
+*{box-sizing:border-box}body{margin:0;padding:24px;font:0.9375rem/1.55 system-ui,-apple-system,sans-serif;
 background:var(--bg);color:var(--fg);display:flex;justify-content:center}
 .w{max-width:420px;width:100%}
-h1{font-size:20px;font-weight:600;margin:0 0 4px}
+h1{font-size:1.25rem;font-weight:600;margin:0 0 4px}
 /* Card title: a heading for the outline, drawn exactly as the <b> it replaced. */
 h2{display:inline;margin:0;font:inherit;font-weight:bolder}
 p.sub{color:var(--dim);margin:0 0 20px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}
-label{display:block;font-size:13px;color:var(--dim);margin:12px 0 4px}
+label{display:block;font-size:0.8125rem;color:var(--dim);margin:12px 0 4px}
 input,select{width:100%;padding:8px 12px;border-radius:8px;border:1px solid var(--line);
 background:var(--bg);color:var(--fg);font:inherit}
 button{width:100%;margin-top:16px;padding:12px;border:0;border-radius:8px;background:var(--fg);
@@ -52,13 +52,13 @@ button:disabled{opacity:.5;cursor:default}
 .msg{padding:12px;border-radius:8px;margin-top:12px;display:none}
 .msg.err{background:color-mix(in srgb,var(--bad) 12%,transparent);border:1px solid var(--bad);display:block}
 .msg.ok{background:color-mix(in srgb,var(--ok) 12%,transparent);border:1px solid var(--ok);display:block}
-.hint{font-size:12px;color:var(--dim);margin-top:4px}
+.hint{font-size:0.75rem;color:var(--dim);margin-top:4px}
 /* Only the restore preview uses a table here. Same rules as the dashboard's, so the two pages
    still read as one product. */
-table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+table{width:100%;border-collapse:collapse;font-size:0.8125rem;margin-top:8px}
 td,th{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top;
   word-break:break-word}
-th{color:var(--dim);font-weight:500;font-size:12px}
+th{color:var(--dim);font-weight:500;font-size:0.75rem}
 th[scope=row]{font:inherit;color:var(--fg)}
 tr:last-child th[scope=row]{border-bottom:0}
 tr:last-child td{border-bottom:0}

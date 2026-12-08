@@ -38,25 +38,26 @@ Not part of these assessments:
 - The steps of the add-inverter wizard are a list, with the current step marked.
 - Typing is never interrupted: the dashboard refreshes its readings up to once a second, but leaves a field that is being typed in, an open select and selected text alone.
 - Text is at least 4.5 to 1 against its background in both themes. The interface follows the system's light or dark theme.
-- Every view that was measured fits a window 320 px wide, which is what a desktop shows at 400 % zoom, without scrolling sideways, and nothing is cut off with the wider text spacing of WCAG 1.4.12.
+- Every view that was measured fits a window 320 px wide, which is what a desktop shows at 400 % zoom, without scrolling sideways, and nothing is cut off with the wider text spacing of WCAG 1.4.12. At that size the tab row wraps so all five tabs show, and the sign-in window keeps its buttons in view in a window 256 px high.
+- Text follows the default font size set in the browser, as well as the page zoom.
+- In forced colours the status dots and the level bars keep their colours, a dot has an edge, the upload bar is drawn in the highlight colour and the open tab has an outline.
+- The Connect button of the web installer shows a focus ring when it is reached with the keyboard.
 - The browser's own focus ring is kept everywhere on the dashboard and the setup portal, and nothing sticky covers a focused control.
 - Risky actions ask first: a factory reset wants a typed word, a restore shows what it will change before it does it and can usually be undone, and the inverter control gates say what opening them allows.
 - Nothing moves, flashes or plays sound.
 
 ## Known limitations
 
-- **The open tab is shown only by a slightly lighter background,** which disappears in forced colours. (WCAG 1.4.1, 1.4.11)
-- **Status in colour only.** The status chips at the top, the dots in the inverter rows and the red or amber edge of a card show their state by colour; some chips read the same in both states, such as "Modbus TCP · 0 clients". The single-inverter chip says "Inverter" with a green or red dot. The current step of the add-inverter wizard is shown by an amber edge. In forced colours the dots and the bars disappear. (WCAG 1.4.1, 1.4.11)
+- **The open tab is shown only by a slightly lighter background,** except in forced colours, where it has an outline. (WCAG 1.4.1, 1.4.11)
+- **Status in colour only.** The status chips at the top, the dots in the inverter rows and the red or amber edge of a card show their state by colour; some chips read the same in both states, such as "Modbus TCP · 0 clients". The single-inverter chip says "Inverter" with a green or red dot. The current step of the add-inverter wizard is shown by an amber edge. (WCAG 1.4.1, 1.4.11)
 - **Faint field edges.** The border of text fields and selects is 1.2 to 1.3 to 1 against the card, in both themes, under the 3 to 1 asked for. (WCAG 1.4.11)
 - **Tables have no caption,** and a missing reading outside Live and the readings lists, such as in the inverter facts, is still read as a dash. (WCAG 1.3.1)
 - **Password and user name fields in the settings panels are read-only until they get the focus.** In browse mode a screen reader reads them as read-only, and a password manager does not fill them. This is deliberate: a browser that fills a saved password into a field it was not asked to fill would otherwise have it stored with the next Save of anything in that panel. (Not a WCAG AA failure: the state is reported as it is.)
 - **Changing the admin password asks once.** The setup portal asks for a new password twice; the dashboard asks once, and a typing error there locks you out until a reset on the board. (WCAG 3.3.4)
 - **Errors not tied to their field.** Errors, on the dashboard and in the setup portal, appear as one message near the Save button and do not mark the field; a port of 99999 is accepted until the bridge refuses it. (WCAG 3.3.2)
-- **The Connect button of the web installer** shows no focus ring. It is drawn by ESP Web Tools. (WCAG 2.4.7)
 - **Three names for one thing.** The admin sign-in is called "Admin sign-in", "Unlock" and "Admin password" in different places. (WCAG 3.2.4)
-- **Text sizes set in pixels.** No text follows the default font size set in the browser; zooming the page does work. Help texts are 12 to 13 px. (Not a WCAG AA failure.)
+- **Small help texts.** Help texts are 12 to 13 px at the browser's default font size. (Not a WCAG AA failure.)
 - **Small targets.** Checkboxes are 13 by 13 px inside a label that can be clicked; tabs and buttons are 34 to 35 px high. That meets the 24 px minimum, not the 44 px that is easier with a tremor. (Not a WCAG AA failure.)
-- **The tab row at 400 % zoom** shows three of the five tabs; the others are reached by scrolling the row or with Tab. (Not a WCAG AA failure: the row scrolls.)
 - **Wording.** The interface is in English only, and much of it is written for someone who knows RS485, Modbus and MQTT. Some cards explain themselves in a paragraph of 40 to 70 words next to a button that changes or deletes something. (Not a WCAG AA failure.)
 
 ## Compatibility
