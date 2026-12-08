@@ -16,7 +16,7 @@ namespace heliograph::web {
 inline const char kIndexHtml[] PROGMEM = R"HTML(<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Heliograph</title>
+<title>Live · Heliograph</title>
 <!-- The icon ships INSIDE the page rather than as /favicon.ico, which is why there is no
      route for it. A browser asks for /favicon.ico on its own unless the document names an
      icon, and that request was reaching a server with no handler for it: a 404 in every
@@ -43,11 +43,15 @@ inline const char kIndexHtml[] PROGMEM = R"HTML(<!DOCTYPE html>
 *{box-sizing:border-box}
 body{margin:0;font:15px/1.5 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
 b{font-weight:600}
+/* Headings that look like the <b> or .k they replaced: screen readers get a structure to jump
+   by, a sighted reader sees no change. Inline like <b>, block for the .k captions that were divs. */
+h1,h2,h3,h4{display:inline;margin:0;font:inherit;font-weight:600}
+h3.k,h4.k{display:block;font-weight:400}
 a{color:inherit;text-decoration-color:var(--dim);text-underline-offset:2px}a:hover{text-decoration-color:currentColor}
 code{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
 /* --- chrome ------------------------------------------------------------------------ */
 header{padding:12px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-header b{font-size:16px}
+header h1{font-size:16px}
 /* One row that scrolls sideways rather than wrapping: on a phone the fifth tab dropped onto a
    line of its own, and with the chips below the headline wattage sat under the fold. */
 nav{display:flex;gap:4px;padding:8px 20px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:thin}
@@ -134,6 +138,9 @@ svg{display:block}
 table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
 td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--dim);font-weight:500;font-size:13px}
+/* A row header must read like the plain cell it replaced (key/value tables, the unit-id column). */
+th[scope=row]{font:inherit;color:var(--fg)}th.dim[scope=row]{color:var(--dim)}
+tr:last-child th[scope=row]{border-bottom:0}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 tr:last-child td{border-bottom:0}
 .prog{display:none;height:8px;max-width:420px;margin-top:12px;border:1px solid var(--line);border-radius:99px;overflow:hidden}
@@ -143,28 +150,35 @@ dialog::backdrop{background:#000a}
 /* Visually hidden, still read. The two live regions below are the page's only voice for a
    screen reader: every result message (say() with a class) and every banner goes through them. */
 .sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+/* Skip link: .sr until it has keyboard focus, then a plain button-like chip in the corner. */
+.skip:focus{position:fixed;top:8px;left:8px;z-index:10;width:auto;height:auto;margin:0;overflow:visible;clip:auto;padding:8px 16px;border-radius:8px;background:var(--fg);color:var(--bg)}
+main:focus{outline:none}
 </style></head><body>
+<a class="skip sr" href="#main">Skip to content</a>
 <div id="srs" class="sr" role="status"></div><div id="sra" class="sr" role="alert"></div>
 
-<header><b>Heliograph</b>
+<header><h1>Heliograph</h1>
 <span id="host" class="dim" style="font-size:12px"></span>
 <span style="flex:1"></span>
 <button id="pending" class="tag warn hide" style="cursor:pointer;background:none" onclick="goTab('bridge')"></button>
 <a id="updbadge" class="tag hide" href="#" onclick="gotoUpdate();return false" style="border-color:var(--acc);color:var(--fg);text-decoration:none">update available</a>
 <span id="ver" class="dim" style="font-size:12px"></span></header>
 
-<nav>
-<button data-t="live" class="on">Live</button>
+<nav aria-label="Sections">
+<button data-t="live" class="on" aria-current="page">Live</button>
 <button data-t="inv">Inverters</button>
 <button data-t="int">Integrations</button>
 <button data-t="health">Health</button>
 <button data-t="bridge">Bridge</button>
 </nav>
 
+<section aria-label="Status">
 <div class="chips" id="chips"></div>
 <div id="banner" class="banner hide"></div>
+</section>
 
-<main>
+<main id="main" tabindex="-1">
+<h2 id="tabh" class="sr">Live</h2>
 <section id="live"></section>
 <section id="inv" class="hide"></section>
 <section id="int" class="hide"></section>
@@ -174,7 +188,7 @@ dialog::backdrop{background:#000a}
 
 <dialog id="authdlg" aria-labelledby="authttl">
 <form method="dialog">
-<b id="authttl">Admin sign-in</b>
+<h2 id="authttl">Admin sign-in</h2>
 <div id="autherr" class="msg err hide" role="alert">Not accepted. Check the username too — it is only
 <b>admin</b> if you never changed it.</div>
 <label for="authu">Username</label>
@@ -206,6 +220,10 @@ const fmt=(v,d=1)=>{if(v===null||v===undefined)return '—';const [i,f]=Number(v
 const safeUrl=u=>{if(!u)return null;  // String(null) would resolve to a link reading "null"
   try{const p=new URL(String(u),location.href).protocol;
   return p==='http:'||p==='https:'?String(u):null}catch(e){return null}};
+// A missing reading is an em dash on screen; read aloud it is a pause or "em dash". The label says
+// what it means. Not zero, ever -- see the rule at fmt().
+const NOVAL='<span role="img" aria-label="no value">—</span>';
+const nv=t=>t==='—'?NOVAL:esc(t);
 const sp=n=>String(n).replace(/\B(?=(\d{3})+(?!\d))/g,'\u2009');
 const up=s=>s<3600?Math.floor(s/60)+' m':s<86400?(s/3600).toFixed(1)+' h':Math.floor(s/86400)+' d '+Math.round(s%86400/3600)+' h';
 const kb=b=>b===null||b===undefined?'—':sp(Math.round(b/1024))+' kB';
@@ -233,7 +251,14 @@ const TABS=[...document.querySelectorAll('nav button')].map(b=>b.dataset.t);
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>goTab(b.dataset.t));
 function goTab(name){
   tab=name;panel=null;
-  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x.dataset.t===name));
+  document.querySelectorAll('nav button').forEach(x=>{
+    const on=x.dataset.t===name;
+    x.classList.toggle('on',on);
+    // The tab bar is one document: aria-current says where we are, the heading and the title
+    // say it again to a screen reader and in the browser's tab strip.
+    if(on){x.setAttribute('aria-current','page');$('#tabh').textContent=x.textContent;document.title=x.textContent+' · Heliograph'}
+    else x.removeAttribute('aria-current');
+  });
   TABS.forEach(t=>$('#'+t).classList.toggle('hide',t!==name));
   paint();refresh();
 }
@@ -501,13 +526,15 @@ function spark(key,w,h,opts={}){
   if(a.length<2)return `<div class="hint" style="height:${h}px">${h<50?'Collecting…':'No line yet: this tab draws it from its own readings, and needs two.'}</div>`;
   const max=Math.max(...a,1)*1.08, pad=2;
   const pts=a.map((y,i)=>((i/(a.length-1))*w).toFixed(1)+','+(h-pad-(y/max)*(h-pad)).toFixed(1));
-  return `<svg class="spark" width="100%" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+  // The curve says what the numbers did; the label says the same in two values.
+  const lab=`Output trend, from ${sp(Math.round(a[0]))} W to ${sp(Math.round(a[a.length-1]))} W over the last ${a.length} readings`;
+  return `<svg class="spark" role="img" aria-label="${esc(lab)}" width="100%" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
     <polyline points="${pts.join(' ')}" fill="none" stroke="${opts.stroke||'var(--acc)'}" stroke-width="${opts.weight||2}" stroke-linejoin="round"></polyline>
     ${opts.base?`<line x1="0" y1="${h-1}" x2="${w}" y2="${h-1}" stroke="var(--line)" stroke-width="1"></line>`:''}
   </svg>`;
 }
 function bar(pct,colour){
-  return `<div class="bar"><svg width="100%" height="6" viewBox="0 0 100 6" preserveAspectRatio="none">
+  return `<div class="bar"><svg aria-hidden="true" width="100%" height="6" viewBox="0 0 100 6" preserveAspectRatio="none">
     <rect x="0" y="0" width="${Math.max(0,Math.min(100,pct)).toFixed(1)}" height="6" fill="${colour||'var(--acc)'}"></rect></svg></div>`;
 }
 /// Where a state of charge stops being comfortable. Named because they are a judgement, not a
@@ -667,8 +694,8 @@ function groupsFor(m,skipHeadline){
     if(group==='H'&&skipHeadline)continue;
     seen.add(group);
     const rows=MEAS.filter(([id,,g])=>g===group&&shown(m,id))
-      .map(([id,label])=>`<div class="row rule"><span class="dim">${esc(label)}</span><span${heldAttr(m,id)}>${esc(reading(m,id))}${held(m,id)?' <span class="tag">last known</span>':''}</span></div>`);
-    if(rows.length)html+=`<div><div class="k" style="margin-bottom:6px">${esc(group==='H'?'Headline':group)}</div>${rows.join('')}</div>`;
+      .map(([id,label])=>`<div class="row rule"><span class="dim">${esc(label)}</span><span${heldAttr(m,id)}>${nv(reading(m,id))}${held(m,id)?' <span class="tag">last known</span>':''}</span></div>`);
+    if(rows.length)html+=`<div><h3 class="k" style="margin-bottom:6px">${esc(group==='H'?'Headline':group)}</h3>${rows.join('')}</div>`;
   }
   return html?`<div class="groups">${html}</div>`:'';
 }
@@ -756,7 +783,7 @@ function paintChrome(){
   }else if(b.devices_configured!==undefined&&started!==undefined&&(problems||started<b.devices_configured)){
     el.innerHTML=`<div><b>${esc(started)} of ${esc(b.devices_configured)} configured inverters started.</b></div>
       <div style="color:var(--mid);font-size:14px;margin-top:4px">The other inverters answer on this bus, so the bridge and the line speed are fine — which narrows it down.
-      <a href="#" onclick="goTab('inv');return false">Three things to check →</a></div>`;
+      <a href="#" onclick="goTab('inv');return false">Three things to check <span aria-hidden="true">→</span></a></div>`;
     showBanner(el,false);
   }else{el.classList.add('hide');delete el.dataset.said}
 }
@@ -809,7 +836,7 @@ function neverConfigured(){
 /// repeats the title above it and offers to take you where you are reads like a bug.
 function firstRunCard(here){
   return `<div class="card" style="margin-top:20px">
-    ${here?'':'<div style="font-size:16px;font-weight:600">No inverter set up yet</div>'}
+    ${here?'':'<h3 style="display:block;font-size:16px">No inverter set up yet</h3>'}
     <div class="hint" style="margin-top:6px">The bridge is on your network and reachable — that
       part is done. What it does not know yet is what is on the other end of the RS485 pair.</div>
     <div class="hint" style="margin-top:8px">Wire A, B and ground to the inverter first, then let
@@ -838,9 +865,9 @@ function paintLive(){
     const eTotal=anyHeld?fe.total:tot.energy_total_kwh;
     h+=`<div class="hero">
       <div>
-        <div class="k">Output now · all inverters</div>
+        <h3 class="k">Output now · all inverters</h3>
         <div style="display:flex;align-items:baseline;gap:8px;margin-top:2px">
-          <span class="big">${esc(tot.ac_power_w==null?'—':sp(Math.round(tot.ac_power_w)))}</span><span style="font-size:20px" class="dim">W</span></div>
+          <span class="big">${tot.ac_power_w==null?NOVAL:esc(sp(Math.round(tot.ac_power_w)))}</span><span style="font-size:20px" class="dim">W</span></div>
         <div class="hint" style="margin-top:2px${short&&!dark?';color:var(--bad)':''}">${
           dark?`${esc(answering)} of ${esc(expected)} inverters answering · ${esc(sleeping)} asleep`
           :short?`${esc(answering)} of ${esc(expected)} inverters answering — this total is short`
@@ -850,9 +877,9 @@ function paintLive(){
         <div class="between"><span class="k">${esc(histSpan('all'))} · all inverters stacked</span><span class="hint" style="margin:0">recorded by this browser while open</span></div>
         ${spark('all',460,76,{base:true})}
         <div class="totals">
-          <div><div class="v">${fmt(eToday,2)}<span class="u"> kWh</span></div><div class="hint">today${
+          <div><div class="v">${nv(fmt(eToday,2))}<span class="u"> kWh</span></div><div class="hint">today${
             eTodayN!==expected?', '+esc(eTodayN??0)+' of '+esc(expected)+' reporting':''}${fe.todayHeld?' · '+esc(fe.todayHeld)+' last known':''}</div></div>
-          <div><div class="v">${esc(eTotal==null?'—':sp(Math.round(eTotal)))}<span class="u"> kWh</span></div><div class="hint">lifetime${fe.totalHeld?' · '+esc(fe.totalHeld)+' last known':''}</div></div>
+          <div><div class="v">${eTotal==null?NOVAL:esc(sp(Math.round(eTotal)))}<span class="u"> kWh</span></div><div class="hint">lifetime${fe.totalHeld?' · '+esc(fe.totalHeld)+' last known':''}</div></div>
         </div>
       </div></div>`;
   }else{
@@ -866,9 +893,9 @@ function paintLive(){
     const heroLabel=shown(m,'battery.soc')||shown(m,'battery.power')?'Inverter output now':'Producing now';
     h+=`<div class="hero">
       <div>
-        <div class="k">${heroLabel}</div>
+        <h3 class="k">${heroLabel}</h3>
         <div style="display:flex;align-items:baseline;gap:8px;margin-top:2px">
-          <span class="big">${esc(now==null?'—':sp(Math.round(now)))}</span><span style="font-size:20px" class="dim">W</span></div>
+          <span class="big">${now==null?NOVAL:esc(sp(Math.round(now)))}</span><span style="font-size:20px" class="dim">W</span></div>
         ${rated&&now!=null?bar(now/rated*100)+`<div class="hint">${Math.round(now/rated*100)}% of this inverter's ${esc(sp(rated))} W</div>`:''}
         <div class="hint">${d.online?'Last reply '+agoSpan(fleet[0]?fleet[0].id:d.id)+' s ago'
           :asleep(fleet[0])?'Asleep '+esc(quietSince(fleet[0]))+' — normal after sunset'
@@ -879,9 +906,9 @@ function paintLive(){
         <div class="between"><span class="k">${esc(histSpan('all'))}</span><span class="hint" style="margin:0">recorded by this browser while open</span></div>
         ${spark('all',460,72,{base:true})}
         <div class="totals">
-          <div><div class="v"${heldAttr(m,'energy.today')}>${reading(m,'energy.today')}</div><div class="hint">${todayWord(m,fleet[0])}${held(m,'energy.today')?' · last known':''}</div></div>
-          <div><div class="v"${heldAttr(m,'energy.total')}>${reading(m,'energy.total')}</div><div class="hint">lifetime${held(m,'energy.total')?' · last known':''}</div></div>
-          ${shown(m,'inverter.temperature')?`<div><div class="v">${reading(m,'inverter.temperature')}</div><div class="hint">inverter</div></div>`:''}
+          <div><div class="v"${heldAttr(m,'energy.today')}>${nv(reading(m,'energy.today'))}</div><div class="hint">${todayWord(m,fleet[0])}${held(m,'energy.today')?' · last known':''}</div></div>
+          <div><div class="v"${heldAttr(m,'energy.total')}>${nv(reading(m,'energy.total'))}</div><div class="hint">lifetime${held(m,'energy.total')?' · last known':''}</div></div>
+          ${shown(m,'inverter.temperature')?`<div><div class="v">${nv(reading(m,'inverter.temperature'))}</div><div class="hint">inverter</div></div>`:''}
         </div>
       </div></div>`;
   }
@@ -919,21 +946,21 @@ function paintLive(){
     const arrow=state==='charging'?'\u2191':state==='discharging'?'\u2193':'';
     const rows=f.single
       ?MEAS.filter(([id,,g])=>g==='Battery'&&shown(m,id)).map(([id,label])=>
-        `<div class="fact"><div class="k">${esc(label)}</div><div${heldAttr(m,id)}>${esc(reading(m,id))}${held(m,id)?' · last known':''}</div></div>`).join('')
+        `<div class="fact"><div class="k">${esc(label)}</div><div${heldAttr(m,id)}>${nv(reading(m,id))}${held(m,id)?' · last known':''}</div></div>`).join('')
       // Nothing for a fleet row: its one reading, the power, is already the line above the bar
       // ("discharging at 1 240 W"), and a second "1 240 W out" below it said it twice.
       :'';
     h+=`<div class="card" style="margin-top:20px">
-      <div class="between"><div class="k">Battery${f.single?'':' · '+esc(f.label||f.id)}</div>
-        <div style="font-size:13px;color:${dirColour}" title="${esc(state)}">${arrow} ${esc(unknownP?'power —':idle?'idle':state+' at '+fmt(Math.abs(p),0)+' W')}</div></div>
+      <div class="between"><h3 class="k">Battery${f.single?'':' · '+esc(f.label||f.id)}</h3>
+        <div style="font-size:13px;color:${dirColour}" title="${esc(state)}">${arrow?`<span aria-hidden="true">${arrow}</span>`:''} ${esc(unknownP?'power —':idle?'idle':state+' at '+fmt(Math.abs(p),0)+' W')}</div></div>
       <div class="soc">
         <div style="display:flex;align-items:baseline;gap:6px"><span class="pct">${esc(fmt(soc,0))}</span><span class="dim" style="font-size:16px">%</span></div>
-        <div class="track"><div class="bar2"><svg width="100%" height="8" viewBox="0 0 100 8" preserveAspectRatio="none">
+        <div class="track"><div class="bar2"><svg aria-hidden="true" width="100%" height="8" viewBox="0 0 100 8" preserveAspectRatio="none">
           <rect x="0" y="0" width="${Math.max(0,Math.min(100,Number(soc)||0))}" height="8" fill="${socColour(soc)}"></rect></svg></div>
           <div class="between hint" style="margin-top:4px"><span>empty</span><span>full</span></div></div>
       </div>
       ${rows?`<div class="cols" style="margin-top:16px">${rows}</div>`:''}
-      <div class="hint" style="margin-top:12px">↑ filling, ↓ running on stored sun. The bar is the level and not the direction: red below ${SOC_LOW}%, orange below ${SOC_HALF}%.</div>
+      <div class="hint" style="margin-top:12px"><span aria-hidden="true">↑</span> filling, <span aria-hidden="true">↓</span> running on stored sun. The bar is the level and not the direction: red below ${SOC_LOW}%, orange below ${SOC_HALF}%.</div>
     </div>`;
   }
   if(multi){
@@ -946,11 +973,11 @@ function paintLive(){
         :`<span class="dim">${f.data_stale?'stale — ':''}replied ${agoSpan(f.id)} s ago</span>`;
       h+=`<div class="fleetrow${answering||zz?'':' bad'}">
         <div class="name">
-          <div style="display:flex;align-items:center;gap:8px"><span class="dot ${answering?'ok':zz?'off':'bad'}"></span><b>${esc(f.label||f.id)}</b></div>
+          <div style="display:flex;align-items:center;gap:8px"><span class="dot ${answering?'ok':zz?'off':'bad'}"></span><h3>${esc(f.label||f.id)}</h3></div>
           ${f.label?`<div class="hint" style="margin-top:2px">${esc(f.id)}</div>`:''}
         </div>
         <div class="mini">${spark('d:'+f.id,150,34,{weight:1.5,stroke:answering?'var(--acc)':'var(--dim)'})}</div>
-        <div class="num"><b>${esc(f.ac_power_w==null?'—':sp(Math.round(f.ac_power_w)))}</b><span class="k" style="font-size:12px">W now</span></div>
+        <div class="num"><b>${f.ac_power_w==null?NOVAL:esc(sp(Math.round(f.ac_power_w)))}</b><span class="k" style="font-size:12px">W now</span></div>
         <div class="num"><b${rt.held?' style="color:var(--dim)" title="Last known value: the inverter is not answering"':''}>${fmt(rt.v,2)}</b><span class="k" style="font-size:12px">${rt.held?(rt.today?'kWh last known':'kWh last day'):'kWh today'}</span></div>
         <div class="when">${when}</div>
       </div>`;
@@ -961,8 +988,8 @@ function paintLive(){
     // The detail groups belong to ONE inverter -- s.measurements is the first device's -- so
     // presenting them as the bridge's would be the lie the fleet totals exist to avoid.
     const g=groupsFor(m,true);
-    if(g)h+=`<div class="hair"><div class="between"><div class="k">Detail · ${esc((fleet[0]&&(fleet[0].label||fleet[0].id))||'first inverter')}</div>
-      <a href="#" onclick="goTab('inv');return false">every inverter's own readings →</a></div>${g}</div>`;
+    if(g)h+=`<div class="hair"><div class="between"><h3 class="k">Detail · ${esc((fleet[0]&&(fleet[0].label||fleet[0].id))||'first inverter')}</h3>
+      <a href="#" onclick="goTab('inv');return false">every inverter's own readings <span aria-hidden="true">→</span></a></div>${g}</div>`;
   }else{
     const g=groupsFor(m,true);
     if(g)h+=`<div style="margin-top:20px">${g}</div>
@@ -1112,24 +1139,24 @@ function paintInverters(timer){
   }else if(problems.length||configured!==invIds.length||silent.length){
     const who=silent.map(id=>esc((devCache[id]||{}).label||id)).join(', ');
     h+=`<div class="card bad" style="margin-top:12px">
-      <b>${silent.length?who+(silent.length===1?' has':' have')+' never replied':'Not every configured inverter started'}</b>
+      <h3>${silent.length?who+(silent.length===1?' has':' have')+' never replied':'Not every configured inverter started'}</h3>
       ${problems.length?`<ul style="margin:8px 0 0 20px;color:var(--dim);font-size:13px">${problems.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>`
         :`<div class="hint">Started at boot, so the driver was built — it is the bus reply that is missing.${
           invIds.length>silent.length?' The others answer on this bus, so the bridge and the line speed are fine.':''}</div>`}
       <div class="stack" style="margin-top:16px">
         <div style="border:1px solid var(--line);border-radius:8px;padding:12px 16px">
-          <div class="between"><b>1 · Two inverters on the same address</b>
+          <div class="between"><h4>1 · Two inverters on the same address</h4>
             <button class="alt sm" onclick="startDiscovery(true)">Sweep addresses 1–8</button></div>
           <div class="hint">Two units left on one address answer together and destroy each other's replies. The sweep reports which address each unit actually answers at — that is the check, and it takes about a minute. Polling stops while it runs.</div>
         </div>
         <div style="border:1px solid var(--line);border-radius:8px;padding:12px 16px">
-          <div class="between"><b>2 · A and B swapped</b>
+          <div class="between"><h4>2 · A and B swapped</h4>
             <button class="alt sm" data-act="panel" data-val="cap">${panel==='cap'?'Close':'Record the raw bus'}</button></div>
           <div class="hint">The single most common cause, and swapping them back cannot damage anything — sometimes labelled D+ / D−. A recording with bytes but no valid checksum means the line speed is wrong instead; one with nothing at all points back at the wiring. Connect the ground too: without a shared reference the bus can stay silent however the data wires are arranged.</div>
           ${panel==='cap'?captureHtml():''}
         </div>
         <div style="border:1px solid var(--line);border-radius:8px;padding:12px 16px">
-          <div class="between"><b>3 · Termination in the wrong place</b>
+          <div class="between"><h4>3 · Termination in the wrong place</h4>
             <span class="hint" style="margin:0">no test — check the jumpers</span></div>
           <div class="hint">120 Ω belongs at the <b>two ends of the chain</b>, not on every device. A middle unit with its jumper still closed loads the bus, and the one that drops out is usually the one furthest from the bridge.</div>
         </div>
@@ -1159,7 +1186,7 @@ function paintInverters(timer){
       <div class="between">
         <div style="display:flex;align-items:center;gap:8px">
           <span class="dot ${ago!=null&&dev.online&&dev.data_valid&&!dev.data_stale?'ok':zz?'off':'bad'}"></span>
-          <b>${esc(dev.label||id)}</b>
+          <h3>${esc(dev.label||id)}</h3>
           ${drv.support_level?`<span class="tag">${esc(drv.support_level)}</span>`:''}
         </div>
         <span style="font-size:13px">${live}</span>
@@ -1172,8 +1199,8 @@ function paintInverters(timer){
       </div>
       ${!dev.label?`<div class="hint" style="margin-top:12px">Id <code>${esc(id)}</code> — this is what the API, the MQTT topics and the Modbus unit mapping use.</div>`:''}
       <div class="acts">
-        <button class="alt sm" data-act="panel" data-val="m:${esc(id)}">${panel==='m:'+id?'Hide readings':`All ${esc(count)} reading${count===1?'':'s'}`}</button>
-        <button class="alt sm" data-act="panel" data-val="s:${esc(id)}">${panel==='s:'+id?'Close settings':'Name, driver and address'}</button>
+        <button class="alt sm" data-act="panel" data-val="m:${esc(id)}" aria-label="${esc(panel==='m:'+id?'Hide readings':`All ${count} reading${count===1?'':'s'}`)} of ${esc(dev.label||id)}">${panel==='m:'+id?'Hide readings':`All ${esc(count)} reading${count===1?'':'s'}`}</button>
+        <button class="alt sm" data-act="panel" data-val="s:${esc(id)}" aria-label="${panel==='s:'+id?'Close settings':'Name, driver and address'} of ${esc(dev.label||id)}">${panel==='s:'+id?'Close settings':'Name, driver and address'}</button>
       </div>
       ${panel==='m:'+id?`<div class="hair">
         <div class="hint" style="margin:0 0 8px">Everything this driver declares it can read. A channel is listed because the inverter <i>has</i> it; an em dash means it has it but is not reporting a value right now.
@@ -1207,14 +1234,14 @@ function paintInverters(timer){
       // register map away from working -- and until now it was the one row that could not be
       // corrected without a restart first.
       h+=`<div class="card" style="border-color:var(--warn)">
-        <div class="between"><div><b>${esc(e.label||'Inverter '+(i+2))}</b>
+        <div class="between"><div><h3>${esc(e.label||'Inverter '+(i+2))}</h3>
           <span class="tag warn">starts after a restart</span></div>
-          ${panel==='x:'+i?'':`<button class="dangerAlt sm" data-act="remove-extra" data-val="${i}">Remove</button>`}</div>
+          ${panel==='x:'+i?'':`<button class="dangerAlt sm" data-act="remove-extra" data-val="${i}" aria-label="Remove ${esc(e.label||'Inverter '+(i+2))}">Remove</button>`}</div>
         <div class="hint">${esc((drv&&drv.display_name)||e.driver_id||'no driver chosen')}${
           addr?' · address '+esc(addr):''} — added to the configuration, not polled yet. Correct it
           here before the restart if anything is off, or remove it.</div>
         <div class="acts">
-          <button class="alt sm" data-act="panel" data-val="x:${i}">${panel==='x:'+i?'Close settings':'Name, driver and address'}</button>
+          <button class="alt sm" data-act="panel" data-val="x:${i}" aria-label="${panel==='x:'+i?'Close settings':'Name, driver and address'} of ${esc(e.label||'Inverter '+(i+2))}">${panel==='x:'+i?'Close settings':'Name, driver and address'}</button>
         </div>
         ${panel==='x:'+i?deviceForm(i+1):''}
       </div>`;
@@ -1226,8 +1253,8 @@ function paintInverters(timer){
   // decide what happens on the wire, and both need a restart.
   const c=cfg||{};
   h+=`<div class="card" style="margin-top:12px">
-    <div class="between"><div><b>Bus &amp; polling</b> <span class="tag warn">changes here need a restart</span></div>
-      <button class="alt sm" data-act="panel" data-val="bus">${panel==='bus'?'Close':'Change'}</button></div>
+    <div class="between"><div><h3>Bus &amp; polling</h3> <span class="tag warn">changes here need a restart</span></div>
+      <button class="alt sm" data-act="panel" data-val="bus" aria-label="${panel==='bus'?'Close':'Change'} bus and polling settings">${panel==='bus'?'Close':'Change'}</button></div>
     <div class="hint">${c.serial?`${esc(c.serial.baud_rate)} ${esc(c.serial.data_bits)}${esc(String(c.serial.parity||'n')[0].toUpperCase())}${esc(c.serial.stop_bits)}, ${c.serial.override?'<b>overridden here</b>':'set by the driver'}`:'—'} · polling every ${esc((c.polling||{}).interval_seconds??10)} s. Only override the line when discovery found a device at a profile the driver does not lead with — otherwise the driver decides, and that is right for almost every install.</div>
     ${panel==='bus'?busForm(c):''}
   </div>`;
@@ -1279,7 +1306,7 @@ function deviceForm(slot){
   let h=`<div class="hair" data-form="dev:${esc(slot)}">
     <span class="tag warn">changes here need a restart</span>
     <label for="dv_label">Name</label>
-    <input id="dv_label" value="${esc(devDraft.label)}" placeholder="Schuur" autocomplete="off"
+    <input id="dv_label" value="${esc(devDraft.label)}" placeholder="Shed" autocomplete="off"
       oninput="devDraft.label=this.value">
     <div class="hint">Shown here and in Home Assistant instead of the id. Renaming never changes the id, so history is kept.</div>
     <label for="dv_drv">Driver</label>
@@ -1367,7 +1394,7 @@ function paintInt(){
   let h=`<div class="stack">
   <div class="card">
     <div class="between"><div style="display:flex;align-items:center;gap:8px">
-      <span class="dot ${b.mqtt_connected?'ok':(c.mqtt.enabled?'bad':'off')}"></span><b>MQTT &amp; Home Assistant</b></div>
+      <span class="dot ${b.mqtt_connected?'ok':(c.mqtt.enabled?'bad':'off')}"></span><h3>MQTT &amp; Home Assistant</h3></div>
       <span class="hint" style="margin:0">${c.mqtt.enabled?(b.mqtt_connected?'connected':'enabled, not connected'):'off'}${
         c.mqtt.discovery_enabled?' · discovery on':''}</span></div>
     <div class="hint">Each inverter appears in Home Assistant as its own device, named by the name you gave it here.</div>
@@ -1381,22 +1408,22 @@ function paintInt(){
   </div>
   <div class="card">
     <div class="between"><div style="display:flex;align-items:center;gap:8px">
-      <span class="dot ${b.modbus_listening?'ok':(c.modbus.enabled?'bad':'off')}"></span><b>Modbus TCP</b></div>
+      <span class="dot ${b.modbus_listening?'ok':(c.modbus.enabled?'bad':'off')}"></span><h3>Modbus TCP</h3></div>
       <span class="hint" style="margin:0">${c.modbus.enabled?`listening on :${esc(c.modbus.port)} · ${esc(b.modbus_clients??0)} of ${esc(c.modbus.max_clients)} clients`:'off'}</span></div>
     <div class="hint">One unit id per inverter, consecutively from ${esc(c.modbus.unit_id)} — the register map is the same at each. Writing is permanently disabled: no driver in this build can write to an inverter.</div>
-    <table><tr><th style="width:96px">Unit id</th><th>Inverter</th></tr>
-      ${units.map((f,i)=>`<tr><td>${esc(Number(c.modbus.unit_id)+i)}</td><td>${esc(f.label||f.id)}</td></tr>`).join('')}
+    <table><tr><th scope="col" style="width:96px">Unit id</th><th scope="col">Inverter</th></tr>
+      ${units.map((f,i)=>`<tr><th scope="row">${esc(Number(c.modbus.unit_id)+i)}</th><td>${esc(f.label||f.id)}</td></tr>`).join('')}
     </table>
     <div class="acts"><button class="alt sm" data-act="panel" data-val="modbus">${panel==='modbus'?'Close':'Change Modbus settings'}</button></div>
     ${panel==='modbus'?modbusForm(c):''}
   </div>
   <div class="card">
-    <b>Always on, nothing to configure</b>
+    <h3>Always on, nothing to configure</h3>
     <div class="hint">On this bridge's address, same port as this page. Reads need no password — the threat model is a trusted LAN. Everything that <i>changes</i> something does.</div>
     <table>
-      <tr><td class="dim">Prometheus</td><td><code>/metrics</code> <span class="dim">— one <code>device=</code> label per inverter</span></td></tr>
-      <tr><td class="dim">REST</td><td><code>/api/v1/status</code>, <code>/devices</code>, <code>/diagnostics</code>, <code>/config</code></td></tr>
-      <tr><td class="dim">Live updates</td><td><code>/api/v1/events</code> <span class="dim">(SSE)</span></td></tr>
+      <tr><th scope="row" class="dim">Prometheus</th><td><code>/metrics</code> <span class="dim">— one <code>device=</code> label per inverter</span></td></tr>
+      <tr><th scope="row" class="dim">REST</th><td><code>/api/v1/status</code>, <code>/devices</code>, <code>/diagnostics</code>, <code>/config</code></td></tr>
+      <tr><th scope="row" class="dim">Live updates</th><td><code>/api/v1/events</code> <span class="dim">(SSE)</span></td></tr>
     </table>
   </div></div>`;
   $('#int').innerHTML=h;
@@ -1500,20 +1527,20 @@ function paintHealth(){
     <div class="card"><div class="k">Last restart</div><div class="v" id="h_up"></div></div>
   </div>`;
   if(d.coredump_present){
-    h+=`<div class="card bad" style="margin-top:12px"><b>A crash dump is stored</b>
+    h+=`<div class="card bad" style="margin-top:12px"><h3>A crash dump is stored</h3>
       <div class="hint">Task <code>${esc(d.coredump_task||'—')}</code> at <code>${esc(d.coredump_pc||'—')}</code>${
         d.coredump_cause_name?' — '+esc(d.coredump_cause_name):''}. The backtrace is on
         <code>/api/v1/diagnostics</code>; attach it to an issue.</div></div>`;
   }
   h+=`<div class="card" style="margin-top:12px">
-    <div class="between"><b>Log</b>
+    <div class="between"><h3>Log</h3>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <span class="hint" style="margin:0">show</span>
         ${[['all','everything'],['warn','warnings & errors'],['bus','RS485 only']].map(([k,n])=>
           `<button class="pill${logFilter===k?'':' off'}" data-act="log-filter" data-val="${k}">${esc(n)}</button>`).join('')}
         <span style="width:1px;height:18px;background:var(--line)"></span>
         <span class="hint" style="margin:0">level</span>
-        <select id="loglevel" class="tiny" onchange="setLogLevel(this.value)">${['error','warn','info','debug','trace'].map(l=>
+        <select id="loglevel" class="tiny" aria-label="Log level" onchange="setLogLevel(this.value)">${['error','warn','info','debug','trace'].map(l=>
           `<option ${cfg&&cfg.logging.level===l?'selected':''}>${l}</option>`).join('')}</select>
         <label class="check" style="margin:0;font-size:12px;color:var(--dim)"><input type="checkbox" ${logPaused?'checked':''} onchange="logPaused=this.checked"> pause</label>
         <button class="alt pill" onclick="copyForIssue(this)">Copy for an issue</button>
@@ -1523,7 +1550,7 @@ function paintHealth(){
     <div id="logbox"></div>
   </div>
   <div class="card" style="margin-top:12px">
-    <div class="between"><b>Counters</b><button class="alt pill" onclick="copyCounters(this)">Copy as text</button></div>
+    <div class="between"><h3>Counters</h3><button class="alt pill" onclick="copyCounters(this)">Copy as text</button></div>
     <div class="hint">Named the way a person would ask for them; the raw field name is still on <code>/api/v1/diagnostics</code>, unchanged.</div>
     <div class="groups" id="h_counters" style="margin-top:16px"></div>
   </div>
@@ -1578,7 +1605,7 @@ async function loadLogs(force){
 function countersHtml(){
   const d=liveDiag();
   return DIAGGROUPS.map(([title,rows])=>
-    `<div><div class="k" style="margin-bottom:6px">${esc(title)}</div>${rows.map(([key,label,unit])=>{
+    `<div><h4 class="k" style="margin-bottom:6px">${esc(title)}</h4>${rows.map(([key,label,unit])=>{
       let v=d[key];
       if(v===undefined)return '';
       if(v===null)v='—';
@@ -1698,15 +1725,15 @@ function paintBridge(){
   let h='';
   if(pending.length){
     h+=`<div class="card warn">
-      <b>${esc(pending.length)} saved change${pending.length===1?'':'s'} waiting for a restart</b>
+      <h3>${esc(pending.length)} saved change${pending.length===1?'':'s'} waiting for a restart</h3>
       <div class="hint">${esc(pending.join(', '))}. The bridge keeps running on the old values until you restart — nothing is lost by waiting.</div>
       <div class="acts"><button style="background:var(--warn);color:var(--bg)" onclick="reboot('#br_msg')">Restart now</button></div>
       <div id="br_msg" class="msg hide"></div></div>`;
   }
   h+=`<div class="stack" style="margin-top:${pending.length?'12px':'0'}">
   <div class="card">
-    <div class="between"><b>Network</b>
-      <button class="alt sm" data-act="panel" data-val="net">${panel==='net'?'Close':'Change'}</button></div>
+    <div class="between"><h3>Network</h3>
+      <button class="alt sm" data-act="panel" data-val="net" aria-label="${panel==='net'?'Close':'Change'} network settings">${panel==='net'?'Close':'Change'}</button></div>
     <div class="cols" style="margin-top:12px">
       <div class="fact"><div class="k">WiFi</div><div>${esc(c.wifi.ssid||'—')}<span id="bridge_wifi"></span></div></div>
       <div class="fact"><div class="k">Address</div><div>${c.wifi.ip?esc(c.wifi.ip)+' (static)':'automatic (DHCP)'}</div></div>
@@ -1715,8 +1742,8 @@ function paintBridge(){
     ${panel==='net'?netForm(c):''}
   </div>
   <div class="card">
-    <div class="between"><b>Access &amp; safety</b>
-      <button class="alt sm" data-act="panel" data-val="access">${panel==='access'?'Close':'Change'}</button></div>
+    <div class="between"><h3>Access &amp; safety</h3>
+      <button class="alt sm" data-act="panel" data-val="access" aria-label="${panel==='access'?'Close':'Change'} access and safety settings">${panel==='access'?'Close':'Change'}</button></div>
     <div class="note ${c.security.read_only_mode!==false?'ok':''}" style="${c.security.read_only_mode===false?'border-color:var(--warn)':''}">
       <span class="dot ${c.security.read_only_mode!==false?'ok':'warn'}"></span>
       <span>${c.security.read_only_mode!==false
@@ -1730,7 +1757,7 @@ function paintBridge(){
     ${panel==='access'?accessForm(c,b):''}
   </div>
   <div class="card">
-    <b>Backup</b>
+    <h3>Backup</h3>
     <div class="hint">One file with every setting. Keep it somewhere other than this bridge — it turns a dead board into a twenty-minute job. A restore shows exactly what would change before anything happens, and the configuration from just before it is kept when the flash has room for it, so a wrong file is undoable.</div>
     <label class="check"><input id="bk_sec" type="checkbox"> Include passwords (WiFi, MQTT, admin)</label>
     <div class="hint"><b>Off by default, and think before turning it on.</b> With it on the file holds those passwords in plain text, and it will sit in your downloads folder, sync to whatever cloud drive is watching it, and be the obvious thing to attach to a bug report. Without them a restore onto <i>this</i> bridge still works — an absent password means keep the one it already has. Even so the file names your WiFi network, the broker and both usernames: treat it as private either way.</div>
@@ -1747,7 +1774,7 @@ function paintBridge(){
       <div id="rs_msg" class="msg hide"></div><div id="rs_pv"></div></div>`:''}
   </div>
   <div class="card" id="updcard">
-    <b>Firmware</b>
+    <h3>Firmware</h3>
     <div id="updbox"><div class="hint">Checking…</div></div>
     <label class="check"><input id="upd_en" type="checkbox" ${(c.updates?c.updates.check_enabled!==false:true)?'checked':''} onchange="saveUpdateCheck(this.checked)"> Check for new releases automatically</label>
     <div id="upd_toggle_msg" class="hint"></div>
@@ -1763,12 +1790,12 @@ function paintBridge(){
       <input id="ota_file" type="file" accept=".bin">
       <div class="hint">Use the image for <b>this board</b>: <code>heliograph-…-${esc((S&&S.bridge&&S.bridge.board_id)||'board')}.bin</code>, not the <code>-factory.bin</code> (that one is for the USB flasher). Keep this tab open and the bridge powered until it says installed.</div>
       <div class="acts"><button id="ota_btn" onclick="otaUpload()">Upload and install</button></div>
-      <div id="ota_prog" class="prog" role="progressbar" aria-label="Firmware upload" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+      <div id="ota_prog" class="prog" role="progressbar" aria-label="Firmware upload" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div></div>
       <div id="ota_msg" class="msg hide"></div>
       <div class="hint">The image is verified before the boot partition switches; a rejected upload leaves the running firmware untouched.</div></div>`:''}
   </div>
   <div class="card bad">
-    <b>Factory reset</b>
+    <h3>Factory reset</h3>
     <div class="hint">Erases everything, including WiFi and passwords, and restarts into the setup portal. Download a backup first — with passwords, since a reset board has none to keep. The board's physical RESET button only reboots; holding <b>BOOT</b> for five seconds does what this does, and is the way back when you cannot reach this page.</div>
     <div class="acts"><button class="danger sm" onclick="factoryReset()">Erase and restart</button></div>
     <div id="fr_msg" class="msg hide"></div>
@@ -1788,7 +1815,7 @@ function netForm(c){
       <button class="alt sm" id="nw_scanbtn" onclick="scanNetworks()">Scan</button>
     </div>
     <span id="nw_scanmsg" class="hint"></span>
-    <select id="nw_pick" class="hide" onchange="if(this.value)document.querySelector('#nw_ssid').value=this.value"></select>
+    <select id="nw_pick" class="hide" aria-label="Networks found" onchange="if(this.value)document.querySelector('#nw_ssid').value=this.value"></select>
     ${pwField('nw_pw','WiFi password',c.wifi.password_set)}
     <div class="hint">Leave blank to keep. The stored value is never sent to this page.</div>
     <label for="nw_host">Hostname</label>
@@ -2371,13 +2398,13 @@ const STEPS=['Mode','Probing','Candidates','Confirm','Bus check','Save'];
 // which the bridge never picks a driver on its own; the number stays in the details.
 function matchWord(score){return score>=80?'Strong match':score>=50?'Possible match':'Weak match'}
 function stepBar(){
-  return '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px">'+STEPS.map((n,i)=>
-    `<span class="tag" style="${i+1===wizStep?'border-color:var(--acc);color:var(--fg)':''}">${i+1}. ${n}</span>`).join('')+'</div>';
+  return '<ol aria-label="Steps" style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;padding:0;list-style:none">'+STEPS.map((n,i)=>
+    `<li class="tag"${i+1===wizStep?' aria-current="step"':''} style="${i+1===wizStep?'border-color:var(--acc);color:var(--fg)':''}">${i+1}. ${n}</li>`).join('')+'</ol>';
 }
 function wizardHtml(){
   let h=stepBar();
   if(wizStep===1){
-    h+=`<b>Find what is on the bus</b>
+    h+=`<h3>Find what is on the bus</h3>
     <div class="hint">Check the wiring and the 120 Ω termination first: an unterminated bus at the end of a long cable is the most common reason nothing answers.</div>
     <div class="hint" style="margin-top:8px"><b>Quick</b> tries each auto-detectable driver once, on its own recommended line settings and its own default address — a few seconds. <b>Extended</b> also tries every profile and <b>sweeps addresses 1–8</b>, which is what finds a chain of inverters rather than only the one at the default address. Budget a minute. Polling stops for the whole run either way.</div>
     <div class="hint" style="margin-top:8px">Probing never writes a register and never starts or stops the inverter. One exception, and it is not new: on protocols where the bridge <i>registers</i> devices, being discovered means being handed a bus address — there is no read-only way to find such a device at all.</div>
@@ -2387,15 +2414,15 @@ function wizardHtml(){
       <button class="alt" onclick="wizStep=4;paintInverters()">Skip — choose a driver myself</button>
     </div>`;
   }else if(wizStep===2){
-    if(!wizStopped)h+=`<b>Probing</b><div class="hint">Talking to the bus… normal polling is paused.</div>
+    if(!wizStopped)h+=`<h3>Probing</h3><div class="hint">Talking to the bus… normal polling is paused.</div>
       <div class="hint">${esc(wizReport?wizReport.status:'starting')}${wizReport&&wizReport.elapsed_ms?' · '+Math.round(wizReport.elapsed_ms/1000)+' s':''}</div>`;
-    else h+=`<b>Search stopped</b><div class="msg err">${esc(wizStopped)}</div>
+    else h+=`<h3>Search stopped</h3><div class="msg err">${esc(wizStopped)}</div>
       <div class="acts"><button onclick="wizStep=1;wizStopped=null;paintInverters()">Start over</button></div>`;
   }else if(wizStep===3){
     const c=(wizReport&&wizReport.candidates)||[];
     const swept=(wizReport&&wizReport.swept_addresses)||[];
     const sweptText=swept.length?`Addresses ${esc(swept[0])}–${esc(swept[swept.length-1])} and each driver's own default were tried.`:'';
-    h+=`<b>What answered</b><div class="hint">${esc(wizReport?wizReport.reason:'')}</div>`;
+    h+=`<h3>What answered</h3><div class="hint">${esc(wizReport?wizReport.reason:'')}</div>`;
     if(!c.length)h+=`<div class="hint" style="margin-top:8px">Nothing was identified. ${sweptText||'The quick scan only tries each driver\u2019s default line speed and default address — run the <b>extended</b> scan to try all of them, and addresses 1–8.'} Then check the wiring: A/B swapped is the most common cause, then termination, then a missing ground.</div>`;
     const unk=(wizReport&&wizReport.unidentified_addresses)||[];
     if(unk.length){
@@ -2420,25 +2447,25 @@ function wizardHtml(){
       // side would hide exactly that, so the close call is said on the card.
       const rival=c.find(y=>y!==x&&y.driver_id!==x.driver_id&&Math.abs(y.confidence-x.confidence)<20);
       h+=`<div style="border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:12px">
-        <div class="between"><b>${esc(x.display_name)}</b><span class="tag">${esc(matchWord(x.confidence))}</span></div>
+        <div class="between"><h4>${esc(x.display_name)}</h4><span class="tag">${esc(matchWord(x.confidence))}</span></div>
         <div style="margin-top:6px">${who?'It reported itself as <b>'+esc(who)+'</b>':'It answered in this protocol, without naming a model'}${
           x.address!=null?', at bus address <b>'+esc(x.address)+'</b>':''}${x.serial_number?', serial '+esc(x.serial_number):''}.${
           x.consistent?'':' <b>It answered differently the second time</b>, so treat this one with care.'}${
           rival?' '+esc(rival.display_name)+' matched almost as well — compare the two before choosing.':''}</div>
         <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--mid)">How ${esc(x.display_name)} was found</summary>
         <table>
-        <tr><td class="dim">Score</td><td>${esc(x.confidence)}/100</td></tr>
-        <tr><td class="dim">Driver</td><td>${esc(x.driver_id)} <span class="tag">${esc(x.support_level)}</span></td></tr>
-        <tr><td class="dim">Bus address</td><td>${x.address!=null?'<b>'+esc(x.address)+'</b>'
+        <tr><th scope="row" class="dim">Score</th><td>${esc(x.confidence)}/100</td></tr>
+        <tr><th scope="row" class="dim">Driver</th><td>${esc(x.driver_id)} <span class="tag">${esc(x.support_level)}</span></td></tr>
+        <tr><th scope="row" class="dim">Bus address</th><td>${x.address!=null?'<b>'+esc(x.address)+'</b>'
           :(swept.length?'<span class="dim">assigned by the protocol</span>'
                         :'<span class="dim">not probed — the quick scan does not sweep addresses</span>')}</td></tr>
-        <tr><td class="dim">Line settings tried</td><td>${x.serial_profile?`${esc(x.serial_profile.baud_rate)} ${esc(x.serial_profile.data_bits)}${esc(String(x.serial_profile.parity)[0].toUpperCase())}${esc(x.serial_profile.stop_bits)}, timeout ${esc(x.serial_profile.response_timeout_ms)} ms`:'—'}</td></tr>
-        <tr><td class="dim">Replied</td><td>${x.responded?'yes':'no'}</td></tr>
-        <tr><td class="dim">Checksum valid</td><td>${x.checksum_valid?'yes':'no'}</td></tr>
-        <tr><td class="dim">Repeat probe agreed</td><td>${x.consistent?'yes':'<b>no — score halved</b>'}</td></tr>
-        <tr><td class="dim">Detected</td><td>${esc(x.detected_manufacturer||'—')} ${esc(x.detected_model||'')}</td></tr>
-        <tr><td class="dim">Serial number</td><td>${esc(x.serial_number||'—')}</td></tr>
-        <tr><td class="dim">Evidence</td><td>${(x.evidence||[]).map(e=>'· '+esc(e)).join('<br>')||'—'}</td></tr>
+        <tr><th scope="row" class="dim">Line settings tried</th><td>${x.serial_profile?`${esc(x.serial_profile.baud_rate)} ${esc(x.serial_profile.data_bits)}${esc(String(x.serial_profile.parity)[0].toUpperCase())}${esc(x.serial_profile.stop_bits)}, timeout ${esc(x.serial_profile.response_timeout_ms)} ms`:'—'}</td></tr>
+        <tr><th scope="row" class="dim">Replied</th><td>${x.responded?'yes':'no'}</td></tr>
+        <tr><th scope="row" class="dim">Checksum valid</th><td>${x.checksum_valid?'yes':'no'}</td></tr>
+        <tr><th scope="row" class="dim">Repeat probe agreed</th><td>${x.consistent?'yes':'<b>no — score halved</b>'}</td></tr>
+        <tr><th scope="row" class="dim">Detected</th><td>${esc(x.detected_manufacturer||'—')} ${esc(x.detected_model||'')}</td></tr>
+        <tr><th scope="row" class="dim">Serial number</th><td>${esc(x.serial_number||'—')}</td></tr>
+        <tr><th scope="row" class="dim">Evidence</th><td>${(x.evidence||[]).map(e=>'· '+esc(e)).join('<br>')||'—'}</td></tr>
         </table></details>
         <div class="acts"><button data-act="wiz-pick" data-val="${esc(x.driver_id)}" data-opts="${esc(JSON.stringify(x.options||{}))}">Choose this device</button></div>
       </div>`;
@@ -2449,7 +2476,7 @@ function wizardHtml(){
     // it is the first thing docs/adding-a-device.md asks a contributor for.
     if(!c.length)h+=`<div class="hair">${captureHtml()}</div>`;
   }else if(wizStep===4){
-    h+=`<b>Confirm</b>
+    h+=`<h3>Confirm</h3>
       <div class="hint">Nothing is saved until the last step. An uncertain match is never selected for you: reading the wrong register map produces believable numbers. Which is why the map is a field here and not an assumption — probing identifies the <i>protocol</i>, never the model.</div>
       <label for="wz_drv">Driver</label><select id="wz_drv" onchange="wizRenderOpts()"></select>
       <div id="wz_opts" data-form="wiz"></div>
@@ -2458,12 +2485,12 @@ function wizardHtml(){
         <button id="wz_go" disabled onclick="wizConfirm()">Confirm</button>
         <button class="alt" onclick="wizStep=3;paintInverters()">Back</button></div>`;
   }else if(wizStep===5){
-    h+=`<b>Is the bus alive?</b>
+    h+=`<h3>Is the bus alive?</h3>
       <div class="hint">One poll with what the bridge is <b>running now</b> — the driver you chose only starts after the restart, so this cannot test it. It answers one question: does the configuration running now get a reply. Whether the choice is right shows after the restart, in the readings the inverter publishes.</div>
       <div id="wz_tp" class="hint">Polling…</div>`;
   }else if(wizStep===6){
-    h+=`<b>Saved</b><div class="hint">The driver is stored. It takes effect after a restart.</div>`;
-    if(wizSavedSerial&&wizSavedSerial.override)h+=`<div class="hint">This device answered at <b>${esc(wizSavedSerial.baud_rate)} ${esc(wizSavedSerial.data_bits)}${esc(String(wizSavedSerial.parity)[0].toUpperCase())}${esc(wizSavedSerial.stop_bits)}</b>, which is not this driver's default, so those line settings were saved with it. Change or clear that under <b>Bus &amp; polling</b>.</div>`;
+    h+=`<h3>Saved</h3><div class="hint">The driver is stored. It takes effect after a restart.</div>`;
+    if(wizSavedSerial&&wizSavedSerial.override)h+=`<div class="hint">This device answered at <b>${esc(wizSavedSerial.baud_rate)} ${esc(wizSavedSerial.data_bits)}${esc(String(wizSavedSerial.parity)[0].toUpperCase())}${esc(wizSavedSerial.stop_bits)}</b>, which is not this driver's default, so those line settings were saved with it. Change or clear that under <h3>Bus &amp; polling</h3>.</div>`;
     if(wizSavedSerial&&wizSavedSerial.override===false)h+=`<div class="hint">This device answered at the driver's own default, so no line override is stored — the driver decides. Any override left from an earlier run has been switched off.</div>`;
     h+=`<div class="acts"><button onclick="reboot('#wz_msg')">Restart now</button>
       <button class="alt" onclick="panel=null;paintInverters()">Later</button></div>
@@ -2642,7 +2669,7 @@ function renderCapture(d){
     ' with a valid checksum at '+esc(d.line.baud_rate)+' baud. That is the right line speed.');
   $('#cap_out').innerHTML=`
     ${s.truncated?'<div class="msg err" style="display:block">Stopped early — the frame limit was reached. The beginning is kept, which is the part a handshake needs.</div>':''}
-    <table><thead><tr><th class="n">Time</th><th class="n">Gap</th><th class="n">Len</th><th>Checksum</th><th>Bytes</th></tr></thead><tbody>
+    <table><thead><tr><th scope="col" class="n">Time</th><th scope="col" class="n">Gap</th><th scope="col" class="n">Len</th><th scope="col">Checksum</th><th scope="col">Bytes</th></tr></thead><tbody>
       ${(d.frames||[]).map(f=>`<tr><td class="n">${esc(f.offset_ms)} ms</td><td class="n dim">${esc(f.gap_before_ms)} ms</td>
         <td class="n">${esc(f.length)}</td>
         <td>${f.modbus_crc_ok?'<span style="color:var(--ok)">Modbus</span>':f.aa55_ok?'<span style="color:var(--ok)">AA55</span>':'<span class="dim">—</span>'}</td>
@@ -2671,13 +2698,13 @@ function downloadCapture(){
 let regTimer=null, regRead=null;
 function regReadHtml(){
   return `<div class="card" style="margin-top:12px">
-    <div class="between"><b>Read registers</b>
+    <div class="between"><h3>Read registers</h3>
       <button class="alt pill" onclick="startRegRead()">Read</button></div>
     <div class="hint"><b>Read-only.</b> One read takes the place of one poll, on the line settings the bridge is already using. Every view of the raw words is shown, because signedness, scale and word order are usually what you are trying to find out.</div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px">
       <label for="rr_unit" style="margin:0">Unit</label>
       <input id="rr_unit" class="tiny" type="number" value="1" min="1" max="247" style="width:64px">
-      <select id="rr_space" class="tiny"><option value="holding">holding (03)</option><option value="input">input (04)</option></select>
+      <select id="rr_space" class="tiny" aria-label="Register space"><option value="holding">holding (03)</option><option value="input">input (04)</option></select>
       <label for="rr_addr" style="margin:0">Register</label>
       <input id="rr_addr" class="tiny" type="number" min="0" max="65535" style="width:96px">
       <label for="rr_count" style="margin:0">Count</label>
@@ -2731,8 +2758,8 @@ function renderRegRead(d){
       <td>${esc(x)}</td><td>${esc(s16(x))}</td>
       <td>${hi===null?'—':esc(hi)+' / '+esc(s32(hi))}</td><td>${lo===null?'—':esc(lo)+' / '+esc(s32(lo))}</td></tr>`;
   }).join('');
-  $('#rr_out').innerHTML=`<div style="overflow-x:auto"><table style="margin-top:12px"><tr><th>Register</th><th>Hex</th><th>u16</th><th>s16</th>
-    <th>32-bit, this word high<br><span class="dim">u32 / s32</span></th><th>32-bit, this word low<br><span class="dim">u32 / s32</span></th></tr>${rows}</table></div>
+  $('#rr_out').innerHTML=`<div style="overflow-x:auto"><table style="margin-top:12px"><tr><th scope="col">Register</th><th scope="col">Hex</th><th scope="col">u16</th><th scope="col">s16</th>
+    <th scope="col">32-bit, this word high<br><span class="dim">u32 / s32</span></th><th scope="col">32-bit, this word low<br><span class="dim">u32 / s32</span></th></tr>${rows}</table></div>
     <div class="hint">Raw words, before any scale. A 32-bit value spans this register and the next.</div>`;
 }
 
@@ -2742,7 +2769,7 @@ function renderRegRead(d){
 let dcapTimer=null, driverCapture=null;
 function driverCaptureHtml(){
   return `<div class="card" style="margin-top:12px">
-    <div class="between"><b>Record the driver's own conversation</b>
+    <div class="between"><h3>Record the driver's own conversation</h3>
       <button class="alt pill" onclick="startDriverCapture()">Start recording</button></div>
     <div class="hint"><b>Polling continues</b> — that traffic is the recording. Nothing is
       interrupted and the inverter keeps reporting throughout. Use this to check what the bridge
@@ -2796,16 +2823,16 @@ function renderDriverCapture(d){
   else say('#dcap_msg','ok',esc(sent)+' requests, '+esc(got)+' replies, '+esc(s.bytes)+' bytes at '+esc(d.line.baud_rate)+' baud.');
   $('#dcap_out').innerHTML=`
     ${s.truncated?'<div class="msg err" style="display:block">Stopped early — a limit was reached. The beginning is kept.</div>':''}
-    <table><thead><tr><th class="n">Time</th><th></th><th class="n">Gap</th><th class="n">Len</th><th>Checksum</th><th>Cut by</th><th>Bytes</th></tr></thead><tbody>
+    <table><thead><tr><th scope="col" class="n">Time</th><th scope="col"><span class="sr">Direction</span></th><th scope="col" class="n">Gap</th><th scope="col" class="n">Len</th><th scope="col">Checksum</th><th scope="col">Cut by</th><th scope="col">Bytes</th></tr></thead><tbody>
       ${(d.frames||[]).map(f=>`<tr><td class="n">${esc(f.offset_ms)} ms</td>
-        <td>${f.direction==='tx'?'<b>→</b>':'<span style="color:var(--ok)">←</span>'}</td>
+        <td>${f.direction==='tx'?'<b><span aria-hidden="true">→</span><span class="sr">bridge asked</span></b>':'<span style="color:var(--ok)"><span aria-hidden="true">←</span><span class="sr">device answered</span></span>'}</td>
         <td class="n dim">${esc(f.gap_before_ms)} ms</td>
         <td class="n">${esc(f.length)}</td>
         <td>${f.modbus_crc_ok?'<span style="color:var(--ok)">Modbus</span>':f.aa55_ok?'<span style="color:var(--ok)">AA55</span>':'<span class="dim">—</span>'}</td>
         <td class="dim">${esc(f.cut_by==='byte_cap'?'split':f.cut_by==='capture_full'?'full':f.cut_by==='direction_change'?'turn':f.cut_by==='idle_gap'?'silence':'end')}</td>
         <td><code style="word-break:break-all">${esc(f.hex)}</code></td></tr>`).join('')}
     </tbody></table>
-    <div class="hint"><b>→</b> is the bridge asking, <b>←</b> is the device answering. The gap on a
+    <div class="hint"><b aria-hidden="true">→</b><span class="sr">An arrow to the right</span> is the bridge asking, <b aria-hidden="true">←</b><span class="sr">an arrow to the left</span> is the device answering. The gap on a
       reply is how long that device took — which is what a driver's read timeout has to cover.
       <b>split</b> in the last column means the record hit its byte limit, so those bytes and the
       next row's may belong to one frame; <b>full</b> means the recording ran out of room there
@@ -2875,8 +2902,8 @@ async function previewRestore(){
     return;
   }
   $('#rs_pv').innerHTML=`<div class="hint">${src}</div>
-    <table><thead><tr><th>Setting</th><th>Now</th><th>After restore</th></tr></thead><tbody>
-    ${(d.changes||[]).map(c=>`<tr><td>${esc(c.field)}</td><td class="dim">${esc(c.before)}</td><td><b>${esc(c.after)}</b></td></tr>`).join('')}
+    <table><thead><tr><th scope="col">Setting</th><th scope="col">Now</th><th scope="col">After restore</th></tr></thead><tbody>
+    ${(d.changes||[]).map(c=>`<tr><th scope="row">${esc(c.field)}</th><td class="dim">${esc(c.before)}</td><td><b>${esc(c.after)}</b></td></tr>`).join('')}
     </tbody></table>
     <div class="hint">${esc(d.change_count)} setting(s) would change.${
       d.reboot_required?' The bridge <b>restarts</b> afterwards — some of these only take effect at boot.':''}${
@@ -3016,10 +3043,10 @@ function updRender(){
     return;
   }
   box.innerHTML=`<div class="msg ok" style="display:block"><b>${esc(updLatest.version)}</b> is available. You are running ${esc(cur)}.
-      ${safeUrl(updLatest.notes_url)?`<a href="${esc(safeUrl(updLatest.notes_url))}" target="_blank" rel="noopener noreferrer">Release notes</a>`:''}</div>
+      ${safeUrl(updLatest.notes_url)?`<a href="${esc(safeUrl(updLatest.notes_url))}" target="_blank" rel="noopener noreferrer">Release notes<span class="sr"> (opens in a new tab)</span></a>`:''}</div>
     <div class="hint">${Math.round((asset.size||0)/1024)} kB. Your browser downloads it and hands it to the bridge, which checks it against the checksum from the release before writing anything. That proves the image arrived intact — it is not a signature, and does not prove who built it.</div>
     <div class="acts"><button id="upd_btn" onclick="installUpdate()">Install ${esc(updLatest.version)}</button></div>
-    <div id="upd_prog" class="prog" role="progressbar" aria-label="Firmware upload" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+    <div id="upd_prog" class="prog" role="progressbar" aria-label="Firmware upload" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div></div>
     <div id="upd_msg" class="msg hide"></div>`;
 }
 async function manualCheck(){
