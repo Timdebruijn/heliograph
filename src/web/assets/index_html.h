@@ -1737,7 +1737,7 @@ function netForm(c){
       <label for="nw_dns1">DNS server</label><input id="nw_dns1" value="${esc(c.wifi.dns1||'')}" autocomplete="off">
       <div class="hint">Required as soon as anything here is configured by name — an NTP server, an MQTT broker. Without it the clock never syncs and nothing says so.</div>
       <label for="nw_dns2">Second DNS server (optional)</label><input id="nw_dns2" value="${esc(c.wifi.dns2||'')}" autocomplete="off">
-      <div class="hint"><b>Get this wrong and the bridge disappears.</b> A wrong address does not stop it joining the WiFi — it joins, and is then simply unreachable. If it goes missing, the way back is holding BOOT for five seconds, which erases every setting: download a backup (with passwords) from the Backup card below before you switch.</div>
+      <div class="hint"><b>Get this wrong and the bridge disappears.</b> A wrong address does not stop it joining the WiFi — it joins, and is then simply unreachable. If it goes missing, the way back without a USB cable is holding BOOT for five seconds, which erases every setting. Before you switch, download a backup from the Backup card below with <i>Include passwords</i> ticked.</div>
     </div>
     <label class="check"><input id="nw_ntp" type="checkbox" ${c.ntp.enabled?'checked':''}> Set the clock over NTP</label>
     <label class="check"><input id="nw_ntpdhcp" type="checkbox" ${c.ntp.use_dhcp?'checked':''}> Use the NTP server offered by DHCP</label>

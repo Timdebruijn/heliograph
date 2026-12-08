@@ -307,7 +307,8 @@ What no check can know is whether the address is already taken, or whether the g
 The setup portal only returns when association fails, so it does not come back for a wrong address.
 If a bridge does go missing, hold BOOT for five seconds to factory-reset and start again from the
 setup portal ([hardware.md](hardware.md#recovery--hold-boot-to-factory-reset)). That erases every
-setting, so download a backup before switching to a static address.
+setting, so download a backup with passwords (`GET /api/v1/config/backup?secrets=true`) before
+switching to a static address.
 
 `PATCH` accepts `"password": "..."` / `"username": "..."` to set either. An omitted field stays
 unchanged. Credentials never appear in logs, in SSE, in MQTT, or in Prometheus.
