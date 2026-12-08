@@ -768,7 +768,7 @@ function neverConfigured(){
 /// repeats the title above it and offers to take you where you are reads like a bug.
 function firstRunCard(here){
   return `<div class="card" style="margin-top:20px">
-    ${here?'':'<div style="font-size:16px;font-weight:600">No inverter set up yet</div>'}
+    ${here?'':'<h3 style="display:block;font-size:16px">No inverter set up yet</h3>'}
     <div class="hint" style="margin-top:6px">The bridge is on your network and reachable — that
       part is done. What it does not know yet is what is on the other end of the RS485 pair.</div>
     <div class="hint" style="margin-top:8px">Wire A, B and ground to the inverter first, then let
@@ -1657,7 +1657,7 @@ function paintBridge(){
   let h='';
   if(pending.length){
     h+=`<div class="card warn">
-      <b>${esc(pending.length)} saved change${pending.length===1?'':'s'} waiting for a restart</b>
+      <h3>${esc(pending.length)} saved change${pending.length===1?'':'s'} waiting for a restart</h3>
       <div class="hint">${esc(pending.join(', '))}. The bridge keeps running on the old values until you restart — nothing is lost by waiting.</div>
       <div class="acts"><button style="background:var(--warn);color:var(--bg)" onclick="reboot('#br_msg')">Restart now</button></div>
       <div id="br_msg" class="msg hide"></div></div>`;

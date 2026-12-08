@@ -785,8 +785,8 @@ const tick=setInterval(async()=>{
 
 
 # Names and structure, per tab. Everything a sighted reader sees is the same with or without
-# them, so nothing else in this file can notice them going missing: a select without a name, a
-# second "Change" button that reads exactly like the first, a tab with no heading, a title that
+# them, so nothing else in this file can notice them going missing: a select without a name, an
+# inverter's button that does not say which inverter it acts on, a tab with no heading, a title that
 # stays "Heliograph" whichever tab is open. This is what keeps them there.
 NAMES_JS = r"""
 (function(){
@@ -815,6 +815,7 @@ const tick=setInterval(async()=>{
     for(const t of TABS){
       goTab(t);
       if(t==='bridge') togglePanel('net');
+      if(t==='inv') togglePanel('wiz');
       await new Promise(r=>setTimeout(r,500));
       const sec=document.querySelector('#'+t);
       const btn=document.querySelector('nav button[data-t="'+t+'"]');
@@ -830,14 +831,28 @@ const tick=setInterval(async()=>{
       for(const sel of sec.querySelectorAll('select')){
         if(!nameOf(sel)) say(t+': select #'+sel.id+' has no accessible name');
       }
+      if(t==='inv'){
+        const ol=sec.querySelector('#wizcard ol');
+        if(!ol||ol.querySelectorAll('li[aria-current="step"]').length!==1) say('inv: the wizard steps are not a list with one current step');
+        // The duplicate check below catches two rows reading alike; this catches every row
+        // reading alike in a way that still differs, such as by a count, and so names no one.
+        const who=Object.values(devCache).map(d=>d.label).filter(Boolean);
+        if(!who.length) say('inv: no inverter to test the per-inverter names on');
+        else if(![...sec.querySelectorAll('button[aria-label]')].some(b=>who.some(w=>b.getAttribute('aria-label').endsWith(' of '+w))))
+          say('inv: no button names the inverter it acts on');
+      }
       const seen={};
+      let named=0;
       for(const b of sec.querySelectorAll('button')){
         if(!visible(b)) continue;
+        named++;
         const n=nameOf(b);
         if(!n) say(t+': a button without a name');
         else if(seen[n]) say(t+': two buttons are both called "'+n+'"');
         seen[n]=1;
       }
+      // Live has links, no buttons; every other tab has buttons, so none seen means none tested.
+      if(!named&&t!=='live') say(t+': no visible buttons, so nothing above was tested');
     }
   }catch(e){ say('the names assertions threw: '+e.message); }
   document.title=fail.length?'LAYOUT-FAIL '+fail.join(' || '):'LAYOUT-OK';
