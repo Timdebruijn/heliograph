@@ -185,7 +185,7 @@ elsewhere in these docs came to exist.
 Useful to include:
 
 1. Manufacturer, model, and how it is connected.
-2. The `SUNSPEC chain at ...` log line (set the log level to `trace` under *Settings* if you
+2. The `SUNSPEC chain at ...` log line (set the log level to `trace` in the *Log* card on the **Health** tab if you
    want the raw transactions too).
 3. The `base_address` you used.
 4. Whether readings appeared, and whether they matched the inverter's own display or app.
