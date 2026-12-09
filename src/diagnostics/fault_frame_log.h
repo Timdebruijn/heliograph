@@ -104,8 +104,8 @@ public:
     /// a device can show the same harmless change every day (one inverter does at every dusk).
     /// A StatusChanged record is always stored: the same fault twice is two events.
     ///
-    /// ponytail: a device flapping in and out of a fault on every poll can still evict older
-    /// records; add rate limiting per signature if a real unit does that
+    /// A device flapping in and out of a fault on every poll can still evict older
+    /// records; add rate limiting per signature if a real unit does that.
     bool push(const std::string& deviceId, const FaultRecord& record, uint32_t epochSeconds,
               uint32_t uptimeSeconds);
 

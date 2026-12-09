@@ -501,7 +501,7 @@ let histSaveDue=0;
 function newPoll(key,up,ago){
   if(up==null||ago==null)return true;   // older firmware, or no poll yet: sample as before
   const at=up-ago;
-  // ponytail: both are whole seconds rounded down on the bridge, so one poll reads as `at` or
+  // Both are whole seconds rounded down on the bridge, so one poll reads as `at` or
   // at+1 and anything under 2 s apart is taken as the same poll. A 1-2 s poll interval is then
   // sampled every other poll or so; still one point per real reading, never a repeat.
   if(polledAt[key]!=null&&Math.abs(at-polledAt[key])<2)return false;
@@ -746,7 +746,7 @@ function groupsFor(m,skipHeadline){
 //   first place (a hybrid on its battery stays on the bus all night). It goes red then, which is
 //   when its absence starts to cost production.
 // Never answered stays red throughout: there is no reading to judge.
-// ponytail: fixed hours and threshold in the browser's clock, no sun position or latitude. Far
+// Fixed hours and threshold in the browser's clock, no sun position or latitude. Far
 // north in winter an inverter may stop before 15:00 and show red until it wakes.
 const ASLEEP_BELOW_W=50, DUSK_FROM_H=15, NIGHT_UNTIL_H=4, WAKE_BY_H=10;
 // Never pass this to filter() or map() bare: they hand it the array index as `now`, and the
