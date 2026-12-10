@@ -50,6 +50,8 @@ background:var(--bg);color:var(--fg);font:inherit}
 button{width:100%;margin-top:16px;padding:12px;border:0;border-radius:8px;background:var(--fg);
 color:var(--bg);font:inherit;font-weight:500;cursor:pointer}
 button:disabled{opacity:.5;cursor:default}
+label.check{display:flex;gap:8px;align-items:center;color:var(--fg);font-size:0.875rem;margin:12px 0 0}
+input[type=checkbox]{width:auto}
 .msg{padding:12px;border-radius:8px;margin-top:12px;display:none}
 .msg.err{background:color-mix(in srgb,var(--bad) 12%,transparent);border:1px solid var(--bad);display:block}
 .msg.ok{background:color-mix(in srgb,var(--ok) 12%,transparent);border:1px solid var(--ok);display:block}
@@ -112,6 +114,11 @@ tr:last-child td{border-bottom:0}
     to erase the configuration and start over.</div>
   </div>
 
+  <!-- Checking what was typed is the cheap way to catch the typo that costs a factory reset,
+       for anyone who types slowly or cannot see the dots well. autocomplete=off, so a Back or a
+       reload does not restore the box ticked over fields that are hidden again. -->
+  <label class="check"><input id="showpw" type="checkbox" autocomplete="off"> Show passwords</label>
+
   <button id="b" type="submit">Save and restart</button>
   <div id="m" class="msg"></div>
 </form>
@@ -155,6 +162,12 @@ const unmarkField=f=>{if(!f.getAttribute||f.getAttribute('aria-invalid')!=='true
   if(d.length)f.setAttribute('aria-describedby',d.join(' '));else f.removeAttribute('aria-describedby')};
 const unmark=e=>unmarkField(e.target);
 document.addEventListener('input',unmark);document.addEventListener('change',unmark);
+// Shown as text, a password is no longer spared by the phone keyboard, so these are off on all
+// four fields: no capitals, no autocorrect, no spellcheck, nothing learned into its predictions.
+const PWS=['pw','admin','admin2','cur'];
+for(const id of PWS){const f=$(id);f.autocapitalize='none';f.setAttribute('autocorrect','off');f.spellcheck=false}
+const showPw=on=>{$('showpw').checked=on;for(const id of PWS)$(id).type=on?'text':'password'};
+document.addEventListener('change',e=>{if(e.target.id==='showpw')showPw(e.target.checked)});
 const msg=(t,ok)=>{const m=$('m');m.textContent=t;m.className='msg '+(ok?'ok':'err');announce(t,!ok)};
 const esc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -298,6 +311,9 @@ $('f').onsubmit=async e=>{
     // The concrete next step, not "find it via your router": this AP is about to vanish
     // and the user needs an address to type on the network they are returning to.
     const host=(d.hostname||'heliograph')+'.local';
+    // Saved: the page stays up until the setup network vanishes, and a password shown as text
+    // would stay readable over the owner's shoulder all that time.
+    showPw(false);
     const m=$('m');m.className='msg ok';
     m.innerHTML='Saved — restarting.<br>Reconnect to your own WiFi, then open '+
       '<b>http://'+host+'</b> (give it ~30 seconds).';
