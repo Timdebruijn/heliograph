@@ -408,19 +408,22 @@ document.addEventListener('click',e=>{
   if(!bad)return;
   e.preventDefault();e.stopImmediatePropagation();
   const [f,why]=bad, m=b.id==='wz_go'?$('#wz_note'):box.querySelector('.msg');
-  // Not through say(): the focus below reads this as the field's description, and announcing
-  // it as well would read it twice.
-  if(m){m.className='msg err';m.textContent=why;m.dataset.for=f.id;
+  // Not through say(): moving the focus reads this as the field's description, and announcing
+  // it as well would read it twice. Unless the focus is already there -- Enter pressed in the
+  // wrong field itself -- where focus() moves nothing and nothing would be read.
+  if(m){m.className='msg err';m.textContent=why;m.dataset.for=f.id;f.dataset.errmsg=m.id;
     const d=(f.getAttribute('aria-describedby')||'').split(' ').filter(Boolean);
     if(!d.includes(m.id))f.setAttribute('aria-describedby',[...d,m.id].join(' '))}
   f.setAttribute('aria-invalid','true');
-  f.focus();
+  if(document.activeElement===f)announce(why,true);else f.focus();
 },true);
-// Editing the marked field takes the mark off, and the message about it with it.
+// Editing the marked field takes the mark off, and its tie to the message. The message itself
+// is hidden only while it is still about this field: a save result may have replaced it since.
 const unmark=e=>{const f=e.target;if(!f.getAttribute||f.getAttribute('aria-invalid')!=='true')return;
   f.removeAttribute('aria-invalid');
-  const ids=(f.getAttribute('aria-describedby')||'').split(' ').filter(Boolean);
-  const keep=ids.filter(id=>{const m=$('#'+id);if(m&&m.dataset.for===f.id){delete m.dataset.for;m.classList.add('hide');return false}return true});
+  const mid=f.dataset.errmsg, m=mid&&$('#'+mid);delete f.dataset.errmsg;
+  if(m&&m.dataset.for===f.id){delete m.dataset.for;m.classList.add('hide')}
+  const keep=(f.getAttribute('aria-describedby')||'').split(' ').filter(x=>x&&x!==mid);
   if(keep.length)f.setAttribute('aria-describedby',keep.join(' '));else f.removeAttribute('aria-describedby')};
 document.addEventListener('input',unmark);document.addEventListener('change',unmark);
 // A hint is read with the field it explains. Paired by position -- the hint right after its
@@ -1448,12 +1451,12 @@ function optionFields(drv,stored,prefix){
 /// says what to choose and moves the focus there. The wizard's Confirm sits outside its options.
 function gateForms(){
   // The reason is shown in the panel's message and tied to the button only while it holds: a
-  // description is read even from a hidden element. A message the panel is already showing (a
-  // save result) is left alone.
+  // description is read even from a hidden element. It takes the message over, even a save
+  // result: once an option is back on "— choose —" that result no longer describes the form.
   const gate=(box,b,m)=>{if(!box||!b||!m)return;
     const f=[...box.querySelectorAll('[data-mustpick]')].find(e=>e.value==='');
     b.setAttribute('aria-disabled',String(!!f));
-    if(f){if(m.classList.contains('hide')||m.dataset.gate){m.className='msg warn';m.textContent=pickWhy(f);m.dataset.gate='1'}
+    if(f){m.className='msg warn';m.textContent=pickWhy(f);m.dataset.gate='1';delete m.dataset.for;
       b.setAttribute('aria-describedby',m.id)}
     else{b.removeAttribute('aria-describedby');if(m.dataset.gate){delete m.dataset.gate;m.classList.add('hide')}}};
   document.querySelectorAll('form[data-form]').forEach(f=>gate(f,[...f.querySelectorAll('button')].find(b=>b.textContent==='Save'),f.querySelector('.msg')));
@@ -2134,6 +2137,7 @@ function announce(text,urgent){const r=$(urgent?'#sra':'#srs');r.textContent='';
 function showBanner(el,urgent){if(el.dataset.said!==el.textContent){el.dataset.said=el.textContent;announce(el.textContent,urgent)}
   el.classList.remove('hide')}
 function say(sel,cls,text){const m=$(sel);if(!m)return;m.className='msg '+cls;m.innerHTML=text;m.classList.remove('hide');
+  delete m.dataset.for;delete m.dataset.gate;
   if(cls)announce(m.textContent,cls==='err')}
 const val=id=>{const e=$('#'+id);return e?e.value:''};
 const num=id=>Number(val(id));

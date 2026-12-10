@@ -1022,6 +1022,14 @@ const tick=setInterval(async()=>{
     if(!/between 1 and 65535/.test(mm.textContent)||mm.classList.contains('hide'))
       say('the message did not say the range: '+mm.textContent);
     if(!ids(port).includes('mq_msg')) say('the message is not tied to the port');
+    // Enter pressed in the wrong field itself: the focus is already there, so moving it reads
+    // nothing, and the message has to be announced instead.
+    port.value='0'; document.getElementById('sra').textContent='';
+    [...document.querySelectorAll('form[data-form=mqtt] button')].find(b=>b.textContent==='Save').click();
+    await wait(80);
+    if(!/between 1 and 65535/.test(document.getElementById('sra').textContent))
+      say('a refusal while the field already had the focus was not announced');
+    if(sent) say('a port of 0 was sent to the bridge');
     port.value='1883'; port.dispatchEvent(new Event('input',{bubbles:true}));
     if(port.hasAttribute('aria-invalid')) say('editing the port did not clear the mark');
     if(ids(port).includes('mq_msg')) say('editing the port left it tied to the old message');
