@@ -58,7 +58,7 @@ nav{display:flex;gap:4px;padding:8px 20px;border-bottom:1px solid var(--line);ov
 nav button{background:none;border:0;color:var(--dim);padding:6px 12px;margin:0;border-radius:6px;cursor:pointer;font:inherit;white-space:nowrap;flex:0 0 auto}
 /* The active tab is told by weight and an underline too, not by colour alone: in the light theme
    its card background is white on #fafafa. An inset shadow, so the underline takes no room. */
-nav button.on{background:var(--card);color:var(--fg);font-weight:500;box-shadow:inset 0 -2px 0 var(--fg)}
+nav button.on{background:var(--card);color:var(--fg);font-weight:600;box-shadow:inset 0 -2px 0 var(--fg)}
 /* ...except at 320 px, the width a desktop shows at 400 % zoom: there the scrolling row hid two of
    the five tabs with nothing to say they were there, so they wrap. A phone is wider than this.
    In em, so a larger default text size, which widens the row, moves the line up with it. */
@@ -1009,7 +1009,7 @@ function paintLive(){
       const ago=f.last_successful_poll_seconds_ago, rt=rowToday(f);
       const when=(ago===null||ago===undefined)?'<span style="color:var(--bad)">never answered</span>'
         :zz?`<span class="dim">asleep ${esc(quietSince(f))} · last ${esc(sp(Math.round(f.last_ac_power_w)))} W</span>`
-        :`<span class="dim">${answering?'replied':f.data_stale?'stale — replied':!f.online?'not answering — last reply':'no data — last reply'} ${agoSpan(f.id)} s ago</span>`;
+        :`<span class="dim">${answering?'replied':!f.online?'not answering — last reply':f.data_stale?'stale — replied':'no data — last reply'} ${agoSpan(f.id)} s ago</span>`;
       h+=`<div class="fleetrow${answering||zz?'':' bad'}">
         <div class="name">
           <div style="display:flex;align-items:center;gap:8px"><span class="dot ${answering?'ok':zz?'off':'bad'}"></span><h3>${esc(f.label||f.id)}</h3></div>
@@ -1218,8 +1218,11 @@ function paintInverters(timer){
     const live=held>INV_STALE_MS?`<span style="color:var(--warn)">no answer from the bridge for ${esc(Math.round(held/1000))} s — showing what it said then</span>`
       :ago==null?'<span style="color:var(--bad)">never answered</span>'
       :zz?`<span class="dim">asleep ${esc(quietSince(row))} — normal after sunset</span>`
+      // Offline before stale: the firmware sets both together once an inverter stops answering,
+      // and "stale" alone undersells a device that is gone.
+      :!dev.online?`<span class="dim">not answering — last reply ${agoSpan(id)} s ago</span>`
       :dev.data_stale?`<span class="dim">stale — last reply ${agoSpan(id)} s ago</span>`
-                     :`<span class="dim">${!dev.online?'not answering — last reply':!dev.data_valid?'no data — last reply':'replied'} ${agoSpan(id)} s ago</span>`;
+                     :`<span class="dim">${!dev.data_valid?'no data — last reply':'replied'} ${agoSpan(id)} s ago</span>`;
     const count=Object.keys(m).length;
     h+=`<div class="card${ago==null?' bad':''}">
       <div class="between">
@@ -1448,7 +1451,7 @@ function paintInt(){
   <div class="card">
     <div class="between"><div style="display:flex;align-items:center;gap:8px">
       <span class="dot ${b.modbus_listening?'ok':(c.modbus.enabled?'bad':'off')}"></span><h3>Modbus TCP</h3></div>
-      <span class="hint" style="margin:0">${c.modbus.enabled?`listening on :${esc(c.modbus.port)} · ${esc(b.modbus_clients??0)} of ${esc(c.modbus.max_clients)} clients`:'off'}</span></div>
+      <span class="hint" style="margin:0">${!c.modbus.enabled?'off':b.modbus_listening?`listening on :${esc(c.modbus.port)} · ${esc(b.modbus_clients??0)} of ${esc(c.modbus.max_clients)} clients`:`enabled, not listening on :${esc(c.modbus.port)}`}</span></div>
     <div class="hint">One unit id per inverter, consecutively from ${esc(c.modbus.unit_id)} — the register map is the same at each. Writing is permanently disabled: no driver in this build can write to an inverter.</div>
     <table><tr><th scope="col" style="width:96px">Unit id</th><th scope="col">Inverter</th></tr>
       ${units.map((f,i)=>`<tr><th scope="row">${esc(Number(c.modbus.unit_id)+i)}</th><td>${esc(f.label||f.id)}</td></tr>`).join('')}
@@ -2440,7 +2443,7 @@ const STEPS=['Mode','Probing','Candidates','Confirm','Bus check','Save'];
 function matchWord(score){return score>=80?'Strong match':score>=50?'Possible match':'Weak match'}
 function stepBar(){
   return '<ol aria-label="Steps" style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;padding:0;list-style:none">'+STEPS.map((n,i)=>
-    `<li class="tag"${i+1===wizStep?' aria-current="step"':''} style="${i+1===wizStep?'border-color:var(--acc);color:var(--fg);font-weight:500':''}">${i+1}. ${n}</li>`).join('')+'</ol>';
+    `<li class="tag"${i+1===wizStep?' aria-current="step"':''} style="${i+1===wizStep?'border-color:var(--acc);color:var(--fg);font-weight:600':''}">${i+1}. ${n}</li>`).join('')+'</ol>';
 }
 function wizardHtml(){
   let h=stepBar();

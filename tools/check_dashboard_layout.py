@@ -991,9 +991,6 @@ const tick=setInterval(async()=>{
 """
 
 
-# 400 % zoom of a 1280 by 1024 desktop: a viewport of 320 by 256. The widths above prove that
-# nothing scrolls sideways; this is the two things that fit and still hid: tabs past the end of a
-# row that scrolled, and the sign-in window's buttons under its bottom edge.
 # A state shown only as a colour is lost to anyone who cannot tell the colours apart, and to a
 # screen reader, which reads an empty dot as nothing. Each state the header, the fleet rows and
 # the tab bar show must also be there as a word or a shape.
@@ -1013,15 +1010,27 @@ const tick=setInterval(async()=>{
     const cs=on&&getComputedStyle(on);
     if(!on) say('no tab carries aria-current');
     else{
-      if(Number(cs.fontWeight)<500) say('the active tab is not heavier: '+cs.fontWeight);
+      if(Number(cs.fontWeight)<600) say('the active tab is not heavier: '+cs.fontWeight);
       if(!/inset/.test(cs.boxShadow)) say('the active tab has no underline: '+cs.boxShadow);
     }
-    // A fleet row that stopped answering but has replied before says so in words.
+    // An inverter that stopped answering, as the firmware reports it: offline, data invalid AND
+    // stale, all three at once. Stale alone was what the row and the card said.
     const row=S.devices.find(f=>f.last_successful_poll_seconds_ago!=null);
-    row.online=false; row.data_stale=false; row.last_ac_power_w=900;
+    row.online=false; row.data_valid=false; row.data_stale=true; row.last_ac_power_w=900;
     paintTick(); await wait(120);
     if(!/not answering — last reply/.test(document.getElementById('live').textContent))
-      say('a fleet row that stopped answering only turned its dot red');
+      say('a fleet row that stopped answering did not say so');
+    // The Inverters tab fetches its device detail when it opens, so mutate it after that.
+    goTab('inv'); await wait(800);
+    const dev=devCache[row.id];
+    if(!dev) say('no device detail cached for '+row.id);
+    else{
+      dev.online=false; dev.data_valid=false; dev.data_stale=true;
+      paintInverters();
+      if(!/not answering — last reply/.test(document.getElementById('inv').textContent))
+        say('an inverter card that stopped answering did not say so');
+    }
+    goTab('live'); await wait(200);
     // Modbus that is not listening says off, like MQTT does.
     S.bridge.modbus_listening=false; paintChrome();
     if(!/Modbus TCP off/.test(document.getElementById('chips').textContent))
@@ -1042,6 +1051,9 @@ const tick=setInterval(async()=>{
 """
 
 
+# 400 % zoom of a 1280 by 1024 desktop: a viewport of 320 by 256. The widths above prove that
+# nothing scrolls sideways; this is the two things that fit and still hid: tabs past the end of a
+# row that scrolled, and the sign-in window's buttons under its bottom edge.
 ZOOM_JS = r"""
 (function(){
 const fail=[];
