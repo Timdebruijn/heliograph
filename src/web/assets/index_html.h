@@ -56,7 +56,9 @@ header h1{font-size:1rem}
    line of its own, and with the chips below the headline wattage sat under the fold. */
 nav{display:flex;gap:4px;padding:8px 20px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:thin}
 nav button{background:none;border:0;color:var(--dim);padding:6px 12px;margin:0;border-radius:6px;cursor:pointer;font:inherit;white-space:nowrap;flex:0 0 auto}
-nav button.on{background:var(--card);color:var(--fg)}
+/* The active tab is told by weight and an underline too, not by colour alone: in the light theme
+   its card background is white on #fafafa. An inset shadow, so the underline takes no room. */
+nav button.on{background:var(--card);color:var(--fg);font-weight:500;box-shadow:inset 0 -2px 0 var(--fg)}
 /* ...except at 320 px, the width a desktop shows at 400 % zoom: there the scrolling row hid two of
    the five tabs with nothing to say they were there, so they wrap. A phone is wider than this.
    In em, so a larger default text size, which widens the row, moves the line up with it. */
@@ -591,6 +593,12 @@ function socColour(pct){
   if(pct===null||pct===undefined)return 'var(--dim)';
   return pct<SOC_LOW?'var(--bad)':pct<SOC_HALF?'var(--warn)':'var(--ok)';
 }
+/// The same bands in words, beside the percentage: under deuteranopia red, orange and green are
+/// one olive, so the colour alone tells nobody which band they are in. Empty for unknown.
+function socWord(pct){
+  if(pct===null||pct===undefined)return '';
+  return pct<SOC_LOW?'low':pct<SOC_HALF?'below half':'';
+}
 
 // ---------------- canonical measurements ----------------
 // Label, group and decimals per id ('flag' for open/closed, 'yesno' for yes/no). Order here IS the order on screen.
@@ -796,13 +804,13 @@ function paintChrome(){
     // to a bus somebody has actually connected.
     :neverConfigured()?chip('warn','No inverter set up yet')
     :asleep(fleet[0])?chip('off','Inverter asleep '+esc(quietSince(fleet[0])))
-    :chip(d.online?'ok':'bad','Inverter'+(d.data_stale?' <span class="tag">stale</span>':'')+
+    :chip(d.online?'ok':'bad',(d.online?'Inverter online':'Inverter not answering')+(d.data_stale?' <span class="tag">stale</span>':'')+
        (d.data_valid?'':' <span class="tag">no data</span>'));
   const chipsEl=$('#chips');
   chipsEl.innerHTML=inv+
     chip(b.wifi_connected?'ok':'bad','WiFi '+(b.wifi_rssi_dbm!=null?b.wifi_rssi_dbm+' dBm':'not connected'))+
     chip(b.mqtt_connected?'ok':'off',b.mqtt_connected?'MQTT to '+esc((cfg&&cfg.mqtt&&cfg.mqtt.host)||'broker'):'MQTT off')+
-    chip(b.modbus_listening?'ok':'off','Modbus TCP · '+(b.modbus_clients??0)+' clients');
+    chip(b.modbus_listening?'ok':'off',b.modbus_listening?'Modbus TCP · '+(b.modbus_clients??0)+' clients':'Modbus TCP off');
   chipsEl.classList.toggle('alarm',!!chipsEl.querySelector('.dot.bad'));
   // One line that must be visible from any tab: a configured device is not running. Detail
   // stays on the Inverters tab; this only says look there.
@@ -985,13 +993,13 @@ function paintLive(){
       <div class="between"><h3 class="k">Battery${f.single?'':' · '+esc(f.label||f.id)}</h3>
         <div style="font-size:0.8125rem;color:${dirColour}" title="${esc(state)}">${arrow?`<span aria-hidden="true">${arrow}</span>`:''} ${esc(unknownP?'power —':idle?'idle':state+' at '+fmt(Math.abs(p),0)+' W')}</div></div>
       <div class="soc">
-        <div style="display:flex;align-items:baseline;gap:6px"><span class="pct">${esc(fmt(soc,0))}</span><span class="dim" style="font-size:1rem">%</span></div>
+        <div style="display:flex;align-items:baseline;gap:6px"><span class="pct">${esc(fmt(soc,0))}</span><span class="dim" style="font-size:1rem">%</span>${socWord(soc)?`<span style="font-size:0.875rem">${socWord(soc)}</span>`:''}</div>
         <div class="track"><div class="bar2"><svg aria-hidden="true" width="100%" height="8" viewBox="0 0 100 8" preserveAspectRatio="none">
           <rect x="0" y="0" width="${Math.max(0,Math.min(100,Number(soc)||0))}" height="8" fill="${socColour(soc)}"></rect></svg></div>
           <div class="between hint" style="margin-top:4px"><span>empty</span><span>full</span></div></div>
       </div>
       ${rows?`<div class="cols" style="margin-top:16px">${rows}</div>`:''}
-      <div class="hint" style="margin-top:12px"><span aria-hidden="true">↑</span> filling, <span aria-hidden="true">↓</span> running on stored sun. The bar is the level and not the direction: red below ${SOC_LOW}%, orange below ${SOC_HALF}%.</div>
+      <div class="hint" style="margin-top:12px"><span aria-hidden="true">↑</span> filling, <span aria-hidden="true">↓</span> running on stored sun. The bar is the level and not the direction; under ${SOC_LOW}% it is marked <i>low</i>, under ${SOC_HALF}% <i>below half</i>.</div>
     </div>`;
   }
   if(multi){
@@ -1001,7 +1009,7 @@ function paintLive(){
       const ago=f.last_successful_poll_seconds_ago, rt=rowToday(f);
       const when=(ago===null||ago===undefined)?'<span style="color:var(--bad)">never answered</span>'
         :zz?`<span class="dim">asleep ${esc(quietSince(f))} · last ${esc(sp(Math.round(f.last_ac_power_w)))} W</span>`
-        :`<span class="dim">${f.data_stale?'stale — ':''}replied ${agoSpan(f.id)} s ago</span>`;
+        :`<span class="dim">${answering?'replied':f.data_stale?'stale — replied':!f.online?'not answering — last reply':'no data — last reply'} ${agoSpan(f.id)} s ago</span>`;
       h+=`<div class="fleetrow${answering||zz?'':' bad'}">
         <div class="name">
           <div style="display:flex;align-items:center;gap:8px"><span class="dot ${answering?'ok':zz?'off':'bad'}"></span><h3>${esc(f.label||f.id)}</h3></div>
@@ -1211,7 +1219,7 @@ function paintInverters(timer){
       :ago==null?'<span style="color:var(--bad)">never answered</span>'
       :zz?`<span class="dim">asleep ${esc(quietSince(row))} — normal after sunset</span>`
       :dev.data_stale?`<span class="dim">stale — last reply ${agoSpan(id)} s ago</span>`
-                     :`<span class="dim">replied ${agoSpan(id)} s ago</span>`;
+                     :`<span class="dim">${!dev.online?'not answering — last reply':!dev.data_valid?'no data — last reply':'replied'} ${agoSpan(id)} s ago</span>`;
     const count=Object.keys(m).length;
     h+=`<div class="card${ago==null?' bad':''}">
       <div class="between">
@@ -2432,7 +2440,7 @@ const STEPS=['Mode','Probing','Candidates','Confirm','Bus check','Save'];
 function matchWord(score){return score>=80?'Strong match':score>=50?'Possible match':'Weak match'}
 function stepBar(){
   return '<ol aria-label="Steps" style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;padding:0;list-style:none">'+STEPS.map((n,i)=>
-    `<li class="tag"${i+1===wizStep?' aria-current="step"':''} style="${i+1===wizStep?'border-color:var(--acc);color:var(--fg)':''}">${i+1}. ${n}</li>`).join('')+'</ol>';
+    `<li class="tag"${i+1===wizStep?' aria-current="step"':''} style="${i+1===wizStep?'border-color:var(--acc);color:var(--fg);font-weight:500':''}">${i+1}. ${n}</li>`).join('')+'</ol>';
 }
 function wizardHtml(){
   let h=stepBar();
