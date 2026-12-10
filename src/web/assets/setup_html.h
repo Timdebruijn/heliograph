@@ -148,6 +148,13 @@ tr:last-child td{border-bottom:0}
 const $=s=>document.getElementById(s);
 // Emptied first, so the same message twice is still spoken the second time.
 const announce=(t,urgent)=>{const r=$(urgent?'sra':'srs');r.textContent='';setTimeout(()=>{r.textContent=t},30)};
+// Editing a field that a refusal marked takes the mark and the tie to the message off again.
+const unmarkField=f=>{if(!f.getAttribute||f.getAttribute('aria-invalid')!=='true')return;
+  f.removeAttribute('aria-invalid');
+  const d=(f.getAttribute('aria-describedby')||'').split(' ').filter(x=>x&&x!=='m');
+  if(d.length)f.setAttribute('aria-describedby',d.join(' '));else f.removeAttribute('aria-describedby')};
+const unmark=e=>unmarkField(e.target);
+document.addEventListener('input',unmark);document.addEventListener('change',unmark);
 const msg=(t,ok)=>{const m=$('m');m.textContent=t;m.className='msg '+(ok?'ok':'err');announce(t,!ok)};
 const esc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -223,6 +230,9 @@ $('f').onsubmit=async e=>{
   // Disabled first, before any await: two quick taps while the mode lookup is still in flight
   // would otherwise fire two provisions.
   $('b').disabled=true;
+  // A new attempt starts unmarked: fixing the first admin password field must not leave the
+  // second one marked from the last try.
+  document.querySelectorAll('[aria-invalid=true]').forEach(unmarkField);
   // Which mode we are in decides what the form must contain. Bounded, because a web task busy
   // with a WiFi scan can leave this pending for seconds and a dead-looking button with no
   // message is worse than an honest one.
@@ -232,20 +242,30 @@ $('f').onsubmit=async e=>{
     msg('Could not read this bridge’s state. Reload the page to try again.');
     return;
   }
-  // Every rejection has to hand the button back, or the form is dead until a reload.
-  const refuse=t=>{$('b').disabled=false;msg(t)};
-  const ssid=$('ssid').value==='__other__'?$('ssid2').value.trim():$('ssid').value;
-  if(!ssid){refuse('Pick or type a network name.');return}
+  // Every rejection has to hand the button back, or the form is dead until a reload. It also
+  // marks the field it is about, ties the message to it and moves the focus there, so on a
+  // phone the owner lands on the field instead of scrolling back to find it. Moving the focus
+  // reads the message as the field's description; when the focus is already there (Enter in
+  // that field) nothing moves, so it is announced instead.
+  const refuse=(t,id)=>{$('b').disabled=false;const m=$('m');m.textContent=t;m.className='msg err';
+    if(!id){announce(t,true);return}
+    const f=$(id),d=(f.getAttribute('aria-describedby')||'').split(' ').filter(Boolean);
+    f.setAttribute('aria-invalid','true');
+    if(!d.includes('m'))f.setAttribute('aria-describedby',[...d,'m'].join(' '));
+    if(document.activeElement===f)announce(t,true);else f.focus()};
+  const other=$('ssid').value==='__other__';
+  const ssid=other?$('ssid2').value.trim():$('ssid').value;
+  if(!ssid){refuse('Pick or type a network name.',other?'ssid2':'ssid');return}
   if(reauth){
-    if(!$('cur').value){refuse('Enter the admin password for this bridge.');return}
+    if(!$('cur').value){refuse('Enter the admin password for this bridge.','cur');return}
   }else{
-    if(!$('admin').value){refuse('An admin password is required.');return}
+    if(!$('admin').value){refuse('An admin password is required.','admin');return}
     // The bridge refuses a shorter one too (security.admin_password); saying it here saves a
     // round trip on a phone joined to the setup AP.
-    if($('admin').value.length<8){refuse('The admin password needs at least 8 characters.');return}
+    if($('admin').value.length<8){refuse('The admin password needs at least 8 characters.','admin');return}
     // A typo'd admin password costs a factory reset, so it is the one field worth the
     // friction of typing twice.
-    if($('admin').value!==$('admin2').value){refuse('The admin passwords do not match.');return}
+    if($('admin').value!==$('admin2').value){refuse('The admin passwords do not match.','admin2');return}
   }
   msg('Saving…',true);
   try{
@@ -266,7 +286,7 @@ $('f').onsubmit=async e=>{
     if(r.status===401){
       refuse('Those admin credentials were not accepted — check the username too if you ever '+
              'changed it. Forgotten them? Hold BOOT for ~5 seconds while the board is running '+
-             'to factory-reset it.');
+             'to factory-reset it.',reauth?'cur':null);
       return;
     }
     // Tolerate a missing or non-JSON body on ANY status, not just 401. requestAuthentication()
