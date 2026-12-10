@@ -421,12 +421,15 @@ document.addEventListener('click',e=>{
 },true);
 // Editing the marked field takes the mark off, and its tie to the message. The message itself
 // is hidden only while it is still about this field: a save result may have replaced it since.
-const unmark=e=>{const f=e.target;if(!f.getAttribute||f.getAttribute('aria-invalid')!=='true')return;
+const unmarkField=f=>{if(!f.getAttribute||f.getAttribute('aria-invalid')!=='true')return;
   f.removeAttribute('aria-invalid');
   const mid=f.dataset.errmsg, m=mid&&$('#'+mid);delete f.dataset.errmsg;
   if(m&&m.dataset.for===f.id){delete m.dataset.for;m.classList.add('hide')}
   const keep=(f.getAttribute('aria-describedby')||'').split(' ').filter(x=>x&&x!==mid);
   if(keep.length)f.setAttribute('aria-describedby',keep.join(' '));else f.removeAttribute('aria-describedby')};
+// A field typed twice is fixed by editing either one, so editing the first unmarks the second.
+const unmark=e=>{const f=e.target;unmarkField(f);
+  const twin=f.id&&document.querySelector(`[data-same="${f.id}"]`);if(twin)unmarkField(twin)};
 document.addEventListener('input',unmark);document.addEventListener('change',unmark);
 // A hint is read with the field it explains. Paired by position -- the hint right after its
 // field, or after the checkbox label holding it -- so no template has to carry ids for it. A
@@ -2009,7 +2012,7 @@ function accessForm(c,b){
     <div class="hint">Neither half is ever sent back to this page. <b>Write down anything other than “admin”: a forgotten username needs a factory reset.</b></div>
     <label for="ac_pw2">Admin password (again)</label>
     <input id="ac_pw2" type="password" data-same="ac_pw" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')">
-    <div class="hint">Only when you change it. A typo would lock you out until a factory reset, as in the setup portal.</div>
+    <div class="hint">Only when you change it; leave both empty to keep the current one. A typo would lock you out until a factory reset, as in the setup portal.</div>
     <label class="check"><input id="ac_ctl" type="checkbox" ${c.security.read_only_mode===false?'checked':''}> Allow control</label>
     <div class="hint">Off by default: the bridge only monitors. This is the outermost gate on everything it can change (stored as <code>security.read_only_mode</code>, inverted). Turning it on opens nothing by itself: the relays and inverter writes each have their own switch below.</div>
     <label class="check"><input id="ac_iw" type="checkbox" ${(c.control||{}).inverter_writes_enabled?'checked':''}> Inverter writes enabled</label>

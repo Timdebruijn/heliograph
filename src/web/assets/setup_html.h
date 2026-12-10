@@ -115,8 +115,9 @@ tr:last-child td{border-bottom:0}
   </div>
 
   <!-- Checking what was typed is the cheap way to catch the typo that costs a factory reset,
-       for anyone who types slowly or cannot see the dots well (WCAG 3.3.8). -->
-  <label class="check"><input id="showpw" type="checkbox"> Show passwords</label>
+       for anyone who types slowly or cannot see the dots well. autocomplete=off, so a Back or a
+       reload does not restore the box ticked over fields that are hidden again. -->
+  <label class="check"><input id="showpw" type="checkbox" autocomplete="off"> Show passwords</label>
 
   <button id="b" type="submit">Save and restart</button>
   <div id="m" class="msg"></div>
@@ -161,8 +162,12 @@ const unmarkField=f=>{if(!f.getAttribute||f.getAttribute('aria-invalid')!=='true
   if(d.length)f.setAttribute('aria-describedby',d.join(' '));else f.removeAttribute('aria-describedby')};
 const unmark=e=>unmarkField(e.target);
 document.addEventListener('input',unmark);document.addEventListener('change',unmark);
-document.addEventListener('change',e=>{if(e.target.id!=='showpw')return;
-  for(const id of ['pw','admin','admin2','cur'])$(id).type=e.target.checked?'text':'password'});
+// Shown as text, a password is no longer spared by the phone keyboard, so these are off on all
+// four fields: no capitals, no autocorrect, no spellcheck, nothing learned into its predictions.
+const PWS=['pw','admin','admin2','cur'];
+for(const id of PWS){const f=$(id);f.autocapitalize='none';f.setAttribute('autocorrect','off');f.spellcheck=false}
+const showPw=on=>{$('showpw').checked=on;for(const id of PWS)$(id).type=on?'text':'password'};
+document.addEventListener('change',e=>{if(e.target.id==='showpw')showPw(e.target.checked)});
 const msg=(t,ok)=>{const m=$('m');m.textContent=t;m.className='msg '+(ok?'ok':'err');announce(t,!ok)};
 const esc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -306,6 +311,9 @@ $('f').onsubmit=async e=>{
     // The concrete next step, not "find it via your router": this AP is about to vanish
     // and the user needs an address to type on the network they are returning to.
     const host=(d.hostname||'heliograph')+'.local';
+    // Saved: the page stays up until the setup network vanishes, and a password shown as text
+    // would stay readable over the owner's shoulder all that time.
+    showPw(false);
     const m=$('m');m.className='msg ok';
     m.innerHTML='Saved — restarting.<br>Reconnect to your own WiFi, then open '+
       '<b>http://'+host+'</b> (give it ~30 seconds).';
