@@ -392,6 +392,8 @@ function badField(box){
     if(f.disabled)continue;
     const name=fieldName(f);
     if(f.matches('[data-mustpick]')&&f.value==='')return [f,pickWhy(f)];
+    // A field typed twice so a typo cannot lock anyone out (the admin password).
+    if(f.dataset.same&&f.value!==$('#'+f.dataset.same).value)return [f,'The two passwords do not match.'];
     const v=f.validity;
     if(v.valid)continue;
     if(v.badInput||v.stepMismatch)return [f,`${name} must be a whole number.`];
@@ -2005,6 +2007,9 @@ function accessForm(c,b){
     ${credField('ac_user','Admin username',true)}
     ${pwField('ac_pw','Admin password',c.security.password_set)}
     <div class="hint">Neither half is ever sent back to this page. <b>Write down anything other than “admin”: a forgotten username needs a factory reset.</b></div>
+    <label for="ac_pw2">Admin password (again)</label>
+    <input id="ac_pw2" type="password" data-same="ac_pw" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')">
+    <div class="hint">Only when you change it. A typo would lock you out until a factory reset, as in the setup portal.</div>
     <label class="check"><input id="ac_ctl" type="checkbox" ${c.security.read_only_mode===false?'checked':''}> Allow control</label>
     <div class="hint">Off by default: the bridge only monitors. This is the outermost gate on everything it can change (stored as <code>security.read_only_mode</code>, inverted). Turning it on opens nothing by itself: the relays and inverter writes each have their own switch below.</div>
     <label class="check"><input id="ac_iw" type="checkbox" ${(c.control||{}).inverter_writes_enabled?'checked':''}> Inverter writes enabled</label>

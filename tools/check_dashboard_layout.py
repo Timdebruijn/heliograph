@@ -1075,6 +1075,28 @@ const tick=setInterval(async()=>{
       if(confirmed!==1) say('Confirm did not run once everything was valid');
       window.wizConfirm=realConfirm;
     }
+
+    // 3. The admin password, typed twice on the dashboard as in the setup portal: a typo
+    // locks the owner out until a factory reset.
+    togglePanel(null); goTab('bridge'); await wait(300);
+    togglePanel('access'); await wait(150);
+    const pw=document.getElementById('ac_pw'), pw2=document.getElementById('ac_pw2');
+    if(!pw2) say('the access panel has no second admin password field');
+    else{
+      let saved=0; const realPatch3=window.patch;
+      window.patch=async()=>{saved++;return {ok:true,body:{}}};
+      const save=()=>[...document.querySelectorAll('form[data-form=access] button')].find(b=>b.textContent==='Save').click();
+      pw.removeAttribute('readonly'); pw2.removeAttribute('readonly');
+      pw.value='correct horse'; pw2.value='correct hrose';
+      save(); await wait(50);
+      if(saved) say('two different admin passwords were sent');
+      if(document.activeElement!==pw2) say('the focus did not move to the second password');
+      if(!/do not match/.test(document.getElementById('ac_msg').textContent)) say('the mismatch was not said');
+      pw2.value='correct horse'; pw2.dispatchEvent(new Event('input',{bubbles:true}));
+      save(); await wait(150);
+      if(saved!==1) say('matching admin passwords were not saved: '+saved);
+      window.patch=realPatch3;
+    }
   }catch(e){ say('the error assertions threw: '+e.message); }
   document.title=fail.length?'LAYOUT-FAIL '+fail.join(' || '):'LAYOUT-OK';
 },25);

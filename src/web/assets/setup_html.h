@@ -50,6 +50,8 @@ background:var(--bg);color:var(--fg);font:inherit}
 button{width:100%;margin-top:16px;padding:12px;border:0;border-radius:8px;background:var(--fg);
 color:var(--bg);font:inherit;font-weight:500;cursor:pointer}
 button:disabled{opacity:.5;cursor:default}
+label.check{display:flex;gap:8px;align-items:center;color:var(--fg);font-size:0.875rem;margin:12px 0 0}
+input[type=checkbox]{width:auto}
 .msg{padding:12px;border-radius:8px;margin-top:12px;display:none}
 .msg.err{background:color-mix(in srgb,var(--bad) 12%,transparent);border:1px solid var(--bad);display:block}
 .msg.ok{background:color-mix(in srgb,var(--ok) 12%,transparent);border:1px solid var(--ok);display:block}
@@ -112,6 +114,10 @@ tr:last-child td{border-bottom:0}
     to erase the configuration and start over.</div>
   </div>
 
+  <!-- Checking what was typed is the cheap way to catch the typo that costs a factory reset,
+       for anyone who types slowly or cannot see the dots well (WCAG 3.3.8). -->
+  <label class="check"><input id="showpw" type="checkbox"> Show passwords</label>
+
   <button id="b" type="submit">Save and restart</button>
   <div id="m" class="msg"></div>
 </form>
@@ -155,6 +161,8 @@ const unmarkField=f=>{if(!f.getAttribute||f.getAttribute('aria-invalid')!=='true
   if(d.length)f.setAttribute('aria-describedby',d.join(' '));else f.removeAttribute('aria-describedby')};
 const unmark=e=>unmarkField(e.target);
 document.addEventListener('input',unmark);document.addEventListener('change',unmark);
+document.addEventListener('change',e=>{if(e.target.id!=='showpw')return;
+  for(const id of ['pw','admin','admin2','cur'])$(id).type=e.target.checked?'text':'password'});
 const msg=(t,ok)=>{const m=$('m');m.textContent=t;m.className='msg '+(ok?'ok':'err');announce(t,!ok)};
 const esc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
 
