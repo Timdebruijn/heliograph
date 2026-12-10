@@ -37,17 +37,97 @@ def check_no_referrer_policy(name: str, source: str) -> int:
     return 0
 
 
+def _luminance(hex_colour: str) -> float:
+    if len(hex_colour) == 4:  # #fff
+        hex_colour = "#" + "".join(c * 2 for c in hex_colour[1:])
+    channels = [int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [
+        c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels
+    ]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def contrast(a: str, b: str) -> float:
+    """WCAG contrast ratio of two #rrggbb or #rgb colours."""
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def check_field_contrast(name: str, source: str) -> int:
+    """A field's border must keep 3 to 1 (WCAG 1.4.11) against the card and its own background.
+
+    Fields used the --line token, 1.2 to 1 against the card, so a text box was hard to find. The
+    border now has its own token, --field. This reads it out of both themes' :root and does the
+    sum, so softening it below 3 to 1 fails here rather than in the next audit. And it holds every
+    field rule to that token: a CSS rule on input or select (disabled ones excepted: an inactive
+    control is exempt from 1.4.11 and keeps the faint edge) and an inline style on an input or
+    select must draw any border in var(--field), and a page must draw at least one, so a border
+    that is deleted or moved to another token fails too.
+    """
+    themes = re.findall(r":root\{([^}]*)\}", source)
+    if len(themes) != 2:
+        print(f"{name}: FAIL (expected a dark and a light :root, found {len(themes)})")
+        return 1
+    status = 0
+    for theme, block in zip(("dark", "light"), themes, strict=True):
+        tokens = dict(
+            re.findall(r"--([a-z]+):(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})\b", block)
+        )
+        missing = [t for t in ("field", "bg", "card") if t not in tokens]
+        if missing:
+            print(f"{name}: FAIL (the {theme} theme has no --{', --'.join(missing)})")
+            return 1
+        for against in ("bg", "card"):
+            ratio = contrast(tokens["field"], tokens[against])
+            if ratio < 3:
+                print(
+                    f"{name}: FAIL (--field is {ratio:.2f} to 1 against --{against} in the "
+                    f"{theme} theme, under 3 to 1)"
+                )
+                status = 1
+    # Every border declaration a field gets: from CSS rules whose selector names the element
+    # (not a class such as .selected), and from inline styles. [^<]* rather than [^>]*: a
+    # template's `=>` sits inside the tag.
+    borders = []
+    for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", source):
+        fields = [
+            sel
+            for sel in selectors.split(",")
+            if re.match(r"\s*(?:input|select)\b", sel) and ":disabled" not in sel
+        ]
+        if fields:
+            borders += re.findall(r"border(?:-color)?:([^;}]*)", body)
+    for style in re.findall(r"<(?:input|select)\b[^<]*?style=\"([^\"]*)\"", source):
+        borders += re.findall(r"border(?:-color)?:([^;]*)", style)
+    faint = [b.strip() for b in borders if "var(--field)" not in b]
+    if faint:
+        print(f"{name}: FAIL (a field border is not var(--field): {faint[0]})")
+        status = 1
+    elif not borders:
+        print(f"{name}: FAIL (no field border uses var(--field))")
+        status = 1
+    if status == 0:
+        print(f"{name}: field border contrast: OK")
+    return status
+
+
 def main() -> int:
     root = pathlib.Path(__file__).resolve().parent.parent
     status = 0
     # One scratch directory for the whole run, removed on the way out. The previous form used
     # NamedTemporaryFile(delete=False) and never unlinked, so every local run and every CI run
     # left a .js file behind in the system temp directory.
+
+    # The web installer is plain HTML, not a C++ asset, but its board select is a field too.
+    status |= check_field_contrast(
+        "flasher/index.html", (root / "flasher" / "index.html").read_text()
+    )
     with tempfile.TemporaryDirectory(prefix="heliograph-js-") as scratch:
         for name in ASSETS:
             source = (root / name).read_text()
             status |= check_no_code_in_handlers(name, source)
             status |= check_no_referrer_policy(name, source)
+            status |= check_field_contrast(name, source)
             scripts = re.findall(r"<script>(.*?)</script>", source, re.S)
             if not scripts:
                 print(f"{name}: FAIL (no <script> blocks found)")
