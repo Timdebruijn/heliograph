@@ -58,8 +58,11 @@ def check_field_contrast(name: str, source: str) -> int:
 
     Fields used the --line token, 1.2 to 1 against the card, so a text box was hard to find. The
     border now has its own token, --field. This reads it out of both themes' :root and does the
-    sum, so the day someone softens it below 3 to 1, or points a field back at --line, it fails
-    here rather than in the next audit.
+    sum, so softening it below 3 to 1 fails here rather than in the next audit. And it holds every
+    field rule to that token: a CSS rule on input or select (disabled ones excepted: an inactive
+    control is exempt from 1.4.11 and keeps the faint edge) and an inline style on an input or
+    select must draw any border in var(--field), and a page must draw at least one, so a border
+    that is deleted or moved to another token fails too.
     """
     themes = re.findall(r":root\{([^}]*)\}", source)
     if len(themes) != 2:
@@ -70,8 +73,9 @@ def check_field_contrast(name: str, source: str) -> int:
         tokens = dict(
             re.findall(r"--([a-z]+):(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})\b", block)
         )
-        if "field" not in tokens:
-            print(f"{name}: FAIL (no --field token in the {theme} theme)")
+        missing = [t for t in ("field", "bg", "card") if t not in tokens]
+        if missing:
+            print(f"{name}: FAIL (the {theme} theme has no --{', --'.join(missing)})")
             return 1
         for against in ("bg", "card"):
             ratio = contrast(tokens["field"], tokens[against])
@@ -81,10 +85,26 @@ def check_field_contrast(name: str, source: str) -> int:
                     f"{theme} theme, under 3 to 1)"
                 )
                 status = 1
-    if re.search(
-        r"(?:input|select)[^{}<>]*\{[^}]*border:[^;}]*var\(--line\)", source
-    ) or re.search(r"<(?:input|select)\b[^>]*border:[^;\"]*var\(--line\)", source):
-        print(f"{name}: FAIL (a field border uses --line, which is under 3 to 1)")
+    # Every border declaration a field gets: from CSS rules whose selector names the element
+    # (not a class such as .selected), and from inline styles. [^<]* rather than [^>]*: a
+    # template's `=>` sits inside the tag.
+    borders = []
+    for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", source):
+        fields = [
+            sel
+            for sel in selectors.split(",")
+            if re.match(r"\s*(?:input|select)\b", sel) and ":disabled" not in sel
+        ]
+        if fields:
+            borders += re.findall(r"border(?:-color)?:([^;}]*)", body)
+    for style in re.findall(r"<(?:input|select)\b[^<]*?style=\"([^\"]*)\"", source):
+        borders += re.findall(r"border(?:-color)?:([^;]*)", style)
+    faint = [b.strip() for b in borders if "var(--field)" not in b]
+    if faint:
+        print(f"{name}: FAIL (a field border is not var(--field): {faint[0]})")
+        status = 1
+    elif not borders:
+        print(f"{name}: FAIL (no field border uses var(--field))")
         status = 1
     if status == 0:
         print(f"{name}: field border contrast: OK")
@@ -97,6 +117,7 @@ def main() -> int:
     # One scratch directory for the whole run, removed on the way out. The previous form used
     # NamedTemporaryFile(delete=False) and never unlinked, so every local run and every CI run
     # left a .js file behind in the system temp directory.
+
     # The web installer is plain HTML, not a C++ asset, but its board select is a field too.
     status |= check_field_contrast(
         "flasher/index.html", (root / "flasher" / "index.html").read_text()
