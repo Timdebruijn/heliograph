@@ -14,8 +14,8 @@
 <title>Heliograph web installer</title>
 <style>
 /* The dashboard's palette: grey surfaces, neutral controls. */
-:root{--bg:#141415;--card:#1b1b1d;--fg:#ededed;--dim:#a1a1a6;--line:#2c2c2f}
-@media(prefers-color-scheme:light){:root{--bg:#fafafa;--card:#fff;--fg:#171717;--dim:#5c5c61;--line:#e4e4e7}}
+:root{--bg:#141415;--card:#1b1b1d;--fg:#ededed;--dim:#a1a1a6;--line:#2c2c2f;--field:#6e6e72}
+@media(prefers-color-scheme:light){:root{--bg:#fafafa;--card:#fff;--fg:#171717;--dim:#5c5c61;--line:#e4e4e7;--field:#8a8a8e}}
 *{box-sizing:border-box}
 body{margin:0;padding:24px;font:0.9375rem/1.55 system-ui,-apple-system,sans-serif;
 background:var(--bg);color:var(--fg);display:flex;justify-content:center}
@@ -55,7 +55,7 @@ a{color:inherit;text-decoration-color:var(--dim);text-underline-offset:2px}
   <h2>Install</h2>
   <label for="board" style="display:block;font-size:0.8125rem;color:var(--dim);margin:8px 0 4px">
     Which board do you have? It is printed on the PCB.</label>
-  <select id="board" autocomplete="off" style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit;margin-bottom:12px">
+  <select id="board" autocomplete="off" style="width:100%;padding:8px 12px;border-radius:8px;border:1px solid var(--field);background:var(--bg);color:var(--fg);font:inherit;margin-bottom:12px">
     <option value="rs485-can">Waveshare ESP32-S3-RS485-CAN</option>
     <option value="relay-1ch">Waveshare ESP32-S3-Relay-1CH</option>
     <option value="relay-6ch">Waveshare ESP32-S3-Relay-6CH</option>

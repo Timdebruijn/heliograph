@@ -37,17 +37,76 @@ def check_no_referrer_policy(name: str, source: str) -> int:
     return 0
 
 
+def _luminance(hex_colour: str) -> float:
+    if len(hex_colour) == 4:  # #fff
+        hex_colour = "#" + "".join(c * 2 for c in hex_colour[1:])
+    channels = [int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [
+        c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels
+    ]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def contrast(a: str, b: str) -> float:
+    """WCAG contrast ratio of two #rrggbb or #rgb colours."""
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def check_field_contrast(name: str, source: str) -> int:
+    """A field's border must keep 3 to 1 (WCAG 1.4.11) against the card and its own background.
+
+    Fields used the --line token, 1.2 to 1 against the card, so a text box was hard to find. The
+    border now has its own token, --field. This reads it out of both themes' :root and does the
+    sum, so the day someone softens it below 3 to 1, or points a field back at --line, it fails
+    here rather than in the next audit.
+    """
+    themes = re.findall(r":root\{([^}]*)\}", source)
+    if len(themes) != 2:
+        print(f"{name}: FAIL (expected a dark and a light :root, found {len(themes)})")
+        return 1
+    status = 0
+    for theme, block in zip(("dark", "light"), themes, strict=True):
+        tokens = dict(
+            re.findall(r"--([a-z]+):(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})\b", block)
+        )
+        if "field" not in tokens:
+            print(f"{name}: FAIL (no --field token in the {theme} theme)")
+            return 1
+        for against in ("bg", "card"):
+            ratio = contrast(tokens["field"], tokens[against])
+            if ratio < 3:
+                print(
+                    f"{name}: FAIL (--field is {ratio:.2f} to 1 against --{against} in the "
+                    f"{theme} theme, under 3 to 1)"
+                )
+                status = 1
+    if re.search(
+        r"(?:input|select)[^{}<>]*\{[^}]*border:[^;}]*var\(--line\)", source
+    ) or re.search(r"<(?:input|select)\b[^>]*border:[^;\"]*var\(--line\)", source):
+        print(f"{name}: FAIL (a field border uses --line, which is under 3 to 1)")
+        status = 1
+    if status == 0:
+        print(f"{name}: field border contrast: OK")
+    return status
+
+
 def main() -> int:
     root = pathlib.Path(__file__).resolve().parent.parent
     status = 0
     # One scratch directory for the whole run, removed on the way out. The previous form used
     # NamedTemporaryFile(delete=False) and never unlinked, so every local run and every CI run
     # left a .js file behind in the system temp directory.
+    # The web installer is plain HTML, not a C++ asset, but its board select is a field too.
+    status |= check_field_contrast(
+        "flasher/index.html", (root / "flasher" / "index.html").read_text()
+    )
     with tempfile.TemporaryDirectory(prefix="heliograph-js-") as scratch:
         for name in ASSETS:
             source = (root / name).read_text()
             status |= check_no_code_in_handlers(name, source)
             status |= check_no_referrer_policy(name, source)
+            status |= check_field_contrast(name, source)
             scripts = re.findall(r"<script>(.*?)</script>", source, re.S)
             if not scripts:
                 print(f"{name}: FAIL (no <script> blocks found)")

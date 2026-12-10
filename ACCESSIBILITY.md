@@ -38,6 +38,7 @@ Not part of these assessments:
 - The steps of the add-inverter wizard are a list, with the current step marked.
 - Typing is never interrupted: the dashboard refreshes its readings up to once a second, but leaves a field that is being typed in, an open select and selected text alone.
 - Text is at least 4.5 to 1 against its background in both themes. The interface follows the system's light or dark theme.
+- The edge of every text field and select, on the dashboard, the setup portal and the web installer, is at least 3 to 1 against the card and against the field itself, in both themes. A disabled field keeps a faint edge.
 - Every view that was measured fits a window 320 px wide, which is what a desktop shows at 400 % zoom, without scrolling sideways, and nothing is cut off with the wider text spacing of WCAG 1.4.12. At that size the tab row wraps so all five tabs show, and the sign-in window keeps its buttons in view in a window 256 px high.
 - Text follows the default font size set in the browser, as well as the page zoom.
 - In forced colours the status dots and the level bars keep their colours, a dot has an edge, the upload bar is drawn in the highlight colour and the open tab has an outline.
@@ -49,7 +50,6 @@ Not part of these assessments:
 
 ## Known limitations
 
-- **Faint field edges.** The border of text fields and selects is 1.2 to 1.3 to 1 against the card, in both themes, under the 3 to 1 asked for. (WCAG 1.4.11)
 - **Tables have no caption,** and a missing reading outside Live and the readings lists, such as in the inverter facts, is still read as a dash. (WCAG 1.3.1)
 - **Password and user name fields in the settings panels are read-only until they get the focus.** In browse mode a screen reader reads them as read-only, and a password manager does not fill them. This is deliberate: a browser that fills a saved password into a field it was not asked to fill would otherwise have it stored with the next Save of anything in that panel. (Not a WCAG AA failure: the state is reported as it is.)
 - **Changing the admin password asks once.** The setup portal asks for a new password twice; the dashboard asks once, and a typing error there locks you out until a reset on the board. (WCAG 3.3.4)

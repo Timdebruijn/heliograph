@@ -38,8 +38,8 @@ inline const char kIndexHtml[] PROGMEM = R"HTML(<!DOCTYPE html>
    progress bar, the icon and the outline of a "this one" marker (update available, wizard
    step), while buttons and links stay neutral, so a control never looks like a reading. Warnings are orange rather than amber for the same
    reason: the two must not be mistaken for each other at a glance. */
-:root{--bg:#141415;--card:#1b1b1d;--fg:#ededed;--dim:#a1a1a6;--mid:#cfcfd3;--ok:#4cc38a;--bad:#ec5d62;--warn:#f0883e;--acc:#f5b335;--line:#2c2c2f;--hair:#222224}
-@media(prefers-color-scheme:light){:root{--bg:#fafafa;--card:#fff;--fg:#171717;--dim:#5c5c61;--mid:#3a3a3d;--ok:#15803d;--bad:#dc2626;--warn:#c2410c;--acc:#c2820f;--line:#e4e4e7;--hair:#f0f0f2}}
+:root{--bg:#141415;--card:#1b1b1d;--fg:#ededed;--dim:#a1a1a6;--mid:#cfcfd3;--ok:#4cc38a;--bad:#ec5d62;--warn:#f0883e;--acc:#f5b335;--line:#2c2c2f;--hair:#222224;--field:#6e6e72}
+@media(prefers-color-scheme:light){:root{--bg:#fafafa;--card:#fff;--fg:#171717;--dim:#5c5c61;--mid:#3a3a3d;--ok:#15803d;--bad:#dc2626;--warn:#c2410c;--acc:#c2820f;--line:#e4e4e7;--hair:#f0f0f2;--field:#8a8a8e}}
 *{box-sizing:border-box}
 body{margin:0;font:0.9375rem/1.5 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
 b{font-weight:600}
@@ -106,10 +106,13 @@ button.pill.off{background:none;border:1px solid var(--line);color:var(--dim)}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
 label{display:block;font-size:0.8125rem;color:var(--dim);margin:12px 0 4px}
 label.check{display:flex;gap:8px;align-items:center;color:var(--fg);font-size:0.875rem;margin:12px 0 0}
-input,select{width:100%;max-width:420px;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit}
+/* --field, not --line: a field has to be found, and --line is 1.2 to 1 against the card. --field is
+   the softest grey that keeps 3 to 1 against both the card and the field's own background, in both
+   themes. A disabled field keeps the faint edge: it cannot be used, and need not stand out. */
+input,select{width:100%;max-width:420px;padding:8px 12px;border-radius:8px;border:1px solid var(--field);background:var(--bg);color:var(--fg);font:inherit}
 input[type=checkbox]{width:auto}
 input.sh,select.sh{max-width:200px}
-input:disabled,select:disabled{color:var(--dim)}
+input:disabled,select:disabled{color:var(--dim);border-color:var(--line)}
 select.tiny{width:auto;padding:4px 8px;border-radius:6px;font-size:0.75rem}
 /* --- messages ---------------------------------------------------------------------- */
 .msg{padding:12px;border-radius:8px;margin-top:12px}
