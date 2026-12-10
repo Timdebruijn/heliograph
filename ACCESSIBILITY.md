@@ -41,6 +41,7 @@ Not part of these assessments:
 - Every view that was measured fits a window 320 px wide, which is what a desktop shows at 400 % zoom, without scrolling sideways, and nothing is cut off with the wider text spacing of WCAG 1.4.12. At that size the tab row wraps so all five tabs show, and the sign-in window keeps its buttons in view in a window 256 px high.
 - Text follows the default font size set in the browser, as well as the page zoom.
 - In forced colours the status dots and the level bars keep their colours, a dot has an edge, the upload bar is drawn in the highlight colour and the open tab has an outline.
+- A state is not told by colour alone. The open tab is bold and underlined, and the current step of the add-inverter wizard is bold. The status chips say their state in words ("Inverter not answering", "Modbus TCP off"), an inverter row or card that stopped answering says so in words as well as with its red dot, and the battery card writes "low" or "below half" next to the percentage that the bar colours.
 - The Connect button of the web installer shows a focus ring when it is reached with the keyboard.
 - The browser's own focus ring is kept everywhere on the dashboard and the setup portal, and nothing sticky covers a focused control.
 - Risky actions ask first: a factory reset wants a typed word, a restore shows what it will change before it does it and can usually be undone, and the inverter control gates say what opening them allows.
@@ -48,8 +49,6 @@ Not part of these assessments:
 
 ## Known limitations
 
-- **The open tab is shown only by a slightly lighter background,** except in forced colours, where it has an outline. (WCAG 1.4.1, 1.4.11)
-- **Status in colour only.** The status chips at the top, the dots in the inverter rows and the red or amber edge of a card show their state by colour; some chips read the same in both states, such as "Modbus TCP · 0 clients". The single-inverter chip says "Inverter" with a green or red dot. The current step of the add-inverter wizard is shown by an amber edge. (WCAG 1.4.1, 1.4.11)
 - **Faint field edges.** The border of text fields and selects is 1.2 to 1.3 to 1 against the card, in both themes, under the 3 to 1 asked for. (WCAG 1.4.11)
 - **Tables have no caption,** and a missing reading outside Live and the readings lists, such as in the inverter facts, is still read as a dash. (WCAG 1.3.1)
 - **Password and user name fields in the settings panels are read-only until they get the focus.** In browse mode a screen reader reads them as read-only, and a password manager does not fill them. This is deliberate: a browser that fills a saved password into a field it was not asked to fill would otherwise have it stored with the next Save of anything in that panel. (Not a WCAG AA failure: the state is reported as it is.)

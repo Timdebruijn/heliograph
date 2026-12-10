@@ -68,14 +68,27 @@ BATTERY_CASES = [
         68,
         -1240,
         ["↓", "var(--mid)", 'title="discharging"', "var(--ok)"],
-        ["-1240", "var(--bad)", "W out"],
+        [
+            "-1240",
+            "var(--bad)",
+            "W out",
+            ">low</span>",
+            ">below half</span>",
+            "red below",
+        ],
     ),
     # Charging while nearly empty: green on the line, red on the bar. The mirror image.
-    ("charging", 12, 1500, ["↑", "var(--ok)", 'title="charging"', "var(--bad)"], []),
+    (
+        "charging",
+        12,
+        1500,
+        ["↑", "var(--ok)", 'title="charging"', "var(--bad)", ">low</span>"],
+        [],
+    ),
     # A trickle that rounds away must not claim a direction next to a zero.
     ("idle", 55, 0.4, ["idle"], ["charging at 0 W", "discharging at 0 W"]),
     # The middle band, so the orange threshold is not left to inspection.
-    ("half full", 35, -200, ["var(--warn)"], []),
+    ("half full", 35, -200, ["var(--warn)", ">below half</span>"], [">low</span>"]),
     # A device reporting power but no state of charge. Asserted on the BAR's own markup, not on
     # the card's text: a whole-card search answers for the direction line too, and would pass or
     # fail for the wrong reason the day that line's colour changes again.
@@ -89,7 +102,7 @@ BATTERY_CASES = [
         "null",
         -1240,
         ['height="8" fill="var(--dim)"'],
-        ['height="8" fill="var(--bad)"'],
+        ['height="8" fill="var(--bad)"', ">low</span>", ">below half</span>"],
     ),
     # The mirror image: a state of charge and no power. That used to read "idle" and "0 W out" --
     # a battery doing nothing, which nobody measured. Unknown power says so and claims no
@@ -978,6 +991,66 @@ const tick=setInterval(async()=>{
 """
 
 
+# A state shown only as a colour is lost to anyone who cannot tell the colours apart, and to a
+# screen reader, which reads an empty dot as nothing. Each state the header, the fleet rows and
+# the tab bar show must also be there as a word or a shape.
+STATUS_JS = r"""
+(function(){
+const fail=[];
+const say=m=>fail.push(m);
+let tries=0;
+const tick=setInterval(async()=>{
+  if((!cfg||!S) && ++tries<=80) return;
+  clearInterval(tick);
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  try{
+    // The active tab: not the background alone, which is white on #fafafa in the light theme.
+    goTab('live'); await wait(200);
+    const on=document.querySelector('nav button[aria-current=page]');
+    const cs=on&&getComputedStyle(on);
+    if(!on) say('no tab carries aria-current');
+    else{
+      if(Number(cs.fontWeight)<600) say('the active tab is not heavier: '+cs.fontWeight);
+      if(!/inset/.test(cs.boxShadow)) say('the active tab has no underline: '+cs.boxShadow);
+    }
+    // An inverter that stopped answering, as the firmware reports it: offline, data invalid AND
+    // stale, all three at once. Stale alone was what the row and the card said.
+    const row=S.devices.find(f=>f.last_successful_poll_seconds_ago!=null);
+    row.online=false; row.data_valid=false; row.data_stale=true; row.last_ac_power_w=900;
+    paintTick(); await wait(120);
+    if(!/not answering — last reply/.test(document.getElementById('live').textContent))
+      say('a fleet row that stopped answering did not say so');
+    // The Inverters tab fetches its device detail when it opens, so mutate it after that.
+    goTab('inv'); await wait(800);
+    const dev=devCache[row.id];
+    if(!dev) say('no device detail cached for '+row.id);
+    else{
+      dev.online=false; dev.data_valid=false; dev.data_stale=true;
+      paintInverters();
+      if(!/not answering — last reply/.test(document.getElementById('inv').textContent))
+        say('an inverter card that stopped answering did not say so');
+    }
+    goTab('live'); await wait(200);
+    // Modbus that is not listening says off, like MQTT does.
+    S.bridge.modbus_listening=false; paintChrome();
+    if(!/Modbus TCP off/.test(document.getElementById('chips').textContent))
+      say('the Modbus chip did not say off: '+document.getElementById('chips').textContent);
+    // One inverter: the chip is the only place its state is shown, and it said "Inverter"
+    // in both colours.
+    S.devices=[row]; S.totals.devices_polled=1; S.bridge.devices_configured=1;
+    row.last_ac_power_w=null;
+    S.device.online=false; paintChrome();
+    const chips=()=>document.getElementById('chips').textContent;
+    if(!/Inverter not answering/.test(chips())) say('single inverter offline: '+chips());
+    S.device.online=true; row.online=true; paintChrome();
+    if(!/Inverter online/.test(chips())) say('single inverter online: '+chips());
+  }catch(e){ say('the status assertions threw: '+e.message); }
+  document.title=fail.length?'LAYOUT-FAIL '+fail.join(' || '):'LAYOUT-OK';
+},25);
+})();
+"""
+
+
 # 400 % zoom of a 1280 by 1024 desktop: a viewport of 320 by 256. The widths above prove that
 # nothing scrolls sideways; this is the two things that fit and still hid: tabs past the end of a
 # row that scrolled, and the sign-in window's buttons under its bottom edge.
@@ -1449,6 +1522,10 @@ def main() -> int:
         page = build_page(stripped, stub, BATTERY_STATE, FORMS_JS)
         verdict = render(chrome, page, 1000, scratch, "forms")
         status |= report("settings panels are forms that say what they did", verdict)
+
+        page = build_page(stripped, stub, BATTERY_STATE, STATUS_JS)
+        verdict = render(chrome, page, 1000, scratch, "status")
+        status |= report("states are said in words, not only in colour", verdict)
 
         page = build_page(stripped, stub, BATTERY_STATE, ZOOM_JS)
         verdict = render(chrome, framed(page, 320, 256), 1000, scratch, "zoom")
