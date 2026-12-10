@@ -96,7 +96,7 @@ main{padding-top:20px;padding-bottom:20px}
 .fact .k{font-size:0.75rem}.fact div+div{font-size:0.875rem;margin-top:2px;overflow-wrap:anywhere}
 /* --- buttons and fields ------------------------------------------------------------ */
 button{padding:8px 16px;border:0;border-radius:8px;background:var(--fg);color:var(--bg);font:inherit;font-weight:500;cursor:pointer;margin:0}
-button:disabled{opacity:.5;cursor:default}
+button:disabled,button[aria-disabled=true]{opacity:.5;cursor:default}
 button.alt{background:none;border:1px solid var(--line);color:var(--fg)}
 button.danger{background:var(--bad);color:var(--bg)}
 button.dangerAlt{background:none;border:1px solid var(--bad);color:var(--bad)}
@@ -376,8 +376,53 @@ document.addEventListener('click',e=>{
 });
 // Enter in a settings field saves, as in any form: the browser clicks the panel's Save button
 // itself (its first button without type="button"), and this keeps the page from navigating.
-// novalidate on the forms, because Save already checks and says what is wrong in its message.
+// novalidate on the forms: the browser's own bubbles are not read in this page's language and
+// vanish on their own; the check below says it in the panel's message instead.
 document.addEventListener('submit',e=>{if(e.target.matches('form[data-form]'))e.preventDefault()});
+// A Save stops here, before the request, when it would send something already known to be
+// wrong: an option still on "— choose —", or a field the browser can tell is out of range (a
+// port of 99999). The field is marked invalid, tied to the panel's message and focused, so
+// nobody has to guess which of ten fields the message means. Capture phase, so it runs before
+// the button's own onclick; preventDefault also stops the submit that Enter in a field causes.
+// What the bridge itself refuses still comes back as one message: its errors name no field.
+const fieldName=f=>{const l=document.querySelector(`label[for="${f.id}"]`);return l?l.textContent.trim():'This field'};
+const pickWhy=f=>`Choose a value for ${fieldName(f)} first. It cannot be detected, and the wrong one gives believable but wrong readings.`;
+function badField(box){
+  for(const f of box.querySelectorAll('input,select')){
+    if(f.disabled)continue;
+    const name=fieldName(f);
+    if(f.matches('[data-mustpick]')&&f.value==='')return [f,pickWhy(f)];
+    const v=f.validity;
+    if(v.valid)continue;
+    if(v.badInput||v.stepMismatch)return [f,`${name} must be a whole number.`];
+    if(v.rangeUnderflow||v.rangeOverflow)return [f,`${name} must be ${f.min&&f.max?`between ${f.min} and ${f.max}`:f.max?`at most ${f.max}`:`at least ${f.min}`}.`];
+    return [f,`${name}: ${f.validationMessage}`];
+  }
+  return null;
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');
+  if(!b||b.type!=='submit')return;
+  const box=b.id==='wz_go'?$('#wz_opts'):b.closest('form[data-form]');
+  const bad=box&&badField(box);
+  if(!bad)return;
+  e.preventDefault();e.stopImmediatePropagation();
+  const [f,why]=bad, m=b.id==='wz_go'?$('#wz_note'):box.querySelector('.msg');
+  // Not through say(): the focus below reads this as the field's description, and announcing
+  // it as well would read it twice.
+  if(m){m.className='msg err';m.textContent=why;m.dataset.for=f.id;
+    const d=(f.getAttribute('aria-describedby')||'').split(' ').filter(Boolean);
+    if(!d.includes(m.id))f.setAttribute('aria-describedby',[...d,m.id].join(' '))}
+  f.setAttribute('aria-invalid','true');
+  f.focus();
+},true);
+// Editing the marked field takes the mark off, and the message about it with it.
+const unmark=e=>{const f=e.target;if(!f.getAttribute||f.getAttribute('aria-invalid')!=='true')return;
+  f.removeAttribute('aria-invalid');
+  const ids=(f.getAttribute('aria-describedby')||'').split(' ').filter(Boolean);
+  const keep=ids.filter(id=>{const m=$('#'+id);if(m&&m.dataset.for===f.id){delete m.dataset.for;m.classList.add('hide');return false}return true});
+  if(keep.length)f.setAttribute('aria-describedby',keep.join(' '));else f.removeAttribute('aria-describedby')};
+document.addEventListener('input',unmark);document.addEventListener('change',unmark);
 // A hint is read with the field it explains. Paired by position -- the hint right after its
 // field, or after the checkbox label holding it -- so no template has to carry ids for it. A
 // hint hidden when it is drawn is skipped, because a description is read even from a hidden
@@ -1397,12 +1442,22 @@ function optionFields(drv,stored,prefix){
       <input id="${prefix}${esc(o.key)}"${num} data-opt="${esc(o.key)}" value="${esc(cur)}" autocomplete="off">${hint}`;
   }).join('');
 }
-/// Blocks a Save while any option the driver marked ambiguous-when-empty is still empty.
+/// Marks a Save as not ready while any option the driver marked ambiguous-when-empty is still
+/// empty. aria-disabled, not disabled: a disabled button leaves the tab order, so a keyboard
+/// user never reached it to learn why. Pressing it anyway is refused by the check above, which
+/// says what to choose and moves the focus there. The wizard's Confirm sits outside its options.
 function gateForms(){
-  document.querySelectorAll('[data-form]').forEach(f=>{
-    const missing=[...f.querySelectorAll('[data-mustpick]')].some(e=>e.value==='');
-    f.querySelectorAll('button').forEach(b=>{if(b.textContent==='Save')b.disabled=missing});
-  });
+  // The reason is shown in the panel's message and tied to the button only while it holds: a
+  // description is read even from a hidden element. A message the panel is already showing (a
+  // save result) is left alone.
+  const gate=(box,b,m)=>{if(!box||!b||!m)return;
+    const f=[...box.querySelectorAll('[data-mustpick]')].find(e=>e.value==='');
+    b.setAttribute('aria-disabled',String(!!f));
+    if(f){if(m.classList.contains('hide')||m.dataset.gate){m.className='msg warn';m.textContent=pickWhy(f);m.dataset.gate='1'}
+      b.setAttribute('aria-describedby',m.id)}
+    else{b.removeAttribute('aria-describedby');if(m.dataset.gate){delete m.dataset.gate;m.classList.add('hide')}}};
+  document.querySelectorAll('form[data-form]').forEach(f=>gate(f,[...f.querySelectorAll('button')].find(b=>b.textContent==='Save'),f.querySelector('.msg')));
+  gate($('#wz_opts'),$('#wz_go'),$('#wz_note'));
 }
 // Which /devices entry is the one configured under `driver`, as opposed to additional_devices.
 // Order is the boot order, and the primary is always first.
@@ -1479,7 +1534,7 @@ function mqttForm(c){
     <label class="check"><input id="mq_en" type="checkbox" ${c.mqtt.enabled?'checked':''}> Publish over MQTT</label>
     <label class="check"><input id="mq_disc" type="checkbox" ${c.mqtt.discovery_enabled?'checked':''}> Home Assistant discovery — entities appear on their own</label>
     <label for="mq_host">Broker host</label><input id="mq_host" value="${esc(c.mqtt.host)}" autocomplete="off">
-    <label for="mq_port">Port</label><input id="mq_port" class="sh" type="number" value="${esc(c.mqtt.port)}">
+    <label for="mq_port">Port</label><input id="mq_port" class="sh" type="number" min="1" max="65535" value="${esc(c.mqtt.port)}">
     ${credField('mq_user','Username',c.mqtt.username_set)}
     ${pwField('mq_pw','Password',c.mqtt.password_set)}
     <div class="hint">Neither is ever sent back to this page. Blank means keep.</div>
@@ -1492,7 +1547,7 @@ function modbusForm(c){
   return `<form class="hair" novalidate data-form="modbus">
     <span class="tag warn">changes here need a restart</span>
     <label class="check"><input id="mb_en" type="checkbox" ${c.modbus.enabled?'checked':''}> Serve Modbus TCP</label>
-    <label for="mb_port">Port</label><input id="mb_port" class="sh" type="number" value="${esc(c.modbus.port)}">
+    <label for="mb_port">Port</label><input id="mb_port" class="sh" type="number" min="1" max="65535" value="${esc(c.modbus.port)}">
     <label for="mb_unit">First unit id</label><input id="mb_unit" class="sh" type="number" min="1" max="247" value="${esc(c.modbus.unit_id)}">
     <div class="hint">Each further inverter takes the next id up.</div>
     <label for="mb_max">Max clients at once</label><input id="mb_max" class="sh" type="number" min="1" max="8" value="${esc(c.modbus.max_clients)}">
@@ -2527,9 +2582,9 @@ function wizardHtml(){
       <div class="hint">Nothing is saved until the last step. An uncertain match is never selected for you: reading the wrong register map produces believable numbers. Which is why the map is a field here and not an assumption — probing identifies the <i>protocol</i>, never the model.</div>
       <label for="wz_drv">Driver</label><select id="wz_drv" onchange="wizRenderOpts()"></select>
       <div id="wz_opts" data-form="wiz"></div>
-      <div id="wz_note" class="msg err hide">Pick a register map first — it cannot be detected, and the wrong one produces believable numbers.</div>
+      <div id="wz_note" class="msg hide"></div>
       <div class="acts">
-        <button id="wz_go" disabled onclick="wizConfirm()">Confirm</button>
+        <button id="wz_go" onclick="wizConfirm()">Confirm</button>
         <button class="alt" onclick="wizStep=3;paintInverters()">Back</button></div>`;
   }else if(wizStep===5){
     h+=`<h3>Is the bus alive?</h3>
@@ -2602,9 +2657,7 @@ function wizRenderOpts(){
   const stored=(id===wizStoredDriverId)?wizStoredOptions:{};
   const merged={...stored,...(id===wizChosen?wizFound:{})};
   box.innerHTML=optionFields(drv,merged,'wz_o_');
-  const missing=[...box.querySelectorAll('[data-mustpick]')].some(e=>e.value==='');
-  $('#wz_go').disabled=missing;
-  $('#wz_note').classList.toggle('hide',!missing);
+  gateForms();
 }
 function wizConfirm(){
   // Captured on the way out: the step change replaces this subtree, so reading the fields later

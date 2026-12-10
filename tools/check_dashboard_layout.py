@@ -991,6 +991,89 @@ const tick=setInterval(async()=>{
 """
 
 
+# A Save that would send something already known to be wrong stops before the request, marks
+# the field, ties the message to it and moves the focus there; editing the field clears it. A
+# Save waiting for a "— choose —" option stays reachable (aria-disabled, not disabled) and says
+# why. The wizard's Confirm is the same, and once the option is chosen it must come back.
+ERRORS_JS = r"""
+(function(){
+const fail=[];
+const say=m=>fail.push(m);
+let tries=0;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const ids=el=>(el.getAttribute('aria-describedby')||'').split(' ');
+const tick=setInterval(async()=>{
+  if((!cfg||!S) && ++tries<=80) return;
+  clearInterval(tick);
+  try{
+    // 1. A port out of range: refused before the request, at the field.
+    goTab('int'); await wait(300);
+    togglePanel('mqtt'); await wait(150);
+    let sent=0; const realPatch=window.patch;
+    window.patch=async()=>{sent++;return {ok:true,body:{}}};
+    const port=document.getElementById('mq_port');
+    port.value='99999';
+    [...document.querySelectorAll('form[data-form=mqtt] button')].find(b=>b.textContent==='Save').click();
+    await wait(50);
+    const mm=document.getElementById('mq_msg');
+    if(sent) say('a port of 99999 was sent to the bridge');
+    if(port.getAttribute('aria-invalid')!=='true') say('the port was not marked invalid');
+    if(document.activeElement!==port) say('the focus did not move to the port');
+    if(!/between 1 and 65535/.test(mm.textContent)||mm.classList.contains('hide'))
+      say('the message did not say the range: '+mm.textContent);
+    if(!ids(port).includes('mq_msg')) say('the message is not tied to the port');
+    port.value='1883'; port.dispatchEvent(new Event('input',{bubbles:true}));
+    if(port.hasAttribute('aria-invalid')) say('editing the port did not clear the mark');
+    if(ids(port).includes('mq_msg')) say('editing the port left it tied to the old message');
+    if(!mm.classList.contains('hide')) say('editing the port left the old message up');
+    [...document.querySelectorAll('form[data-form=mqtt] button')].find(b=>b.textContent==='Save').click();
+    await wait(50);
+    if(sent!==1) say('a valid port was not saved: '+sent);
+    window.patch=realPatch;
+    togglePanel(null); await wait(50);
+
+    // 2. The wizard's Confirm while the register map is still "— choose —".
+    goTab('inv'); await wait(300);
+    togglePanel('wiz'); wizStep=4; paintInverters(); await wait(100);
+    const drv=document.getElementById('wz_drv');
+    drv.value='modbus_profile'; wizRenderOpts(); await wait(50);
+    const go=document.getElementById('wz_go'), note=document.getElementById('wz_note');
+    const map=document.getElementById('wz_o_profile');
+    if(!map) say('the wizard drew no register map select');
+    else{
+      if(go.disabled) say('Confirm is disabled, so a keyboard user cannot reach it');
+      if(go.getAttribute('aria-disabled')!=='true') say('Confirm does not say it is not ready');
+      if(note.classList.contains('hide')||!/Register map/.test(note.textContent))
+        say('the reason is not shown: '+note.textContent);
+      if(!ids(go).includes('wz_note')) say('Confirm is not tied to its reason');
+      let confirmed=0; const realConfirm=window.wizConfirm;
+      window.wizConfirm=()=>{confirmed++};
+      go.click(); await wait(30);
+      if(confirmed) say('Confirm ran with the register map unchosen');
+      if(document.activeElement!==map) say('the focus did not move to the register map');
+      if(map.getAttribute('aria-invalid')!=='true') say('the register map was not marked');
+      map.value='mic_tl_x'; map.dispatchEvent(new Event('change',{bubbles:true}));
+      if(go.getAttribute('aria-disabled')!=='false') say('Confirm did not come back once a map was chosen');
+      if(!note.classList.contains('hide')) say('the reason stayed up after a map was chosen');
+      if(ids(go).includes('wz_note')) say('Confirm is still described by a hidden reason');
+      // A number the driver bounds: the bus address is 1 to 247.
+      const unit=document.getElementById('wz_o_unit_id');
+      unit.value='999';
+      go.click(); await wait(30);
+      if(confirmed) say('Confirm ran with a bus address of 999');
+      if(!/between 1 and 247/.test(note.textContent)) say('the address range was not said: '+note.textContent);
+      unit.value='3'; unit.dispatchEvent(new Event('input',{bubbles:true}));
+      go.click(); await wait(30);
+      if(confirmed!==1) say('Confirm did not run once everything was valid');
+      window.wizConfirm=realConfirm;
+    }
+  }catch(e){ say('the error assertions threw: '+e.message); }
+  document.title=fail.length?'LAYOUT-FAIL '+fail.join(' || '):'LAYOUT-OK';
+},25);
+})();
+"""
+
+
 # A state shown only as a colour is lost to anyone who cannot tell the colours apart, and to a
 # screen reader, which reads an empty dot as nothing. Each state the header, the fleet rows and
 # the tab bar show must also be there as a word or a shape.
@@ -1522,6 +1605,10 @@ def main() -> int:
         page = build_page(stripped, stub, BATTERY_STATE, FORMS_JS)
         verdict = render(chrome, page, 1000, scratch, "forms")
         status |= report("settings panels are forms that say what they did", verdict)
+
+        page = build_page(stripped, stub, BATTERY_STATE, ERRORS_JS)
+        verdict = render(chrome, page, 1000, scratch, "errors")
+        status |= report("a save that cannot work says which field and why", verdict)
 
         page = build_page(stripped, stub, BATTERY_STATE, STATUS_JS)
         verdict = render(chrome, page, 1000, scratch, "status")
