@@ -160,7 +160,7 @@ tr:last-child td{border-bottom:0}
 .prog>div{height:100%;width:0%;background:var(--acc)}
 dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:12px;padding:20px;width:90%;max-width:340px}
 dialog::backdrop{background:#000a}
-/* At 400 % zoom the viewport is 256 px high, and Cancel and Unlock sat under the window's edge. */
+/* At 400 % zoom the viewport is 256 px high, and Cancel and Sign in sat under the window's edge. */
 @media(max-height:320px){dialog{padding:12px;max-height:calc(100% - 8px)}dialog label{margin:4px 0 2px}dialog input{padding:6px 10px}dialog .acts{margin-top:8px}}
 /* High contrast replaces backgrounds, and a background is all the dots, the upload bar and the
    level bars are drawn with: they vanished. They keep their own colours, a dot gets an edge, and
@@ -206,21 +206,24 @@ main:focus{outline:none}
 <section id="bridge" class="hide"></section>
 </main>
 
-<dialog id="authdlg" aria-labelledby="authttl">
+<dialog id="authdlg" aria-labelledby="authttl" aria-describedby="authwhy">
 <form method="dialog">
-<h2 id="authttl">Admin sign-in</h2>
+<!-- One name for one thing: "Sign in" on the title, the button and every link that opens this
+     (WCAG 3.2.4). The line under it names what asked, set by askAuth(). -->
+<h2 id="authttl">Sign in as admin</h2>
+<div id="authwhy" class="hint">This needs the admin password.</div>
 <div id="autherr" class="msg err hide" role="alert">Not accepted. Check the username too — it is only
 <b>admin</b> if you never changed it.</div>
-<label for="authu">Username</label>
+<label for="authu">Admin username</label>
 <input id="authu" autocomplete="username" autocapitalize="none" autocorrect="off"
        spellcheck="false" required value="admin">
-<label for="authpw">Password</label>
+<label for="authpw">Admin password</label>
 <input id="authpw" type="password" autocomplete="current-password" required autofocus>
 <div class="acts">
 <!-- type=button: implicit submission picks the FIRST submit button, so a submit-type Cancel
      made Enter in the password field mean "cancel". -->
 <button type="button" class="alt" onclick="this.closest('dialog').close('cancel')">Cancel</button>
-<button value="ok">Unlock</button>
+<button value="ok">Sign in</button>
 </div>
 </form>
 </dialog>
@@ -458,12 +461,20 @@ new MutationObserver(ms=>{new Set(ms.map(m=>m.target)).forEach(t=>{if(t.isConnec
 function authHeader(){const c=sessionStorage.getItem('hg_auth');return c?{'Authorization':'Basic '+c}:{}}
 function clearAuth(){sessionStorage.removeItem('hg_auth')}
 let authPrompt=null;
+// The button that was just pressed, so the sign-in says what asked for it: a window that opens
+// unannounced on "Add one by hand" leaves you guessing what it wants (WCAG 3.3.2). Three seconds,
+// so a sign-in that a timer raises later is not pinned on some earlier click.
+let pressed=null;
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('button');
+  if(b&&!b.closest('dialog'))pressed={name:(b.getAttribute('aria-label')||b.textContent).replace(/[→\s]+/g,' ').trim(),t:Date.now()}},true);
 async function askAuth(retry){
   if(authPrompt){if(retry){$('#autherr').classList.remove('hide');$('#authpw').setAttribute('aria-describedby','autherr')}return authPrompt}
   const remembered=sessionStorage.getItem('hg_user');
   authPrompt=new Promise(resolve=>{
     const d=$('#authdlg'),p=$('#authpw'),un=$('#authu'),err=$('#autherr');
     un.value=remembered||'admin';
+    const what=pressed&&Date.now()-pressed.t<3000&&pressed.name;
+    $('#authwhy').textContent=what?`“${what}” needs the admin password.`:'This needs the admin password.';
     err.classList.toggle('hide',!retry);
     // Described by the error only while it shows: a description is read even from a hidden
     // element, so a permanent reference would greet every first sign-in with "Not accepted".
@@ -489,7 +500,7 @@ async function askAuth(retry){
 // name the device accepted rather than the last one typed.
 function rememberUser(){const u=sessionStorage.getItem('hg_pending');if(u)sessionStorage.setItem('hg_user',u)}
 const authCancelled=()=>({ok:false,status:0,cancelled:true,
-  json:async()=>({error:{code:'cancelled',message:'Admin password required.'}}),text:async()=>'',
+  json:async()=>({error:{code:'cancelled',message:'Sign-in cancelled. Nothing was changed.'}}),text:async()=>'',
   headers:{get:()=>null}});
 // No answer at all: the bridge rebooted mid-request, the WiFi dropped, or the timeout below ran
 // out. fetch() REJECTS then, and none of the twenty-odd callers caught it -- "Applying…" stayed on
@@ -502,7 +513,7 @@ const noAnswer=(e,write)=>'No answer from the bridge ('+(e&&e.name==='TimeoutErr
 const unreachable=(e,write)=>({ok:false,status:0,networkError:true,why:noAnswer(e,write),
   json:async()=>({error:{code:'unreachable',message:noAnswer(e,write)}}),text:async()=>'',
   headers:{get:()=>null}});
-const httpWhy=r=>r.cancelled?'cancelled (admin password required)':r.networkError?r.why:'HTTP '+r.status;
+const httpWhy=r=>r.cancelled?'sign-in cancelled, nothing was changed':r.networkError?r.why:'HTTP '+r.status;
 // timeoutMs bounds each request on its own: a single AbortSignal would also count the time
 // someone spends typing into the password dialog between the two fetches. 30 s by default -- a
 // half-dead WiFi socket can otherwise hold a request open for minutes -- which is far above
@@ -1206,7 +1217,7 @@ async function loadInverters(force){
 }
 function shapeOf(caps){
   if(!caps)return '—';
-  return `${caps.phase_count} phase, ${caps.mppt_count} MPPT, ${caps.has_battery?'battery':'no battery'}`;
+  return `${caps.phase_count} phase, ${caps.mppt_count} MPPT (solar input${caps.mppt_count===1?'':'s'}), ${caps.has_battery?'battery':'no battery'}`;
 }
 /// `timer` is true for the refresh arriving, false (or absent) for a repaint somebody's action asked
 /// for. Only the timer skips identical markup: other code updates parts of this tab in place (the
@@ -1535,7 +1546,7 @@ function paintInt(){
     <table>
       <tr><th scope="row" class="dim">Prometheus</th><td><code>/metrics</code> <span class="dim">— one <code>device=</code> label per inverter</span></td></tr>
       <tr><th scope="row" class="dim">REST</th><td><code>/api/v1/status</code>, <code>/devices</code>, <code>/diagnostics</code>, <code>/config</code></td></tr>
-      <tr><th scope="row" class="dim">Live updates</th><td><code>/api/v1/events</code> <span class="dim">(SSE)</span></td></tr>
+      <tr><th scope="row" class="dim">Live updates</th><td><code>/api/v1/events</code> <span class="dim">(server-sent events, a stream the page keeps open)</span></td></tr>
     </table>
   </div></div>`;
   $('#int').innerHTML=h;
@@ -1700,7 +1711,7 @@ async function loadLogs(force){
   if(r.cancelled||r.status===401){
     logStop=true;
     $('#logbox').innerHTML='<span class="dim">'+
-      (r.cancelled?'Admin sign-in required.':'Admin sign-in was not accepted — check the username as well as the password.')+
+      (r.cancelled?'Sign-in cancelled.':'Sign-in was not accepted — check the username as well as the password.')+
       ' <button type="button" class="link" onclick="logStop=false;loadLogs(true)">Try again</button></span>';
     return;
   }
@@ -1860,7 +1871,7 @@ function paintBridge(){
     <div class="note ${c.security.read_only_mode!==false?'ok':''}" style="${c.security.read_only_mode===false?'border-color:var(--warn)':''}">
       <span class="dot ${c.security.read_only_mode!==false?'ok':'warn'}"></span>
       <span>${c.security.read_only_mode!==false
-        ?'<b>Monitoring only.</b> Control is not allowed: every inverter command is refused and no relay moves. This is the default; turn on <i>Allow control</i> only when you mean to steer an inverter or use DRM curtailment.'
+        ?'<b>Monitoring only.</b> Control is not allowed: every inverter command is refused and no relay moves. This is the default; turn on <i>Allow control</i> only when you mean to steer an inverter or curtail it with the DRM relays (demand response modes).'
         :`<b>Control is allowed.</b> Each control path still has its own switch: relays ${(c.relays||{}).enabled?'enabled':'off'}, inverter writes ${(c.control||{}).inverter_writes_enabled?'enabled':'off'}.`}</span>
     </div>
     ${(b.relays||[]).length?`<div class="hint">This board has ${esc(b.relays.length)} relay${b.relays.length===1?'':'s'}. ${
@@ -2530,7 +2541,8 @@ function wizardHtml(){
       <button onclick="startDiscovery(false)">Run quick discovery</button>
       <button class="alt" onclick="startDiscovery(true)">Run extended discovery</button>
       <button class="alt" onclick="wizStep=4;paintInverters()">Skip — choose a driver myself</button>
-    </div>`;
+    </div>
+    <div id="wz_msg" class="msg hide"></div>`;
   }else if(wizStep===2){
     if(!wizStopped)h+=`<h3>Probing</h3><div class="hint">Talking to the bus… normal polling is paused.</div>
       <div class="hint">${esc(wizReport?wizReport.status:'starting')}${wizReport&&wizReport.elapsed_ms?' · '+Math.round(wizReport.elapsed_ms/1000)+' s':''}</div>`;
@@ -2623,7 +2635,7 @@ async function startDiscovery(extended){
   // configuration in the confirm step, so a leftover address would propose a device nobody chose.
   wizStep=2;wizReport=null;wizChosen=null;wizFound={};paintInverters();
   const r=await authFetch('/api/v1/actions/discover'+(extended?'?extended=true':''),{method:'POST'});
-  if(r.cancelled||r.status===401){wizStep=1;paintInverters();return}
+  if(r.cancelled||r.status===401){wizStep=1;paintInverters();say('#wz_msg','err',r.cancelled?'Sign-in cancelled. Nothing was searched.':'Sign-in was not accepted.');return}
   if(!r.ok&&r.status!==202){wizStep=1;paintInverters();alert('Could not start discovery: '+httpWhy(r));return}
   clearInterval(wizPoll);
   // It used to poll for as long as the page stayed open: a bridge that restarted mid-search, or
@@ -2820,7 +2832,7 @@ function regReadHtml(){
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px">
       <label for="rr_unit" style="margin:0">Unit</label>
       <input id="rr_unit" class="tiny" type="number" value="1" min="1" max="247" style="width:64px">
-      <select id="rr_space" class="tiny" aria-label="Register space"><option value="holding">holding (03)</option><option value="input">input (04)</option></select>
+      <select id="rr_space" class="tiny" aria-label="Register space"><option value="holding">holding (03), read and write</option><option value="input">input (04), read only</option></select>
       <label for="rr_addr" style="margin:0">Register</label>
       <input id="rr_addr" class="tiny" type="number" min="0" max="65535" style="width:96px">
       <label for="rr_count" style="margin:0">Count</label>
@@ -2874,8 +2886,8 @@ function renderRegRead(d){
       <td>${esc(x)}</td><td>${esc(s16(x))}</td>
       <td>${hi===null?'—':esc(hi)+' / '+esc(s32(hi))}</td><td>${lo===null?'—':esc(lo)+' / '+esc(s32(lo))}</td></tr>`;
   }).join('');
-  $('#rr_out').innerHTML=`<div style="overflow-x:auto"><table style="margin-top:12px"><tr><th scope="col">Register</th><th scope="col">Hex</th><th scope="col">u16</th><th scope="col">s16</th>
-    <th scope="col">32-bit, this word high<br><span class="dim">u32 / s32</span></th><th scope="col">32-bit, this word low<br><span class="dim">u32 / s32</span></th></tr>${rows}</table></div>
+  $('#rr_out').innerHTML=`<div style="overflow-x:auto"><table style="margin-top:12px"><tr><th scope="col">Register</th><th scope="col">Hex</th><th scope="col">Unsigned<br><span class="dim">u16</span></th><th scope="col">Signed<br><span class="dim">s16</span></th>
+    <th scope="col">32-bit, this word high<br><span class="dim">unsigned / signed</span></th><th scope="col">32-bit, this word low<br><span class="dim">unsigned / signed</span></th></tr>${rows}</table></div>
     <div class="hint">Raw words, before any scale. A 32-bit value spans this register and the next.</div>`;
 }
 
@@ -3207,7 +3219,7 @@ function upload(url,blob,filename,btnSel,progSel,msgSel,done){
       uploading=false;
       if(x.status===401&&mayRetry){
         clearAuth();
-        askAuth(true).then(ok=>{if(ok)send(false);else{if(btn)btn.disabled=false;say(msgSel,'err','Cancelled.')}});
+        askAuth(true).then(ok=>{if(ok)send(false);else{if(btn)btn.disabled=false;say(msgSel,'err','Sign-in cancelled. Nothing was changed.')}});
         return;
       }
       let d={};try{d=JSON.parse(x.responseText)}catch(e){}
@@ -3252,7 +3264,7 @@ async function adminProven(msgSel){
   if(r.ok)return true;
   if(r.networkError){say(msgSel,'err','Could not reach the bridge — nothing was sent.');return false}
   const d=await r.json().catch(()=>({}));
-  const why=r.cancelled?'Cancelled':r.status===401&&!(d.error&&d.error.message)?'Wrong password':
+  const why=r.cancelled?'Sign-in cancelled':r.status===401&&!(d.error&&d.error.message)?'Wrong password':
     esc((d.error&&d.error.message)||httpWhy(r)).replace(/\.$/,'');
   say(msgSel,'err',why+' — nothing was sent.');
   return false;

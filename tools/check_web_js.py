@@ -1397,6 +1397,7 @@ const els = {{
   '#authpw': {{value:'', attrs:{{}},
                setAttribute(k,v){{ this.attrs[k]=String(v) }}, removeAttribute(k){{ delete this.attrs[k] }}}},
   '#authu': {{value:''}},
+  '#authwhy': {{textContent:''}},
   // The error line is hidden by a class, not by an inline style. It needs a real enough
   // classList that a missing method is a failure here rather than a TypeError thrown inside
   // the promise executor -- which is how this check first reported the rename: three
@@ -1412,6 +1413,7 @@ const sessionStorage = {{getItem:k=>k in store?store[k]:null, setItem:(k,v)=>{{s
                          removeItem:k=>{{delete store[k]}}}};
 const btoa = s => Buffer.from(s, 'binary').toString('base64');
 let authPrompt = null;
+let pressed = null;
 {body}
 
 let bad = 0;

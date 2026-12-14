@@ -1108,6 +1108,32 @@ const tick=setInterval(async()=>{
       else if(!body.security||body.security.admin_password!=='correct hrose') say('the wrong password was sent');
       window.patch=realPatch3;
     }
+
+    // 4. A sign-in that opens says which button asked for it, and a cancel says nothing happened.
+    sessionStorage.removeItem('hg_auth');
+    togglePanel(null); goTab('inv'); await wait(300);
+    panel='wiz'; wizStep=1; paintInverters(); await wait(50);
+    const quick=[...document.querySelectorAll('#inv button')].find(b=>b.textContent==='Run quick discovery');
+    if(!quick) say('the wizard has no Run quick discovery button');
+    else{
+      quick.click(); await wait(50);
+      const dlg=document.getElementById('authdlg');
+      if(!dlg.open) say('discovery without a session did not ask to sign in');
+      else{
+        const why=document.getElementById('authwhy');
+        if(!why||!/Run quick discovery/.test(why.textContent)) say('the sign-in does not name what asked'+(why?': '+why.textContent:''));
+        if(document.getElementById('authttl').textContent!=='Sign in as admin') say('the sign-in title is not the one name');
+        dlg.close('cancel'); await wait(50);
+        // Headless Chrome under --virtual-time-budget never delivers a dialog's close event
+        // (measured: the wizard stayed on step 2 until it was dispatched by hand). A browser
+        // does deliver it, and then the wizard has left step 2 and this does nothing.
+        if(wizStep===2) dlg.dispatchEvent(new Event('close'));
+        const said=()=>{const m=document.getElementById('wz_msg');return m&&/Sign-in cancelled/.test(m.textContent)};
+        for(let i=0;i<60&&!said();i++) await wait(25);
+        const m=document.getElementById('wz_msg');
+        if(!m||!/Sign-in cancelled/.test(m.textContent)) say('a cancelled sign-in in the wizard said nothing');
+      }
+    }
   }catch(e){ say('the error assertions threw: '+e.message); }
   document.title=fail.length?'LAYOUT-FAIL '+fail.join(' || '):'LAYOUT-OK';
 },25);
