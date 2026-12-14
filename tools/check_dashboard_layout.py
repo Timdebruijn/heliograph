@@ -1075,6 +1075,39 @@ const tick=setInterval(async()=>{
       if(confirmed!==1) say('Confirm did not run once everything was valid');
       window.wizConfirm=realConfirm;
     }
+
+    // 3. The admin password, typed twice on the dashboard as in the setup portal: a typo
+    // locks the owner out until a factory reset.
+    togglePanel(null); goTab('bridge'); await wait(300);
+    togglePanel('access'); await wait(150);
+    const pw=document.getElementById('ac_pw'), pw2=document.getElementById('ac_pw2');
+    if(!pw2) say('the access panel has no second admin password field');
+    else{
+      let saved=0, body=null; const realPatch3=window.patch;
+      window.patch=async b=>{saved++;body=b;return {ok:true,body:{}}};
+      const save=()=>[...document.querySelectorAll('form[data-form=access] button')].find(b=>b.textContent==='Save').click();
+      const until=async ok=>{for(let i=0;i<60&&!ok();i++) await wait(25)};
+      pw.removeAttribute('readonly'); pw2.removeAttribute('readonly');
+      // Both empty keeps the password: the other settings must still save, without one.
+      save(); await until(()=>saved);
+      if(saved!==1) say('with both password fields empty the access settings did not save');
+      else if(body.security&&'admin_password' in body.security) say('an empty password was sent');
+      paintBridge(); togglePanel(null); togglePanel('access'); await wait(100);
+      const p1=document.getElementById('ac_pw'), p2=document.getElementById('ac_pw2');
+      p1.removeAttribute('readonly'); p2.removeAttribute('readonly');
+      saved=0; p1.value='correct horse'; p2.value='correct hrose';
+      save(); await wait(100);
+      if(saved) say('two different admin passwords were sent');
+      if(document.activeElement!==p2) say('the focus did not move to the second password');
+      if(!/do not match/.test(document.getElementById('ac_msg').textContent)) say('the mismatch was not said');
+      // Fixed from the FIRST field: the second must not stay marked.
+      p1.value='correct hrose'; p1.dispatchEvent(new Event('input',{bubbles:true}));
+      if(p2.getAttribute('aria-invalid')==='true') say('fixing the first password left the second marked');
+      save(); await until(()=>saved);
+      if(saved!==1) say('matching admin passwords were not saved: '+saved);
+      else if(!body.security||body.security.admin_password!=='correct hrose') say('the wrong password was sent');
+      window.patch=realPatch3;
+    }
   }catch(e){ say('the error assertions threw: '+e.message); }
   document.title=fail.length?'LAYOUT-FAIL '+fail.join(' || '):'LAYOUT-OK';
 },25);
