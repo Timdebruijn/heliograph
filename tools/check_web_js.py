@@ -45,13 +45,20 @@ def check_no_action_links(name: str, source: str) -> int:
     as running text. A real fragment such as the skip link's href="#main" is fine.
     """
     hits = re.findall(
-        r"<a\b[^>]*(?:\bonclick\s*=|href\s*=\s*[\"']?(?:#[\"'\s>]|javascript:))[^>]*>",
+        r"<a\b[^>]*(?:\sonclick\s*=|\shref\s*=\s*[\"']?\s*(?:#(?=[\"'\s>])|javascript:))[^>]*>",
         source,
         re.I,
     )
     for h in hits:
         print(f"  {h[:100]}")
-    print(f"{name}: actions are buttons, not links: {'OK' if not hits else 'FAIL'}")
+    print(
+        f"{name}: actions are buttons, not links: "
+        + (
+            "OK"
+            if not hits
+            else "FAIL (an <a> above runs an action; make it a <button type=button>)"
+        )
+    )
     return 1 if hits else 0
 
 
@@ -137,9 +144,9 @@ def main() -> int:
     # left a .js file behind in the system temp directory.
 
     # The web installer is plain HTML, not a C++ asset, but its board select is a field too.
-    status |= check_field_contrast(
-        "flasher/index.html", (root / "flasher" / "index.html").read_text()
-    )
+    flasher = (root / "flasher" / "index.html").read_text()
+    status |= check_field_contrast("flasher/index.html", flasher)
+    status |= check_no_action_links("flasher/index.html", flasher)
     with tempfile.TemporaryDirectory(prefix="heliograph-js-") as scratch:
         for name in ASSETS:
             source = (root / name).read_text()
