@@ -913,12 +913,12 @@ const tick=setInterval(async()=>{
     }
     goTab('live');
     await new Promise(r=>setTimeout(r,200));
-    const link=document.querySelector('#live a');
-    if(!link) say('no link on Live to hold the focus');
+    const link=document.querySelector('#live button.link');
+    if(!link) say('no link-styled button on Live to hold the focus');
     else{
       link.focus();
       drawn.live=null;paintTick();await tick0();  // force the redraw the timer would do
-      const now=document.querySelector('#live a');
+      const now=document.querySelector('#live button.link');
       if(now===link) say('Live was not redrawn, so this proves nothing');
       else if(document.activeElement!==now) say('the Live redraw left the focus on '+where());
       now.blur();await new Promise(r=>setTimeout(r,20));

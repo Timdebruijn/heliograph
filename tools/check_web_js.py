@@ -37,6 +37,24 @@ def check_no_referrer_policy(name: str, source: str) -> int:
     return 0
 
 
+def check_no_action_links(name: str, source: str) -> int:
+    """Refuse an <a> that runs an action instead of going somewhere (WCAG 4.1.2).
+
+    A screen reader announces it as a link, Space does not press it, and a middle click opens
+    the page again in a new tab. An action is a <button type="button">; class "link" draws it
+    as running text. A real fragment such as the skip link's href="#main" is fine.
+    """
+    hits = re.findall(
+        r"<a\b[^>]*(?:\bonclick\s*=|href\s*=\s*[\"']?(?:#[\"'\s>]|javascript:))[^>]*>",
+        source,
+        re.I,
+    )
+    for h in hits:
+        print(f"  {h[:100]}")
+    print(f"{name}: actions are buttons, not links: {'OK' if not hits else 'FAIL'}")
+    return 1 if hits else 0
+
+
 def _luminance(hex_colour: str) -> float:
     if len(hex_colour) == 4:  # #fff
         hex_colour = "#" + "".join(c * 2 for c in hex_colour[1:])
@@ -128,6 +146,7 @@ def main() -> int:
             status |= check_no_code_in_handlers(name, source)
             status |= check_no_referrer_policy(name, source)
             status |= check_field_contrast(name, source)
+            status |= check_no_action_links(name, source)
             scripts = re.findall(r"<script>(.*?)</script>", source, re.S)
             if not scripts:
                 print(f"{name}: FAIL (no <script> blocks found)")
