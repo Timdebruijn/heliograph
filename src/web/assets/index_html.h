@@ -103,6 +103,10 @@ button.dangerAlt{background:none;border:1px solid var(--bad);color:var(--bad)}
 button.sm{padding:6px 12px;font-size:0.8125rem;font-weight:400}
 button.pill{padding:4px 8px;font-size:0.75rem;border-radius:6px;font-weight:400}
 button.pill.off{background:none;border:1px solid var(--line);color:var(--dim)}
+/* An action that reads as a link in running text: a button, so it is announced as one and Space
+   works, drawn exactly as the <a> beside it. */
+button.link{background:none;border:0;padding:0;border-radius:0;color:inherit;font:inherit;text-decoration:underline;
+text-decoration-color:var(--dim);text-underline-offset:2px}button.link:hover{text-decoration-color:currentColor}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
 label{display:block;font-size:0.8125rem;color:var(--dim);margin:12px 0 4px}
 label.check{display:flex;gap:8px;align-items:center;color:var(--fg);font-size:0.875rem;margin:12px 0 0}
@@ -177,7 +181,7 @@ main:focus{outline:none}
 <span id="host" class="dim" style="font-size:0.75rem"></span>
 <span style="flex:1"></span>
 <button id="pending" class="tag warn hide" style="cursor:pointer;background:none" onclick="goTab('bridge')"></button>
-<a id="updbadge" class="tag hide" href="#" onclick="gotoUpdate();return false" style="border-color:var(--acc);color:var(--fg);text-decoration:none">update available</a>
+<button type="button" id="updbadge" class="tag hide" onclick="gotoUpdate()" style="background:none;font-weight:400;border-color:var(--acc);color:var(--fg)">update available</button>
 <span id="ver" class="dim" style="font-size:0.75rem"></span></header>
 
 <nav aria-label="Sections">
@@ -873,12 +877,12 @@ function paintChrome(){
   const problems=(b.device_problems||[]).length, started=b.devices_started;
   const el=$('#banner');
   if(bootChanged){
-    el.innerHTML='<div><b>The bridge restarted.</b> This page still shows it as it was before. <a href="#" onclick="reloadHere();return false">Reload</a></div>';
+    el.innerHTML='<div><b>The bridge restarted.</b> This page still shows it as it was before. <button type="button" class="link" onclick="reloadHere()">Reload</button></div>';
     showBanner(el,false);
   }else if(b.devices_configured!==undefined&&started!==undefined&&(problems||started<b.devices_configured)){
     el.innerHTML=`<div><b>${esc(started)} of ${esc(b.devices_configured)} configured inverters started.</b></div>
       <div style="color:var(--mid);font-size:0.875rem;margin-top:4px">The other inverters answer on this bus, so the bridge and the line speed are fine — which narrows it down.
-      <a href="#" onclick="goTab('inv');return false">Three things to check <span aria-hidden="true">→</span></a></div>`;
+      <button type="button" class="link" onclick="goTab('inv')">Three things to check <span aria-hidden="true">→</span></button></div>`;
     showBanner(el,false);
   }else{el.classList.add('hide');delete el.dataset.said}
 }
@@ -1084,7 +1088,7 @@ function paintLive(){
     // presenting them as the bridge's would be the lie the fleet totals exist to avoid.
     const g=groupsFor(m,true);
     if(g)h+=`<div class="hair"><div class="between"><h3 class="k">Detail · ${esc((fleet[0]&&(fleet[0].label||fleet[0].id))||'first inverter')}</h3>
-      <a href="#" onclick="goTab('inv');return false">every inverter's own readings <span aria-hidden="true">→</span></a></div>${g}</div>`;
+      <button type="button" class="link" onclick="goTab('inv')">every inverter's own readings <span aria-hidden="true">→</span></button></div>${g}</div>`;
   }else{
     const g=groupsFor(m,true);
     if(g)h+=`<div style="margin-top:20px">${g}</div>
@@ -1680,7 +1684,7 @@ async function loadLogs(force){
   if(!sessionStorage.getItem('hg_auth')&&!force){
     const box=$('#logbox');
     if(box)box.innerHTML='<span class="dim">The log is admin-gated: raw lines carry protocol traffic and internal state. '+
-      '<a href="#" onclick="loadLogs(true);return false">Sign in to read it</a></span>';
+      '<button type="button" class="link" onclick="loadLogs(true)">Sign in to read it</button></span>';
     return;
   }
   if(logStop||(logPaused&&!force))return;
@@ -1697,7 +1701,7 @@ async function loadLogs(force){
     logStop=true;
     $('#logbox').innerHTML='<span class="dim">'+
       (r.cancelled?'Admin sign-in required.':'Admin sign-in was not accepted — check the username as well as the password.')+
-      ' <a href="#" onclick="logStop=false;loadLogs(true);return false">Try again</a></span>';
+      ' <button type="button" class="link" onclick="logStop=false;loadLogs(true)">Try again</button></span>';
     return;
   }
   if(!r.ok){const li=$('#loginfo');if(li)li.textContent=httpWhy(r);return}
