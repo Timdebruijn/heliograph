@@ -462,19 +462,25 @@ function authHeader(){const c=sessionStorage.getItem('hg_auth');return c?{'Autho
 function clearAuth(){sessionStorage.removeItem('hg_auth')}
 let authPrompt=null;
 // The button that was just pressed, so the sign-in says what asked for it: a window that opens
-// unannounced on "Add one by hand" leaves you guessing what it wants (WCAG 3.3.2). Three seconds,
-// so a sign-in that a timer raises later is not pinned on some earlier click.
+// unannounced on "Add one by hand" leaves you guessing what it wants (WCAG 3.3.2). Used once and
+// for three seconds, so a sign-in that a timer raises later is not pinned on an earlier click. A
+// tab never asks for a password, and a checkbox or select that does is not a button: both leave
+// no name, and the line stays generic rather than naming the wrong thing.
 let pressed=null;
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('button');
-  if(b&&!b.closest('dialog'))pressed={name:(b.getAttribute('aria-label')||b.textContent).replace(/[→\s]+/g,' ').trim(),t:Date.now()}},true);
+  if(b&&!b.closest('dialog,nav'))pressed={name:(b.getAttribute('aria-label')||b.textContent).replace(/[→\s]+/g,' ').trim(),t:Date.now()}},true);
+document.addEventListener('change',()=>{pressed=null},true);
 async function askAuth(retry){
   if(authPrompt){if(retry){$('#autherr').classList.remove('hide');$('#authpw').setAttribute('aria-describedby','autherr')}return authPrompt}
   const remembered=sessionStorage.getItem('hg_user');
   authPrompt=new Promise(resolve=>{
     const d=$('#authdlg'),p=$('#authpw'),un=$('#authu'),err=$('#autherr');
     un.value=remembered||'admin';
-    const what=pressed&&Date.now()-pressed.t<3000&&pressed.name;
-    $('#authwhy').textContent=what?`“${what}” needs the admin password.`:'This needs the admin password.';
+    // A retry after a refused password keeps the line it had: the same request is asking again.
+    if(!retry){
+      const what=pressed&&Date.now()-pressed.t<3000&&pressed.name;pressed=null;
+      $('#authwhy').textContent=what?`“${what}” needs the admin password.`:'This needs the admin password.';
+    }
     err.classList.toggle('hide',!retry);
     // Described by the error only while it shows: a description is read even from a hidden
     // element, so a permanent reference would greet every first sign-in with "Not accepted".
@@ -500,7 +506,7 @@ async function askAuth(retry){
 // name the device accepted rather than the last one typed.
 function rememberUser(){const u=sessionStorage.getItem('hg_pending');if(u)sessionStorage.setItem('hg_user',u)}
 const authCancelled=()=>({ok:false,status:0,cancelled:true,
-  json:async()=>({error:{code:'cancelled',message:'Sign-in cancelled. Nothing was changed.'}}),text:async()=>'',
+  json:async()=>({error:{code:'cancelled',message:'Sign-in cancelled.'}}),text:async()=>'',
   headers:{get:()=>null}});
 // No answer at all: the bridge rebooted mid-request, the WiFi dropped, or the timeout below ran
 // out. fetch() REJECTS then, and none of the twenty-odd callers caught it -- "Applying…" stayed on
@@ -513,7 +519,7 @@ const noAnswer=(e,write)=>'No answer from the bridge ('+(e&&e.name==='TimeoutErr
 const unreachable=(e,write)=>({ok:false,status:0,networkError:true,why:noAnswer(e,write),
   json:async()=>({error:{code:'unreachable',message:noAnswer(e,write)}}),text:async()=>'',
   headers:{get:()=>null}});
-const httpWhy=r=>r.cancelled?'sign-in cancelled, nothing was changed':r.networkError?r.why:'HTTP '+r.status;
+const httpWhy=r=>r.cancelled?'sign-in cancelled':r.networkError?r.why:'HTTP '+r.status;
 // timeoutMs bounds each request on its own: a single AbortSignal would also count the time
 // someone spends typing into the password dialog between the two fetches. 30 s by default -- a
 // half-dead WiFi socket can otherwise hold a request open for minutes -- which is far above
