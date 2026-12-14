@@ -1,6 +1,6 @@
 # Accessibility statement for Heliograph
 
-This statement covers the three web interfaces of Heliograph: the dashboard that a bridge serves, the setup portal it serves while it has no WiFi, and the web installer on GitHub Pages. It follows the structure of the [W3C accessibility statement](https://www.w3.org/WAI/planning/statements/) and describes Heliograph v0.40.1.
+This statement covers the three web interfaces of Heliograph: the dashboard that a bridge serves, the setup portal it serves while it has no WiFi, and the web installer on GitHub Pages. It follows the structure of the [W3C accessibility statement](https://www.w3.org/WAI/planning/statements/) and describes Heliograph v0.41.0.
 
 ## Conformance status
 
@@ -74,4 +74,4 @@ If something in Heliograph does not work for you, open an issue at <https://gith
 
 ## Date
 
-This statement was written on 8 December 2026 for v0.40.0, after the second audit, and updated for v0.40.1 with the fixes that followed it. Changes merged after v0.40.1 have not been checked against it. It is reviewed with every release that changes the interface.
+This statement was written on 8 December 2026 for v0.40.0, after the second audit, and updated for v0.40.1 and v0.41.0 with the fixes that followed it. Changes merged after v0.41.0 have not been checked against it. It is reviewed with every release that changes the interface.
