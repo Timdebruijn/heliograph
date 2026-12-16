@@ -24,10 +24,8 @@ void appendHelp(std::string& out, const char* name, const char* help, const char
     out += '\n';
 }
 
-// Only the integral overloads exist. Every bridge-level metric is a counter, a gauge of bytes
-// or a 0/1 flag; the one place a double would be wanted -- a measurement -- goes through
-// appendDeviceValue below, which formats its own. A `double` overload shipped here unused and
-// unnoticed until -Wunused-function caught it; add one back the day something needs it.
+// Only the integral overloads exist: every bridge-level metric is a counter, a gauge of bytes
+// or a 0/1 flag. Measurements go through appendDeviceValue, which formats its own double.
 void appendValue(std::string& out, const char* name, unsigned long value) {
     char buf[64];
     std::snprintf(buf, sizeof(buf), "%s %lu\n", name, value);
@@ -56,13 +54,10 @@ std::string escapeLabel(const std::string& value) {
     return out;
 }
 
-/// `<name>{device="<id>"} <value>`.
-/// One sample, labelled by device and optionally by one more dimension.
+/// `<name>{device="<id>"} <value>`, optionally with one more label.
 ///
-/// The extra label is how a phase or an MPPT string is expressed, rather than by baking the
-/// number into the metric NAME. Three names for the same quantity cannot be summed, averaged or
-/// graphed together without listing all three, and adding a fourth phase would mean a fourth
-/// name; a label costs one series and answers all of that with sum() and by().
+/// The extra label expresses a phase or an MPPT string, rather than baking the number into the
+/// metric name: separate names for one quantity cannot be summed or graphed together.
 void appendDeviceValue(std::string& out, const char* name, const std::string& deviceId,
                        double value, const char* labelName = nullptr,
                        const char* labelValue = nullptr) {
@@ -71,9 +66,7 @@ void appendDeviceValue(std::string& out, const char* name, const std::string& de
     out += name;
     out += "{device=\"" + escapeLabel(deviceId) + "\"";
     if (labelName != nullptr) {
-        // Escaped like the device id beside it. Every value in the table today is a literal
-        // that needs no escaping, which is exactly why the asymmetry would have survived: the
-        // day a label carries anything derived, it would be the one field that does not.
+        // Escaped like the device id, although every value in the table today is a literal.
         out += ",";
         out += labelName;
         out += "=\"" + escapeLabel(labelValue) + "\"";
@@ -91,9 +84,8 @@ void appendDeviceFlag(std::string& out, const char* name, const std::string& dev
 /// One measurement, as one series within a metric family.
 ///
 /// Several rows may share a `name`: that is how per-phase and per-string channels become one
-/// family distinguished by a label. HELP and TYPE are written once per NAME, not once per row --
-/// a repeated HELP line is a parse error in strict parsers, and grouping is why the emit loop
-/// below walks names on the outside and rows on the inside.
+/// family distinguished by a label. HELP and TYPE are written once per name, not once per row;
+/// a repeated HELP line is a parse error in strict parsers.
 struct GaugeSpec {
     const char* measurementId;
     const char* name;
@@ -109,11 +101,10 @@ constexpr GaugeSpec kInverterGauges[] = {
     {measurement_id::kAcFrequency, "heliograph_inverter_grid_frequency_hertz", "Grid frequency"},
 
     // --- AC, per phase ------------------------------------------------------------------
-    // The phase is a LABEL, not part of the name. Three names for one quantity cannot be
-    // summed or graphed together without naming all three.
+    // The phase is a label, not part of the name.
     //
-    // Per-phase power is a separate family from the total above, deliberately. Putting parts
-    // and their sum in one family is how a sum() silently double-counts.
+    // Per-phase power is a separate family from the total above: parts and their sum in one
+    // family make a sum() double-count.
     {measurement_id::kAcL1Voltage, "heliograph_inverter_ac_voltage_volts", "AC voltage",
      "phase", "l1"},
     {measurement_id::kAcL2Voltage, "heliograph_inverter_ac_voltage_volts", "AC voltage",
@@ -169,9 +160,8 @@ constexpr GaugeSpec kInverterGauges[] = {
      "DC input power of one MPPT string", "string", "5"},
 
     // --- Energy and runtime ---------------------------------------------------------------
-    // kWh rather than the joules Prometheus would prefer: these two names shipped in 0.5.0 and
-    // renaming them would break every dashboard and alert rule already pointed at them, for a
-    // unit nobody reads solar production in.
+    // kWh rather than the joules Prometheus would prefer: renaming these two would break
+    // existing dashboards and alert rules.
     {measurement_id::kEnergyToday, "heliograph_inverter_energy_today_kwh",
      "Energy produced today"},
     {measurement_id::kEnergyTotal, "heliograph_inverter_energy_total_kwh",
@@ -182,8 +172,7 @@ constexpr GaugeSpec kInverterGauges[] = {
      "Inverter temperature"},
 
     // --- Battery ---------------------------------------------------------------------------
-    // Its own metric prefix, not heliograph_inverter_: a battery is a separate thing that
-    // happens to be reported through the inverter, and a query for inverter temperature should
+    // Its own metric prefix, not heliograph_inverter_, so a query for inverter temperature does
     // not have to exclude the battery's.
     {measurement_id::kBatterySoc, "heliograph_battery_state_of_charge_percent",
      "Battery state of charge"},
@@ -229,8 +218,8 @@ constexpr GaugeSpec kInverterGauges[] = {
      "Power drawn from the grid"},
     {measurement_id::kGridExportPower, "heliograph_grid_export_power_watts",
      "Power delivered to the grid"},
-    // Signed, and named without a direction for that reason: the two above are rails that each
-    // only ever count one way, this one is the net flow and its sign IS the direction.
+    // Signed, and named without a direction: the two above each count one way, this one is the
+    // net flow and its sign is the direction.
     {measurement_id::kGridPower, "heliograph_grid_power_watts",
      "Net grid flow; positive means importing, negative means exporting"},
     {measurement_id::kGridConnected, "heliograph_grid_connected",
@@ -249,10 +238,8 @@ constexpr GaugeSpec kInverterGauges[] = {
 std::string buildMetrics(const std::vector<DeviceMetrics>& devices, const BridgeInfo& bridge,
                          const DiagnosticsSnapshot& d) {
     std::string out;
-    // Sized against the gauge table rather than a number typed once and left behind. 512 bytes
-    // per device was written when eight gauges existed; at thirty-odd a device emits closer to
-    // 2.5 KB, so an eight-device bus reserved 6 KB for 20 KB of output and grew the string
-    // repeatedly -- on a heap this page is served from, and which fragments.
+    // Sized from the gauge table (~80 bytes per row per device) so the string does not regrow
+    // repeatedly on the heap this page is served from.
     out.reserve(2048 + devices.size() * (std::size(kInverterGauges) * 80));
 
     // One build_info series per device: the firmware and board are the bridge's, the driver is
@@ -267,9 +254,7 @@ std::string buildMetrics(const std::vector<DeviceMetrics>& devices, const Bridge
                escapeLabel(bridge.boardName) + "\"} 1\n";
     }
 
-    // Headers only when there is a series to put under them -- the same rule as the gauges
-    // below. With an empty device list these three used to emit a bare HELP/TYPE pair and no
-    // samples, which is exactly the shape the lazy header exists to avoid.
+    // Headers only when there is a series to put under them, as for the gauges below.
     if (!devices.empty()) {
         appendHelp(out, "heliograph_inverter_online", "1 if the inverter is responding", "gauge");
         for (const auto& dev : devices) {
@@ -280,9 +265,8 @@ std::string buildMetrics(const std::vector<DeviceMetrics>& devices, const Bridge
         for (const auto& dev : devices) {
             appendDeviceFlag(out, "heliograph_data_stale", dev.id, dev.state->dataStale);
         }
-        // The raw status word, only while the driver reads one and the reading is fresh -- the
-        // same rule as status_code in the JSON payloads. The family header is lazy for the same
-        // reason as the gauges below: a bare HELP/TYPE with no sample is a strict-parser error.
+        // The raw status word, only while the driver reads one and the reading is fresh, as for
+        // status_code in the JSON payloads. The header is lazy like the gauges below.
         bool statusHeaderWritten = false;
         for (const auto& dev : devices) {
             if (!dev.state->statusCodeSupported || !dev.state->dataValid ||
@@ -299,18 +283,13 @@ std::string buildMetrics(const std::vector<DeviceMetrics>& devices, const Bridge
         }
     }
 
-    // HELP/TYPE once per family, then one line per device that actually has the channel. The
-    // header is written lazily so a family no device reports is absent entirely rather than
-    // present as a bare header -- which is a parse error in strict parsers, and is why the
-    // whole family loops here instead of each device rendering its own block.
-    // Names on the outside, rows within a name on the inside, devices innermost. Rows sharing a
-    // name are one family -- the three phases of a voltage, the strings of an array -- and a
-    // family gets exactly one HELP and one TYPE however many series it holds. Emitting them per
-    // row would repeat those lines, which strict parsers reject outright.
+    // Names on the outside, rows within a name next, devices innermost: a family gets exactly
+    // one HELP and one TYPE however many series it holds (a repeat is a parse error in strict
+    // parsers). The header is written lazily, so a family no device reports is absent rather
+    // than a bare header.
     //
-    // The pass that finds a name's first row is what makes this O(rows^2) in the table size.
-    // With thirty-odd rows that is nothing, and it keeps the table a plain list that reads in
-    // declaration order rather than something pre-grouped that has to be maintained as groups.
+    // Finding a name's first row is O(rows^2) in the table size, which is nothing at this size
+    // and keeps the table a plain list in declaration order.
     for (size_t i = 0; i < std::size(kInverterGauges); ++i) {
         const char* name = kInverterGauges[i].name;
         bool        first = true;
@@ -324,10 +303,8 @@ std::string buildMetrics(const std::vector<DeviceMetrics>& devices, const Bridge
             continue;  // already emitted with the first row carrying this name
         }
 
-        // From the family's FIRST row, never from whichever row happened to have a reading.
-        // Every row of a family carries the same help text today, but nothing enforces that, and
-        // taking it from the data would make the documentation a scraper sees depend on which
-        // inverter answered first.
+        // Help comes from the family's first row, so it does not depend on which row had a
+        // reading.
         const char* help         = kInverterGauges[i].help;
         bool        headerWritten = false;
         for (const auto& gauge : kInverterGauges) {
@@ -384,9 +361,8 @@ std::string buildMetrics(const std::vector<DeviceMetrics>& devices, const Bridge
                "gauge");
     appendValue(out, "heliograph_modbus_clients", static_cast<unsigned long>(bridge.modbusClients));
 
-    // Clock. The timestamp is omitted rather than exported as 0 while the clock is unset: a
-    // zero here is 1970, and any "last sync was long ago" rule would fire permanently on a
-    // device that has simply never synced.
+    // Clock. The timestamp is omitted rather than exported as 0 while the clock is unset: 0 is
+    // 1970, and a "last sync was long ago" rule would fire permanently.
     appendHelp(out, "heliograph_time_synced", "1 if the system clock has been set from NTP",
                "gauge");
     appendValue(out, "heliograph_time_synced",
@@ -410,18 +386,16 @@ std::string buildMetrics(const std::vector<DeviceMetrics>& devices, const Bridge
                "Largest allocatable heap block (fragmentation signal)", "gauge");
     appendValue(out, "heliograph_max_alloc_heap_bytes",
                 static_cast<unsigned long>(bridge.maxAllocHeapBytes));
-    // Always emitted, unlike the gauges below it: 0 means "no crash dump stored", which is a
-    // fact rather than a missing sample, and it is the value an alert rule wants to watch for
-    // going to 1. The task name and PC are not metric material -- read those from
+    // Always emitted, unlike the gauges below it: 0 means "no crash dump stored", a fact rather
+    // than a missing sample. The task name and PC are not metric material; read them from
     // /api/v1/diagnostics once this fires.
     appendHelp(out, "heliograph_coredump_present",
                "1 when a crash dump is waiting in flash", "gauge");
     appendValue(out, "heliograph_coredump_present",
                 static_cast<unsigned long>(bridge.coredumpPresent ? 1 : 0));
-    // The three gauges above are MALLOC_CAP_INTERNAL and exclude PSRAM entirely, so on an 8 MB
-    // board they describe ~300 KB of the RAM that exists. Emitted only when there IS PSRAM:
-    // a flat 0 on the Relay-6CH, which has none, would look like exhaustion to an alert rule
-    // -- the same reasoning as the RSSI and stack gauges.
+    // The heap gauges above are MALLOC_CAP_INTERNAL and exclude PSRAM. Emitted only when there
+    // is PSRAM: a flat 0 on a board without it would look like exhaustion to an alert rule, as
+    // for the RSSI and stack gauges.
     if (bridge.psramSizeBytes > 0) {
         appendHelp(out, "heliograph_psram_size_bytes", "Total external PSRAM", "gauge");
         appendValue(out, "heliograph_psram_size_bytes",
@@ -445,21 +419,17 @@ std::string buildMetrics(const std::vector<DeviceMetrics>& devices, const Bridge
                     static_cast<unsigned long>(d.loopStackFreeBytes));
     }
 
-    // Relays and DRM last, on boards that have them. Absent entirely on a board without
-    // relays, like every other output -- hardware that does not exist is never reported as a
-    // zero. Kept at the end so a raw curl reads in the same order the documentation groups it.
+    // Relays and DRM last, on boards that have them; absent entirely otherwise, never a zero.
     //
-    // The relay label is the SAME index the MQTT topic and the REST route use (0-based), so a
-    // dashboard series and the topic that switched it line up. The web UI numbers them from 1
-    // for humans; machine interfaces agree on 0.
+    // The relay label is the same 0-based index the MQTT topic and the REST route use. The web
+    // UI numbers relays from 1.
     if (bridge.relayCount > 0) {
         appendHelp(out, "heliograph_relays_enabled",
                    "1 if the relay feature is enabled in the configuration", "gauge");
         appendValue(out, "heliograph_relays_enabled",
                     static_cast<unsigned long>(bridge.relaysEnabled ? 1 : 0));
 
-        // One HELP/TYPE for the whole family, then one line per relay. Repeating the header
-        // per series is a parse error in strict parsers (pinned by a test).
+        // One HELP/TYPE for the whole family, then one line per relay.
         appendHelp(out, "heliograph_relay_energised",
                    "1 if the relay coil is energised (DRM line asserted)", "gauge");
         for (uint8_t i = 0; i < bridge.relayCount; ++i) {
@@ -469,8 +439,7 @@ std::string buildMetrics(const std::vector<DeviceMetrics>& devices, const Bridge
         }
 
         // Only when the configured roles make a mode meaningful, matching the REST payload and
-        // the Home Assistant select: with no roles assigned there is no DRM vocabulary to
-        // report, and an invented "normal" would claim a curtailment model that is not set up.
+        // the Home Assistant select: with no roles assigned there is no DRM mode to report.
         std::vector<std::string> roles = bridge.relayRoles;
         roles.resize(bridge.relayCount, "none");
         if (!drm::optionsFor(roles).empty()) {

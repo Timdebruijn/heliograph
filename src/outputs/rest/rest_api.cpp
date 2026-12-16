@@ -25,9 +25,8 @@
 #include "outputs/rest/rest_payloads.h"
 #include "config/configuration_store.h"
 #include "ota/ota_manager.h"
-// Generated at build time by tools/build_web.py from web/assets/*.h -- gitignored, never
-// committed. The authored headers are the source of truth and are no longer compiled in:
-// including them here would put both copies of every page in flash.
+// Generated at build time by tools/build_web.py from web/assets/*.h; gitignored. Only the gzipped
+// pages are compiled in, so flash holds one copy of each page.
 #include "web/assets/generated/index_html_gz.h"
 #include "web/assets/generated/setup_html_gz.h"
 
@@ -41,13 +40,9 @@ AuthThrottle      g_authThrottle;  // AsyncTCP task only, like every handler; se
 
 constexpr const char* kJson = "application/json";
 
-/// The 400 a rejected configuration gets, whoever rejected it.
-///
-/// A ConfigError's field name is optional, so the message is either "field: reason" or the
-/// bare reason. That choice was spelled out at three sites -- two parsing a PATCH body and one
-/// validating a restored backup, which reaches a ConfigError by a different route entirely.
-/// Three places for one sentence is three ways for two endpoints to word the same refusal
-/// differently.
+/// The 400 a rejected configuration gets, whoever rejected it. A ConfigError's field name is
+/// optional, so the message is either "field: reason" or the bare reason; PATCH and restore
+/// share this wording.
 ApiError invalidConfig(const ConfigError& error) {
     return {400, "invalid_config",
             error.field.empty() ? error.message : error.field + ": " + error.message};
@@ -56,8 +51,8 @@ ApiError invalidConfig(const ConfigError& error) {
 void sendError(AsyncWebServerRequest* request, const ApiError& error) {
     std::string body;
     if (!buildErrorPayload(error, "", body)) {
-        // With a message, because docs/rest-api.md promises one on every error. No interpolated
-        // value: this runs when the builder that would have escaped one has just refused.
+        // docs/rest-api.md promises a message on every error. No interpolated value: this runs
+        // when the builder that would have escaped one has just refused.
         request->send(error.httpStatus, kJson,
                       "{\"error\":{\"code\":\"internal\","
                       "\"message\":\"the error response could not be built\"}}");
@@ -91,16 +86,13 @@ RestApi::RestApi(RestContext context) : context_(std::move(context)) {}
 /// Accumulates a chunked request body. Returns true when the body is complete and `out` holds
 /// it; false means "keep waiting" or "already answered with an error".
 ///
-/// Auth is NOT checked here. The body handler runs before the request handler, so refusing
-/// here left the request handler to fire afterwards and overwrite the 401 with its own
-/// error -- which is exactly how "a JSON body is required" ended up masking an auth failure.
-/// Authorisation belongs in the request handler, where the response is actually formed.
+/// Auth is NOT checked here. The body handler runs before the request handler, which would then
+/// overwrite a 401 sent from here with its own error. Authorisation belongs in the request
+/// handler, where the response is formed.
 bool RestApi::collectBody(AsyncWebServerRequest* request, const uint8_t* data, size_t len,
                           size_t index, size_t total, std::string*& out, size_t maxBytes) {
     out = nullptr;
     if (total > maxBytes) {
-        // The limit is interpolated, not spelled out. It used to say "4096" in a message that
-        // would have kept saying 4096 after the constant moved.
         sendError(request, {413, "body_too_large",
                             "request body exceeds " + std::to_string(maxBytes) + " bytes"});
         bodyRejected_ = request;  // or the request handler replaces this with "empty body"
@@ -120,10 +112,9 @@ bool RestApi::collectBody(AsyncWebServerRequest* request, const uint8_t* data, s
         bodyBuffer_.reserve(total);
 
         // A client that vanishes mid-body (WiFi drop on the setup AP is the realistic case)
-        // never reaches the request handler, so nothing would release the buffer: every later
-        // body-carrying request then answered 409 "busy" until a reboot. Same lesson the OTA
-        // route already learned. After a normal completion the handler has already released
-        // and the owner check makes this a no-op.
+        // never reaches the request handler, so nothing else would release the buffer and every
+        // later body-carrying request would answer 409 "busy". After a normal completion the
+        // handler has already released and the owner check makes this a no-op.
         request->onDisconnect([this, request] {
             if (bodyOwner_ == request) {
                 releaseBody();
@@ -171,9 +162,7 @@ bool RestApi::applyBodyTo(AsyncWebServerRequest* request, Configuration& updated
                           const DriverLookupFn& lookupDriver) {
     ConfigError error;
     const bool  parsed = applyConfigPatch(bodyBuffer_, updated, error, lookupDriver);
-    // Before the branch, not inside it: the buffer must go back whether the patch was accepted
-    // or refused, and an error path that forgets is a leak that only shows under a client
-    // sending bad JSON in a loop.
+    // Before the branch: the buffer must go back whether the patch was accepted or refused.
     releaseBody();
     if (!parsed) {
         sendError(request, invalidConfig(error));
@@ -218,10 +207,8 @@ bool RestApi::begin() {
     }
     g_server = new AsyncWebServer(80);
     g_events = new AsyncEventSource("/api/v1/events");
-    // Enforce the client bound instead of merely declaring it: every SSE client holds a TCP
-    // socket and a send queue for as long as the tab lives, and a device that is up for
-    // months meets a lot of abandoned tabs. Refused clients fall back to polling /status --
-    // SSE is an optimisation, not a contract (see notifyState).
+    // Every SSE client holds a TCP socket and a send queue for as long as the tab lives, so the
+    // bound is enforced here. Refused clients fall back to polling /status (see notifyState).
     g_events->authorizeConnect(
         [](AsyncWebServerRequest*) { return g_events->count() < kMaxSseClients; });
 
@@ -234,9 +221,9 @@ bool RestApi::begin() {
     // that skip authorised() while the setup portal is unsealed (provision, restore). A NEW
     // route that changes anything must go through one of the two; no host test can see it.
     //
-    // The log line is throttled to one per 10 s with a count: a refused request needs no
-    // credential, so without it any page could flood the log ring and push out boot and fault
-    // history, and stall this task on the serial console.
+    // The log line is throttled to one per kCrossSiteLogIntervalMs, with a count: a refused
+    // request needs no credential, so otherwise any page could flood the log ring, push out boot
+    // and fault history, and stall this task on the serial console.
     auto crossSiteRefused = [this](AsyncWebServerRequest* request) -> bool {
         const WebRequestMethod method = request->method();
         if (method == HTTP_GET || method == HTTP_HEAD) {
@@ -266,9 +253,9 @@ bool RestApi::begin() {
         return true;
     };
 
-    // Authentication for every mutating endpoint. Without a configured password these are
-    // refused outright rather than left open -- an unprovisioned device must not be
-    // controllable by whoever finds it first.
+    // Authentication for every admin endpoint. Without a configured password these are refused
+    // rather than left open: an unprovisioned device must not be controllable by whoever finds
+    // it first.
     auto authorised = [this, crossSiteRefused](AsyncWebServerRequest* request) -> bool {
         if (crossSiteRefused(request)) {
             return false;
@@ -279,9 +266,9 @@ bool RestApi::begin() {
                                 "no admin password is set; configure one before making changes"});
             return false;
         }
-        // Guessing is throttled; see auth_throttle.h. check() decides in the order that matters:
-        // a locked-out client's password is not even looked at, and only a credential that was
-        // SENT and wrong counts (a request without one is how a browser asks for the prompt).
+        // Guessing is throttled; see auth_throttle.h. A locked-out client's password is not even
+        // looked at, and only a credential that was SENT and wrong counts (a request without one
+        // is how a browser asks for the prompt).
         AsyncClient*      tcp    = request->client();
         const std::string client = tcp != nullptr ? tcp->remoteIP().toString().c_str() : "";
         const uint64_t    now    = context_.clock();
@@ -340,30 +327,24 @@ bool RestApi::begin() {
     };
 
     g_server->on("/", HTTP_GET, [this](AsyncWebServerRequest* request) {
-        // While the portal is up there is no network, no device and no data. Serving the
-        // dashboard would show a page full of dashes; serve the one page that can help.
+        // While the portal is up there is no network, no device and no data: serve the setup
+        // page instead of a dashboard full of dashes.
         const bool portal = context_.portalActive && context_.portalActive();
         // Stream straight from flash. The plain beginResponse(code, type, const char*) form
         // copies the whole page into a heap String on every load, competing with the
-        // MQTT/JSON/RS485 buffers under memory pressure -- 46 KB of it when that was found.
-        // The chunked filler serves it in place, no copy. Gzip has since
-        // cut the page to 31 KB, which is still not a copy worth making on this heap.
+        // MQTT/JSON/RS485 buffers; the chunked filler serves it in place.
         //
-        // What ships is the gzipped page built by tools/build_web.py, not the authored header:
-        // 163 KB of dashboard leaves the device as 31 KB, and that saving lands twice in flash
-        // because there are two OTA slots. No identity copy is kept as a fallback -- every
-        // browser that can run this page accepts gzip, and keeping both would spend the whole
-        // saving twice over. Note that this means the response is gzipped whether or not the
-        // client asked: `curl /` needs --compressed, where it did not before.
+        // What ships is the gzipped page built by tools/build_web.py. No uncompressed copy is
+        // kept as a fallback: every browser that can run this page accepts gzip, and a second
+        // copy would spend the flash saving again. The response is gzipped whether or not the
+        // client asked, so `curl /` needs --compressed.
         const uint8_t* html    = portal ? web::kSetupHtmlGz : web::kIndexHtmlGz;
         const size_t   htmlLen = portal ? web::kSetupHtmlGzLen : web::kIndexHtmlGzLen;
         const char*    etag    = portal ? web::kSetupHtmlGzEtag : web::kIndexHtmlGzEtag;
         // no-cache, or an OTA that changes the UI keeps showing the old page until the user
-        // happens to hard-refresh (seen live: the freshly added update card stayed invisible).
-        // no-cache means "revalidate", and the ETag is what makes revalidating cheap: without
-        // one every reload pulled the whole 39 KB again over WiFi, measured at 1.7 s in a
-        // browser on the prod bridge. The tag is a hash of these exact bytes, so
-        // it moves with any change to the page and with the portal/dashboard switch.
+        // hard-refreshes. no-cache means "revalidate", and the ETag makes that cheap: without it
+        // every reload pulls the whole page again over WiFi. The tag is a hash of these exact
+        // bytes, so it moves with any change to the page and with the portal/dashboard switch.
         if (request->header("If-None-Match") == etag) {
             auto* notModified = request->beginResponse(304);
             notModified->addHeader("ETag", etag);
@@ -386,10 +367,9 @@ bool RestApi::begin() {
     });
 
     // During setup: unauthenticated by necessity (no password exists yet on first boot).
-    // Outside the portal: admin-only, so the settings page can offer the same network
-    // picker as the wizard without exposing the neighbourhood's
-    // SSIDs to anyone on the LAN. Note the scan itself blocks the web task for a couple of
-    // seconds and briefly takes the radio off-channel -- fine for a deliberate button press.
+    // Outside the portal: admin-only, so the settings page can offer the same network picker as
+    // the wizard without exposing the neighbourhood's SSIDs to anyone on the LAN. The scan blocks
+    // the web task for a couple of seconds and briefly takes the radio off-channel.
     g_server->on("/api/v1/wifi/scan", HTTP_GET,
                  [this, authorised](AsyncWebServerRequest* request) {
         // Same gate as /provision, and for the same reason: the portal also returns on an
@@ -418,15 +398,11 @@ bool RestApi::begin() {
             }
             // Skipping auth here is safe only while there is nothing to protect. The portal is
             // NOT exclusive to first boot: WifiManager raises it again on an already-provisioned
-            // device after ProvisioningPolicy::failuresBeforePortal failed attempts, which a
-            // router reboot reaches in about two minutes -- and that AP is open (softAP with no
-            // password). Gated on portalActive() alone, anyone in radio range could then POST a
-            // full config patch over a configured bridge: admin password, broker, relays.enabled,
-            // read_only_mode. On a relay board that is remote control of the DRM contacts.
-            //
-            // So the gate is "does a credential exist yet", not "is the portal up". On first boot
-            // the password is empty and setup proceeds unauthenticated as before; afterwards the
-            // user knows the password they set.
+            // device after ProvisioningPolicy::failuresBeforePortal failed WiFi attempts, and that
+            // AP is open. Gated on portalActive() alone, anyone in radio range could POST a full
+            // config patch over a configured bridge: admin password, broker, relays.enabled,
+            // read_only_mode. So the gate is "does a credential exist yet", not "is the portal
+            // up".
             if (!context_.config->security.adminPassword.empty() && !authorised(request)) {
                 releaseBody();
                 return;  // authorised() stored the 401
@@ -457,19 +433,14 @@ bool RestApi::begin() {
             if (!saveAndApply(request, updated)) {
                 return;
             }
-            // Echo the hostname: after the reboot this AP is gone and the user needs a
-            // concrete address to go to. The setup page turns this into a clickable link.
+            // Echo the hostname: after the reboot this AP is gone and the user needs a concrete
+            // address to go to. The setup page turns this into a clickable link. Built through
+            // the payload builder, not concatenated, because the value lands in the setup page's
+            // innerHTML.
             //
-            // Built, not concatenated. hostname is validated down to [A-Za-z0-9-] before it
-            // reaches here, so the previous hand-spliced JSON was safe today -- but it was the
-            // one hand-rolled payload in the firmware, and the value lands in the setup page's
-            // innerHTML, so any future relaxation of that validation turned a string splice
-            // into a broken payload. Now escaped by the same builder path as everything else.
-            //
-            // The reboot happens either way. By this point the configuration is already saved
-            // AND applied, so provisioning has succeeded; failing to render the courtesy body
-            // must not leave the device sitting in the portal on a config it already accepted.
-            // The fallback carries no interpolated value, so it cannot fail in turn.
+            // The reboot happens either way: the configuration is already saved AND applied, so
+            // failing to render this courtesy body must not leave the device in the portal. The
+            // fallback carries no interpolated value, so it cannot fail in turn.
             std::string body;
             if (buildProvisionPayload(updated.wifi.hostname, body)) {
                 request->send(200, kJson, body.c_str());
@@ -490,14 +461,12 @@ bool RestApi::begin() {
         context_.diagnostics->recordRestRequest();
         const auto snapshot = firstDevice();
         if (!snapshot) {
-            // A bridge with nothing polling is exactly when someone needs this payload: it is
-            // the only place that says how many devices were CONFIGURED and why each one is
-            // missing. Refusing it with 503 meant the whole UI fell back to "cannot reach the
-            // bridge" in the one case the diagnosis was already sitting in memory.
+            // A bridge with nothing polling is exactly when someone needs this payload: it says
+            // how many devices were CONFIGURED and why each one is missing (docs/rest-api.md:
+            // 200 even when nothing is polling).
             //
             // An empty DeviceState, not a fabricated one: every measurement is absent, online
-            // and data_valid are false, and the bridge half of the payload is what carries the
-            // answer.
+            // and data_valid are false, and the bridge half of the payload carries the answer.
             const DeviceState empty;
             std::string       body;
             if (!rest::buildStatusPayload(empty, "", context_.bridgeInfo(),
@@ -512,14 +481,13 @@ bool RestApi::begin() {
         // The registered id: the key the per-device routes actually answer on.
         const auto     ids = context_.devices->devices();
         const uint64_t now = context_.clock();
-        // One snapshot per device, each taken at its own instant -- not one instant for the
-        // whole payload, which is not something this can promise. What it does guarantee is
-        // that the first device is snapshotted ONCE: `snapshot` is reused for its row, so
-        // `device` and `devices[0]` cannot contradict each other inside one response.
+        // One snapshot per device, each taken at its own instant. The first device is
+        // snapshotted ONCE: `snapshot` is reused for its row, so `device` and `devices[0]`
+        // cannot contradict each other inside one response.
         //
-        // The Dashboard and the header indicator are built from this and never from the first
-        // device alone; walking the per-device routes instead would be 1+N requests a
-        // second on the board that is also driving the bus.
+        // The dashboard and the header indicator are built from this; walking the per-device
+        // routes instead would be 1+N requests a second on the board that is also driving the
+        // bus.
         std::vector<rest::DeviceSummary> fleet;
         fleet.reserve(ids.size());
         for (const auto& id : ids) {
@@ -546,15 +514,14 @@ bool RestApi::begin() {
 
     // AsyncURIMatcher::exact, not a bare string: a plain string URI defaults to
     // "BackwardCompatible" matching (^uri(/.*)?$), so "/api/v1/devices" would also swallow
-    // "/api/v1/devices/<id>/capabilities" and answer it with the device *list*. It did exactly
-    // that, and the web UI crashed on the wrong shape rather than getting a clean 404.
+    // "/api/v1/devices/<id>/capabilities" and answer it with the device *list*. Every route that
+    // has a sub-route below it is registered exact for this reason.
     g_server->on(AsyncURIMatcher::exact("/api/v1/devices"), HTTP_GET,
                  [this](AsyncWebServerRequest* request) {
         context_.diagnostics->recordRestRequest();
         std::string body;
-        // At most kMaxDevices ids, which in practice is nowhere near the bound, so a refusal
-        // here means the document could not be allocated. An empty 200 would hide that behind
-        // a JSON parse error.
+        // At most kMaxDevices ids, far below the bound, so a refusal here means the document
+        // could not be allocated. An empty 200 would hide that behind a JSON parse error.
         if (!buildDevicesPayload(context_.devices->devices(), body)) {
             sendError(request, {500, "payload_too_large",
                                 "device list exceeded its bound or could not be allocated"});
@@ -565,9 +532,9 @@ bool RestApi::begin() {
 
     // /api/v1/devices/<id>[/measurements|/capabilities]
     //
-    // Prefix matching plus manual parsing rather than AsyncURIMatcher::regex: the regex
-    // matcher needs -D ASYNCWEBSERVER_REGEX, which drags std::regex into the image. That is
-    // a lot of flash and heap for three routes with one path segment.
+    // Prefix matching plus manual parsing rather than AsyncURIMatcher::regex: the regex matcher
+    // needs -D ASYNCWEBSERVER_REGEX, which drags std::regex into the image. That is a lot of
+    // flash and heap for a few routes with one variable path segment.
     g_server->on(AsyncURIMatcher::prefix("/api/v1/devices/"), HTTP_GET,
                  [this, activeDescriptor](AsyncWebServerRequest* request) {
         context_.diagnostics->recordRestRequest();
@@ -604,10 +571,9 @@ bool RestApi::begin() {
             ok = json_util::buildCapabilitiesPayload(snapshot->capabilities, body,
                                                      kMaxResponseBytes);
         } else if (sub.rfind("commands/", 0) == 0) {
-            // The read side of the POST above: whether a previously-submitted request has
-            // finished, and what happened. Not gated on the device existing having submitted
-            // it -- the queue tracks by request id alone -- but nested under the device's own
-            // path anyway, to match how it was submitted.
+            // The read side of POST /api/v1/devices/<id>/commands: whether a submitted request
+            // has finished, and what happened. The queue tracks by request id alone; the route
+            // is nested under the device's path to match how it was submitted.
             const std::string requestId = sub.substr(std::strlen("commands/"));
             if (requestId.empty()) {
                 sendError(request, {404, "not_found", "no such endpoint"});
@@ -639,8 +605,8 @@ bool RestApi::begin() {
     g_server->on("/api/v1/diagnostics", HTTP_GET, [this](AsyncWebServerRequest* request) {
         context_.diagnostics->recordRestRequest();
         std::string body;
-        // Low memory is one of the two things that make this builder refuse, and it is also
-        // what sends someone here to look. An empty 200 at that moment explains nothing.
+        // Low memory is one of the two things that make this builder refuse, and also what sends
+        // someone here to look; an empty 200 at that moment would explain nothing.
         if (!buildDiagnosticsPayload(context_.diagnostics->snapshot(), context_.bridgeInfo(),
                                      body)) {
             sendError(request, {500, "payload_too_large",
@@ -690,8 +656,7 @@ bool RestApi::begin() {
         context_.diagnostics->recordRestRequest();
         std::string body;
         // Checked, because the builder leaves `body` empty when the list does not fit, and an
-        // empty 200 is a failure dressed as a success: the client gets a JSON parse error and
-        // nothing that says why.
+        // empty 200 would reach the client as an unexplained JSON parse error.
         if (!buildDriversPayload(context_.registry->availableDrivers(), body)) {
             sendError(request, {500, "payload_too_large", "driver list exceeded its bound"});
             return;
@@ -702,10 +667,8 @@ bool RestApi::begin() {
     // Unauthenticated on purpose: it contains no secrets by construction (serializeConfig
     // omits every password), and the UI needs it to render the settings form.
     //
-    // AsyncURIMatcher::exact for the same reason /api/v1/devices needs it: a bare string URI
-    // matches "^uri(/.*)?$", so this route would otherwise swallow /api/v1/config/backup and
-    // answer a download request with the redacted settings document. The devices route learned
-    // this the hard way; the sub-routes below are why it matters here now.
+    // AsyncURIMatcher::exact, or this route would also swallow /api/v1/config/backup and answer
+    // a download request with the redacted settings document (see /api/v1/devices above).
     g_server->on(AsyncURIMatcher::exact("/api/v1/config"), HTTP_GET,
                  [this](AsyncWebServerRequest* request) {
         context_.diagnostics->recordRestRequest();
@@ -722,8 +685,7 @@ bool RestApi::begin() {
     g_server->on(
         AsyncURIMatcher::exact("/api/v1/config"), HTTP_PATCH,
         [this, authorised](AsyncWebServerRequest* request) {
-            // Auth here, not in the body handler. The body handler runs first; refusing there
-            // left this handler to fire afterwards and replace the 401 with its own error.
+            // Auth here, not in the body handler (see collectBody).
             if (!authorised(request)) {
                 releaseBody();
                 return;
@@ -747,15 +709,13 @@ bool RestApi::begin() {
 
             // Driver options are checked HERE and not in validate(): the config layer knows
             // nothing about drivers by design, and only the registry can say what a given
-            // driver accepts. Refusing at the point of saving is the last moment a mistake is
-            // still visible to whoever made it -- at boot a driver can only warn and fall back
-            // to its default, and for an option that selects a register map that fallback
-            // means quietly reading a different inverter family's registers and publishing
-            // values that look entirely plausible.
+            // driver accepts. Refusing at save time is the last moment a mistake is still
+            // visible to whoever made it: at boot a driver can only warn and fall back to its
+            // default, and for an option that selects a register map that fallback means quietly
+            // reading a different register map and publishing plausible-looking values.
             //
-            // Only the PATCH path is gated. A config already in flash is deliberately still
-            // loaded with the warn-and-fall-back behaviour: refusing it at boot would turn a
-            // bad option into an unbootable bridge.
+            // Only the PATCH path is gated. A config already in flash is still loaded with the
+            // warn-and-fall-back behaviour, or a bad option would make the bridge unbootable.
             if (const DriverDescriptor* d = lookupDriver(updated.driver.id)) {
                 DriverOptionError optionError;
                 if (!validateDriverOptions(*d, updated.driver.options, optionError)) {
@@ -767,34 +727,25 @@ bool RestApi::begin() {
             } else if (!updated.driver.id.empty() && updated.driver.id != before.driver.id) {
                 // An id naming no compiled-in driver is refused rather than stored: it leaves the
                 // bridge pointed at nothing, and it blinds the orphan cleanup above, which cannot
-                // judge options for a driver it cannot resolve. Empty stays legal -- it means
-                // "let the firmware pick the highest-priority driver".
+                // judge options for a driver it cannot resolve. Empty stays legal; it means "let
+                // the firmware pick the highest-priority driver".
                 //
                 // Only when THIS patch changes it. A stored id can become unresolvable without
-                // anyone touching it -- flashing a build that compiles that driver out is enough,
-                // which the mock env does to every real driver -- and refusing on the stored value
-                // would make every unrelated setting unsaveable, recoverable only by a factory
-                // reset. That is the same lockout this batch exists to remove; found reviewing
-                // my own fix.
+                // anyone touching it (flashing a build that compiles that driver out), and
+                // refusing on the stored value would make every unrelated setting unsaveable.
                 sendError(request, {400, "invalid_config",
                                     "driver.id: unknown driver '" + updated.driver.id + "'"});
                 return;
             }
 
-            // The same two gates for every additional device. Without them the list was the one
-            // way into the configuration that validated nothing: an unknown driver id was stored
-            // and surfaced only as a boot log line, and a typo'd register-map option fell back at
-            // boot to the DEFAULT profile -- which for a string inverter means quietly reading a
-            // hybrid's registers and publishing values that look entirely plausible. That is the
-            // exact hazard the gate above exists for; the new list walked straight past it.
+            // The same two gates for every additional device, for the same hazard as above: an
+            // unknown driver id or a typo'd register-map option would otherwise surface only at
+            // boot, as a log line and a fallback to the default profile.
             //
-            // Only when this patch actually changed the list. The comment here used to claim an
-            // entry is "only ever present because this patch sent the whole array" -- provably
-            // false: applyConfigPatch leaves the array alone when it is omitted, and there is a
-            // test asserting exactly that. So validating the merged list unconditionally meant a
-            // stored value the firmware stopped accepting -- a numeric option that only gained
-            // bounds this release -- refused every later PATCH, including ones touching nothing
-            // driver-related. Same rule as driver.id below, for the same reason.
+            // Only when this patch actually changed the list: applyConfigPatch leaves the array
+            // alone when it is omitted, so validating the merged list unconditionally would
+            // refuse every later PATCH over a stored value the firmware has since stopped
+            // accepting. Same rule as driver.id above.
             const bool extraDevicesChanged = updated.additionalDevices != before.additionalDevices;
             for (size_t i = 0; extraDevicesChanged && i < updated.additionalDevices.size(); ++i) {
                 const auto&             dev   = updated.additionalDevices[i];
@@ -839,10 +790,8 @@ bool RestApi::begin() {
 
     // Download the whole configuration as one file.
     //
-    // Admin-gated even in its redacted form, unlike GET /config. The redacted backup carries no
-    // password, but it does carry everything else in one convenient document -- and unlike the
-    // settings endpoint, which the UI must reach to render a form, nothing needs this except a
-    // human who is already signed in.
+    // Admin-gated even in its redacted form, unlike GET /config: it carries everything but the
+    // passwords in one document, and nothing needs it except a signed-in human.
     g_server->on(AsyncURIMatcher::exact("/api/v1/config/backup"), HTTP_GET,
                  [this, authorised](AsyncWebServerRequest* request) {
         if (!authorised(request)) {
@@ -851,13 +800,11 @@ bool RestApi::begin() {
         context_.diagnostics->recordRestRequest();
         const BridgeInfo info = context_.bridgeInfo();
         BackupOptions    options;
-        // Opt-in, one query parameter, and the UI makes the operator tick a box with the
-        // consequence spelled out next to it. See the note at the top of config_backup.h.
+        // Opt-in; see the SECRETS note at the top of config_backup.h.
         options.includeSecrets =
             request->hasParam("secrets") && request->getParam("secrets")->value() == "true";
         options.firmwareVersion = info.firmwareVersion;
-        // Only from a synced clock. isoUtcTimestamp refuses an implausible epoch anyway; this
-        // makes the intent visible at the call site rather than relying on that.
+        // Only from a synced clock; isoUtcTimestamp also refuses an implausible epoch.
         options.exportedAt =
             info.timeSynced ? isoUtcTimestamp(static_cast<time_t>(info.currentEpoch))
                             : std::string{};
@@ -881,17 +828,15 @@ bool RestApi::begin() {
     });
 
     // Restore, in two steps that share one implementation: ?dry_run=true previews, without it
-    // applies. Deliberately not a stored preview the confirm step then commits -- the file is
-    // parsed afresh both times, so there is no server-side session to expire, to be raced by a
-    // second browser tab, or to apply something other than what was shown.
+    // applies. The file is parsed afresh both times rather than stored between them, so there
+    // is no server-side session to expire, to be raced by a second browser tab, or to apply
+    // something other than what was shown.
     g_server->on(
         AsyncURIMatcher::exact("/api/v1/config/restore"), HTTP_POST,
         [this, authorised, crossSiteRefused](AsyncWebServerRequest* request) {
-            // The same gate as /provision, for the same reason: the setup portal also returns
-            // on an ALREADY-CONFIGURED bridge after repeated WiFi failures, and its AP is open.
-            // Gated on whether a credential exists yet, not on whether the portal happens to be
-            // up -- otherwise anyone in radio range of a bridge whose WiFi had dropped could
-            // overwrite its entire configuration with a file.
+            // The same gate as /provision, for the same reason: the open setup portal also
+            // returns on an ALREADY-CONFIGURED bridge after repeated WiFi failures, so it is gated
+            // on whether a credential exists yet, not on whether the portal is up.
             const bool portal   = context_.portalActive && context_.portalActive();
             const bool unsealed = context_.config->security.adminPassword.empty();
             if (!(portal && unsealed) && !authorised(request)) {
@@ -911,8 +856,7 @@ bool RestApi::begin() {
             const BackupResult parsed = parseConfigBackup(bodyBuffer_, contents, detail);
             releaseBody();
             if (parsed != BackupResult::Ok) {
-                // The parser's own sentence, verbatim. "Rejected" with no reason is exactly the
-                // failure this endpoint must not have: the operator is holding a file and needs
+                // The parser's own sentence, verbatim: the operator is holding a file and needs
                 // to know whether it is the wrong file, a newer one, or a damaged one.
                 sendError(request, {400, backupResultName(parsed), detail});
                 return;
@@ -922,20 +866,16 @@ bool RestApi::begin() {
             Configuration       merged = before;
             applyBackup(contents, merged);
 
-            // The file's configuration passed validate() on the way in, and the credentials
-            // merged over it came from a configuration that also passed. Checked anyway: this
-            // is the one place two validated halves are combined, and a bound that involves
-            // both would be invisible to either check on its own.
+            // Checked although both halves were validated: this is the one place they are
+            // combined, and a bound that involves both is invisible to either check alone.
             ConfigError error;
             if (!validate(merged, error)) {
                 sendError(request, invalidConfig(error));
                 return;
             }
-            // Never leave the bridge without an admin password. A redacted backup restored onto
-            // a factory-fresh board would do exactly that: it would come up on the WiFi from the
-            // file, with every mutation refused for want of a credential, and the only way back
-            // in a five-second BOOT hold. Same rule /provision enforces, and the message names
-            // the way out.
+            // Never leave the bridge without an admin password: a redacted backup restored onto
+            // a factory-fresh board would come up on the WiFi with every mutation refused, and
+            // the only way back in is a BOOT hold. Same rule /provision enforces.
             if (merged.security.adminPassword.empty()) {
                 sendError(request, {400, "password_required",
                                     "this backup carries no admin password and this bridge has "
@@ -963,10 +903,10 @@ bool RestApi::begin() {
             }
 
             std::vector<ConfigDiffEntry> diff;
-            // The setup portal lets a bridge without an admin password be restored by whoever
-            // can reach its open network. Such a bridge can still hold WiFi and MQTT passwords
-            // (PATCH clears the admin password with null), and that caller must not be told
-            // whether a password they sent matches the stored one.
+            // Without an admin password the portal lets whoever can reach its open network
+            // restore. Such a bridge can still hold WiFi and MQTT passwords (PATCH clears the
+            // admin password with null), and that caller must not be told whether a password
+            // they sent matches the stored one.
             if (!diffConfigurations(before, merged, diff, !(portal && unsealed))) {
                 sendError(request, {500, "diff_failed", "could not compare the two configurations"});
                 return;
@@ -977,8 +917,6 @@ bool RestApi::begin() {
                                 request->getParam("dry_run")->value() == "true";
             if (dryRun) {
                 std::string body;
-                // Actually asked, not inferred from the callbacks being wired -- which is what
-                // this argument used to be, making the field a report on our own plumbing.
                 const bool rollbackExists =
                     context_.hasRollback != nullptr && context_.hasRollback();
                 if (!buildRestorePreviewPayload(contents, diff, rebootRequired, rollbackExists,
@@ -992,9 +930,9 @@ bool RestApi::begin() {
             }
 
             // The undo copy is taken by the save itself, not ahead of it: stashed first, a
-            // restore that was then refused had already replaced the undo copy of the restore
-            // before it. A copy that does not fit (a full NVS) is reported, not fatal: losing
-            // the safety net is a smaller harm than refusing the operation it was for.
+            // refused restore would already have replaced the previous undo copy. A copy that does
+            // not fit (a full NVS) is reported, not fatal: losing the safety net is a smaller harm
+            // than refusing the operation it was for.
             bool rollbackStored = false;
             if (!saveAndApply(request, merged, &rollbackStored)) {
                 return;
@@ -1017,7 +955,7 @@ bool RestApi::begin() {
                size_t total) {
             std::string* body = nullptr;
             // The one route with a larger bound: a backup is the whole configuration plus an
-            // envelope, which does not fit the 4096 every other body is held to.
+            // envelope, which does not fit kMaxRequestBytes.
             collectBody(request, data, len, index, total, body, kMaxBackupBytes);
         });
 
@@ -1026,9 +964,8 @@ bool RestApi::begin() {
         if (!authorised(request)) {
             return;
         }
-        // The preview: where the undo would go, and nothing done. Answered before the rate
-        // limit rather than through it, because it changes nothing and the call it is the
-        // preview FOR follows within the second -- limited, it would make that one a 429.
+        // The preview changes nothing, so it is answered before the rate limit: the call it
+        // previews follows within the second and would otherwise get a 429.
         const bool dryRun = request->hasParam("dry_run") &&
                             request->getParam("dry_run")->value() == "true";
         if (dryRun) {
@@ -1063,15 +1000,15 @@ bool RestApi::begin() {
         context_.diagnostics->recordRestRequest();
         Configuration restored;
         if (context_.rollbackConfig == nullptr || !context_.rollbackConfig(restored)) {
-            // 404 rather than 500: by far the likeliest reason is that no restore has been done
-            // on this bridge, which is the normal state and not something to retry.
+            // 404 rather than 500: the likeliest reason is that no restore has been done on this
+            // bridge, which is the normal state and not something to retry.
             sendError(request, {404, "no_rollback",
                                 "there is no earlier configuration to go back to"});
             return;
         }
-        // rollbackConfig has already written to NVS -- it swaps the two stored blobs -- so
-        // there is deliberately no saveConfig() here. Calling one would re-serialise the same
-        // configuration over the copy that was just put in place.
+        // rollbackConfig has already written to NVS (it swaps the two stored blobs), so there is
+        // deliberately no saveConfig() here: it would re-serialise the same configuration over the
+        // copy just put in place.
         const Configuration before = *context_.config;
         context_.applyConfig(restored);
         const bool rebootRequired = configChangeRequiresReboot(before, restored);
@@ -1098,13 +1035,12 @@ bool RestApi::begin() {
     });
 
     // A write command for one device: `{"type": "...", "value": <number>}` (or "enum_value"
-    // for a mode, or neither for start/stop). Prefix matching for the same reason
-    // /api/v1/devices/<id> already needs it above: the device id is a variable path segment.
+    // for a mode, or neither for start/stop). Prefix matching because the device id is a
+    // variable path segment.
     //
-    // This can only ever accept the command FOR THE QUEUE, same as /actions/poll: the RS485
-    // task owns the bus and runs the actual transaction on its next cycle. No shipping driver
-    // accepts a command yet (every one returns Unsupported), so today this always ends in that
-    // result -- but the plumbing does not know that, and should not have to.
+    // This only ever accepts the command FOR THE QUEUE, same as /actions/poll: the RS485 task
+    // owns the bus and runs the actual transaction on its next cycle, and the outcome is read
+    // back with GET /api/v1/devices/<id>/commands/<request_id>.
     g_server->on(
         AsyncURIMatcher::prefix("/api/v1/devices/"), HTTP_POST,
         [this, authorised, rateLimited](AsyncWebServerRequest* request) {
@@ -1153,9 +1089,8 @@ bool RestApi::begin() {
             }
             std::string body;
             if (!json_util::buildCommandAcceptedPayload(*requestId, body)) {
-                // The command is genuinely enqueued at this point -- only the ack body
-                // failed to serialise. Reported as a server error rather than sending an
-                // empty 202, which would tell the caller "accepted" with no request_id to
+                // The command is enqueued at this point; only the ack body failed to serialise.
+                // A 500 rather than an empty 202, which would give the caller no request_id to
                 // poll the outcome by.
                 sendError(request, {500, "payload_too_large", "response exceeded its bound"});
                 return;
@@ -1170,11 +1105,10 @@ bool RestApi::begin() {
         });
 
     // Bridge relay control (DRM contacts). One explicit route per possible index (max 8)
-    // rather than a regex route: ESPAsyncWebServer only matches regex paths when built
-    // with ASYNCWEBSERVER_REGEX, and eight fixed strings are cheaper than that flag. The
-    // state travels in the query (?on=true|false) -- a JSON body would need the whole
-    // collectBody dance for one boolean. Admin-gated and rate-limited like every other
-    // mutation; the RelayController's gates (read-only mode, relays.enabled) decide next.
+    // rather than a regex route, which needs ASYNCWEBSERVER_REGEX (see the devices routes). The
+    // state travels in the query (?on=true|false) to avoid the collectBody dance for one
+    // boolean. After auth and the rate limit, the RelayController's gates (read-only mode,
+    // relays.enabled) decide.
     for (uint8_t relayIndex = 0; relayIndex < 8; ++relayIndex) {
         const std::string path = "/api/v1/relays/" + std::to_string(relayIndex) + "/set";
         g_server->on(path.c_str(), HTTP_POST,
@@ -1235,8 +1169,8 @@ bool RestApi::begin() {
             sendError(request, {400, "missing_parameter", "expected ?mode=<name>"});
             return;
         }
-        // Same bound as the MQTT path: mode names are short ("normal", "drm0".."drm8"),
-        // so anything empty or oversized is rejected before it is copied around.
+        // Same bound as the MQTT path: mode names are short ("normal", "drm0".."drm8"), so
+        // anything empty or oversized is rejected before it is copied around.
         const String& raw = request->getParam("mode")->value();
         if (raw.length() == 0 || raw.length() > 16) {
             sendError(request, {400, "invalid_mode", "mode names are short strings"});
@@ -1277,8 +1211,7 @@ bool RestApi::begin() {
                               request->getParam("extended")->value() == "true";
         if (!context_.requestDiscovery(extended)) {
             // Not only discovery: a capture holds the same bus, and main refuses this while one
-            // is pending or running. Saying "discovery is already in progress" while the real
-            // reason was a capture sent the operator looking at the wrong tab.
+            // is pending or running.
             sendError(request, {409, "bus_busy",
                                 "a discovery run or a capture is already using the bus"});
             return;
@@ -1287,7 +1220,7 @@ bool RestApi::begin() {
     });
 
     // The register reader. Reads only (0x03/0x04), so read_only_mode does not apply; it is
-    // still behind the API key, because it takes a poll slot and talks on the bus.
+    // still admin-gated, because it takes a poll slot and talks on the bus.
     g_server->on("/api/v1/actions/read-registers", HTTP_POST,
                  [this, authorised, rateLimited](AsyncWebServerRequest* request) {
         if (!authorised(request) || rateLimited(request)) {
@@ -1380,7 +1313,7 @@ bool RestApi::begin() {
         request->send(200, kJson, body.c_str());
     });
 
-    // The kept fault frames. A read of RAM, no bus: same terms as the driver-query report above.
+    // The kept fault frames: a read of RAM, no bus.
     g_server->on(AsyncURIMatcher::exact("/api/v1/fault-frames"), HTTP_GET,
                  [this](AsyncWebServerRequest* request) {
         context_.diagnostics->recordRestRequest();
@@ -1397,18 +1330,14 @@ bool RestApi::begin() {
     });
 
     // Bus capture, in either of its two modes: `passive` for a device discovery could not name,
-    // `driver` for one we already talk to. Every parameter travels in the query: they are a
-    // handful of numbers and two enums, and a JSON body would need the whole collectBody dance
-    // for that.
+    // `driver` for one we already talk to. Every parameter travels in the query: a handful of
+    // numbers and two enums.
     g_server->on("/api/v1/actions/capture", HTTP_POST,
                  [this, authorised, rateLimited](AsyncWebServerRequest* request) {
         if (!authorised(request) || rateLimited(request)) {
             return;
         }
-        // Every bound and every refusal lives in parseCaptureRequest, which is compiled on the
-        // host and has tests. This file is inside `#if defined(ESP32)`, so anything written
-        // inline here can only ever be verified by reading it.
-        //
+        // Every bound and every refusal lives in parseCaptureRequest, which is host-tested.
         // `value()` returns a reference owned by the request, so the pointer stays good for the
         // whole call.
         const rest::QueryParam param = [request](const char* name) -> const char* {
@@ -1420,13 +1349,9 @@ bool RestApi::begin() {
             return;
         }
 
-        // The capability check comes AFTER validation now, and asks about the mode that was
-        // actually requested. It used to be one unconditional check of requestCapture ahead of
-        // everything -- which answered "this build cannot capture" to a driver-mode request on a
-        // hypothetical build that had the driver hook and not the passive one. Unreachable
-        // today, since main wires both at the same place, but it was checking the wrong
-        // capability. The cost of the reorder is that a malformed request to a build with no
-        // capture support now gets 400 rather than 404, which describes it at least as well.
+        // The capability check asks about the mode that was requested, so it comes after
+        // validation. A malformed request to a build with no capture support gets 400 rather
+        // than 404.
         const bool available = parsed.driverMode ? context_.requestDriverCapture != nullptr
                                                  : context_.requestCapture != nullptr;
         if (!available) {
@@ -1453,11 +1378,7 @@ bool RestApi::begin() {
     });
 
     // AsyncURIMatcher::exact: a bare string URI matches ^uri(/.*)?$, so without it this route
-    // would also answer /api/v1/capture/driver -- always with the PASSIVE report, hiding the
-    // driver capture behind it.
-    //
-    // The note above /api/v1/devices already told this story about a different route. Adding a
-    // subpath under a bare-string route is the trap; making the parent exact is the fix.
+    // would also answer /api/v1/capture/driver, always with the PASSIVE report.
     g_server->on(AsyncURIMatcher::exact("/api/v1/capture"), HTTP_GET,
                  [this](AsyncWebServerRequest* request) {
         context_.diagnostics->recordRestRequest();
@@ -1473,16 +1394,11 @@ bool RestApi::begin() {
         request->send(200, kJson, body.c_str());
     });
 
-    // Its own route rather than a mode on the one above, because the two reports are not the
-    // same document: every frame here carries a direction and the rule that ended it, and the
-    // summary counts requests against replies. One route would have to decide which of two
-    // independent last-reports to hand back, and a consumer would have to branch on a mode field
-    // anyway -- with half the fields absent, which reads as missing data rather than as a
-    // different kind of report.
-    //
-    // Exact, like its parent above and for the same reason. This route only ever answers one
-    // URL, and a bare string here would put the next subpath somebody adds beneath it into the
-    // same trap this pair just came out of.
+    // Its own route rather than a mode on the one above, because the two reports are different
+    // documents: every frame here carries a direction and the rule that ended it, and the
+    // summary counts requests against replies. One route would also have to pick which of two
+    // independent last-reports to return. Exact, like its parent, so a later subpath cannot be
+    // swallowed by it.
     g_server->on(AsyncURIMatcher::exact("/api/v1/capture/driver"), HTTP_GET,
                  [this](AsyncWebServerRequest* request) {
         context_.diagnostics->recordRestRequest();
@@ -1519,12 +1435,10 @@ bool RestApi::begin() {
     // OTA. Authenticated, size-checked, and the image magic is verified before a single byte
     // reaches the inactive partition. The running image stays bootable until Update.end()
     // succeeds -- that is what the dual-app partition table is for.
-    // The completion handler below always runs once the body is parsed, even when the
-    // upload callback already answered with 401/409/a specific write error. send() replaces
-    // any previously stored response, so an unconditional g_ota.end() here used to overwrite
-    // the real error with a generic "not_finished" -- which also broke the UI's 401 retry.
-    // A per-request marker in _tempObject (freed by the library with the request) records
-    // that a definitive error response was already stored.
+    // The completion handler below always runs once the body is parsed, even when the upload
+    // callback already answered with 401/409/a specific write error, and send() replaces any
+    // previously stored response. A per-request marker in _tempObject (freed by the library
+    // with the request) records that a definitive error response was already stored.
     g_server->on(
         "/api/v1/ota", HTTP_POST,
         [this, authorised](AsyncWebServerRequest* request) {
@@ -1532,12 +1446,12 @@ bool RestApi::begin() {
                 return;  // the upload callback already stored the specific error response
             }
             // Gated here as well as in the upload callback, because the two run on different
-            // conditions. handleUpload is reached ONLY from the multipart parser (verified in
-            // ESPAsyncWebServer 3.12.1: WebRequest.cpp guards it behind _isMultipart), so a POST
-            // with an empty or non-multipart body never runs the upload callback -- and therefore
-            // never ran authorised() -- yet still lands here. Unguarded, that let anyone on the
-            // LAN call end() on an admin's in-flight image: a failed verify destroys the update,
-            // and a complete one flips the boot partition and reboots.
+            // conditions. handleUpload is reached ONLY from the multipart parser (ESPAsyncWebServer
+            // 3.12.1, WebRequest.cpp: guarded by _isMultipart), so a POST with an empty or
+            // non-multipart body never runs the upload callback, and therefore never authorised(),
+            // yet still lands here. Unguarded, anyone on the LAN could call end() on an admin's
+            // in-flight image: a failed verify destroys the update, and a complete one flips the
+            // boot partition and reboots.
             if (!authorised(request)) {
                 return;  // authorised() stored the 401
             }
@@ -1548,14 +1462,11 @@ bool RestApi::begin() {
                 sendError(request, {400, ota::otaResultName(result), g_ota.lastError()});
                 return;
             }
-            // end() only flips the boot partition; without this the response promised
-            // "rebooting" while the old image kept running until someone power-cycled.
+            // end() only flips the boot partition; the reboot is what starts the new image.
             // Deferred like every other reboot so the response still reaches the client.
             context_.requestReboot();
             // The digest of what was actually written, so the caller can record what it
-            // installed rather than what it hoped it was sending. Also the only thing that
-            // distinguishes "verified against the release" from "we took your word for it":
-            // an upload with no expected hash still gets one back.
+            // installed. An upload with no expected hash still gets one back.
             std::string body = "{\"status\":\"ok\",\"rebooting\":true,\"sha256\":\"" +
                                g_ota.writtenSha256() + "\"}";
             request->send(200, kJson, body.c_str());
@@ -1573,13 +1484,12 @@ bool RestApi::begin() {
                     failed();  // authorised() stored the 401
                     return;
                 }
-                // The board the image was built for, checked against this one. All three
-                // images start with the same magic byte, so nothing else in this path could
-                // tell a Relay-6CH image from an RS485-CAN one -- and the wrong one boots
-                // happily on the wrong pins, which the rollback net does NOT catch because
-                // the bridge looks healthy. A metadata check, not a property of the binary:
-                // it stops the realistic accident (a stale link, a UI bug), not a determined
-                // client sending whatever it likes.
+                // The board the image was built for, checked against this one. All firmware
+                // images start with the same magic byte, so nothing else in this path could tell
+                // a Relay-6CH image from an RS485-CAN one, and the wrong one boots happily on the
+                // wrong pins without tripping the rollback. A metadata check, not a property of
+                // the binary: it stops the realistic accident (a stale link, a UI bug), not a
+                // determined client.
                 if (request->hasParam("board")) {
                     const std::string want = request->getParam("board")->value().c_str();
                     const std::string have = context_.bridgeInfo().boardId;
@@ -1604,12 +1514,10 @@ bool RestApi::begin() {
                     failed();
                     return;
                 }
-                // A client that vanishes mid-upload (WiFi drop, phone sleep, closed tab)
-                // never delivers a final chunk; without this the update stayed `running`
-                // forever and every later OTA attempt got 409 until a manual reboot --
-                // silently defeating remote recovery. After a normal
-                // completion the disconnect still fires, but running() is false by then
-                // and abort() is a no-op.
+                // A client that vanishes mid-upload (WiFi drop, phone sleep, closed tab) never
+                // delivers a final chunk, and the update would stay `running` with every later
+                // attempt answering 409 until a reboot. After a normal completion the
+                // disconnect still fires, but running() is false by then and abort() is a no-op.
                 request->onDisconnect([] {
                     if (g_ota.running()) {
                         g_ota.abort();
@@ -1632,8 +1540,8 @@ bool RestApi::begin() {
         }
         context_.diagnostics->recordRestRequest();
         if (context_.clearCoredump == nullptr || !context_.clearCoredump()) {
-            // 404, not 500: by far the likeliest reason is that there is nothing stored, which
-            // is the normal state and not an error the caller should retry.
+            // 404, not 500: the likeliest reason is that nothing is stored, which is the normal
+            // state and not an error the caller should retry.
             sendError(request, {404, "no_coredump", "no crash dump is stored"});
             return;
         }
@@ -1659,9 +1567,8 @@ bool RestApi::begin() {
 
 #if ENABLE_PROMETHEUS
     g_server->on("/metrics", HTTP_GET, [this](AsyncWebServerRequest* request) {
-        // Every polled device, each with its own `device` label -- not the first one. The
-        // handles are held for the whole render: DeviceMetrics keeps a raw pointer into each
-        // snapshot.
+        // Every polled device, each with its own `device` label. The handles are held for the
+        // whole render: DeviceMetrics keeps a raw pointer into each snapshot.
         const auto                                ids = context_.devices->devices();
         std::vector<StateHandle>                  held;
         std::vector<prometheus::DeviceMetrics>    devices;
@@ -1736,8 +1643,8 @@ bool RestApi::collectBody(AsyncWebServerRequest*, const uint8_t*, size_t, size_t
     return false;
 }
 bool RestApi::bodyAlreadyAnswered(AsyncWebServerRequest*) { return false; }
-// No server, so no body ever arrives -- and nothing on this build calls it. Stubbed for the
-// same reason as its neighbours: the header declares one class for both builds.
+// No server, so no body ever arrives. Stubbed because the header declares one class for both
+// builds.
 bool RestApi::bodyMissing(AsyncWebServerRequest*, const char*) { return true; }
 
 void RestApi::releaseBody() {
@@ -1745,8 +1652,6 @@ void RestApi::releaseBody() {
     bodyRejected_ = nullptr;
     bodyBuffer_.clear();
 }
-// No routes on this build, so nothing reaches these. Stubbed for the same reason as their
-// neighbours: the header declares one class for both builds.
 bool RestApi::applyBodyTo(AsyncWebServerRequest*, Configuration&, const DriverLookupFn&) {
     return false;
 }

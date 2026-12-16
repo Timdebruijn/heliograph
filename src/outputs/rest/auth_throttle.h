@@ -3,9 +3,9 @@
 // Slows down guessing the admin password.
 //
 // The admin password is the only thing between a LAN host and every mutating route: settings,
-// OTA, factory reset, and with control allowed the relays and inverter setpoints. Nothing
-// counted failed attempts, so a script could try passwords as fast as the ESP32 answers, and the
-// open setup AP the bridge raises after a WiFi outage put that within radio range too.
+// OTA, factory reset, and with control allowed the relays and inverter setpoints. Without a
+// limit a script could try passwords as fast as the ESP32 answers, and the open setup AP the
+// bridge raises after a WiFi outage puts that within radio range too.
 //
 // Two limits, both in RAM (a reboot clears them):
 //

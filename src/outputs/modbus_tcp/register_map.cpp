@@ -25,29 +25,17 @@ RegisterMap::RegisterMap() {
     for (size_t i = 0; i < kRegisterCount; ++i) {
         registers_[i] = kInvalidU16;
     }
-    // ...except the validity bitmap, where 0xFFFF means the exact opposite: every bit SET, i.e.
-    // "all of this is valid". The fill above therefore announced that a map full of NaN was
-    // trustworthy. publishMeasurement() promises the two signals always agree so a client can
-    // use whichever it can handle, and before the first poll -- at boot, or all night on an
-    // inverter that never answers -- they disagreed completely. A PLC or EVCC that trusts the
-    // bit and cannot represent NaN would record garbage as a real reading, which is precisely
-    // what the sentinel design exists to prevent.
-    //
-    // Cleared rather than set: unknown-until-proven is the safe direction, and it also zeroes
-    // the reserved bits past the defined ValidityBit range, which setValidity() never touches
-    // and which otherwise read as 1 forever.
+    // ...except the validity bitmap, where 0xFFFF means the opposite: every bit SET, i.e.
+    // "all of this is valid". publishMeasurement() promises the bitmap and the NaN sentinel
+    // always agree, so the bitmap starts cleared. That also zeroes the reserved bits past the
+    // defined ValidityBit range, which setValidity() never touches.
     for (size_t i = 0; i < reg::kValidityBitmapRegisters; ++i) {
         registers_[reg::kValidityBitmap + i] = 0;
     }
-    // Same inversion, same reasoning, on every other register where all-ones reads as an
-    // assertion rather than as "unknown". A first version of this fix did only the bitmap;
-    // review pointed out that the flags, the capability bitmaps and the identity strings tell
-    // the same lie, and for longer. refresh() updates a map only for a device that started, so
-    // on a bridge with no driver selected, or one whose
-    // inverter never answered, this is not a boot-time window of a few hundred milliseconds --
-    // it is what a Modbus client reads for the entire uptime: data_valid true, inverter_online
-    // true, and a capability bitmap claiming the driver can write all 64 channels while
-    // driver_read_only reads true in the same breath.
+    // Same inversion for every other register where all-ones reads as an assertion rather than
+    // as "unknown": the flags, the capability bitmaps and the identity strings. The map is only
+    // updated for a device that started, so on a bridge with no driver, or an inverter that
+    // never answers, a client reads these initial values for the whole uptime.
     writeU16(reg::kBridgeOnline, 0);
     writeU16(reg::kInverterOnline, 0);
     writeU16(reg::kDataValid, 0);
@@ -60,8 +48,8 @@ RegisterMap::RegisterMap() {
         writeU16(static_cast<uint16_t>(reg::kCapabilitiesRead + i), 0);
         writeU16(static_cast<uint16_t>(reg::kCapabilitiesWrite + i), 0);
     }
-    // Identity strings: NUL-padded empty, which writeString() documents as unambiguously
-    // "unknown". 0xFF bytes are neither empty nor printable.
+    // Identity strings: NUL-padded empty, which writeString() treats as "unknown". 0xFF bytes
+    // are neither empty nor printable.
     writeString(reg::kManufacturer, {}, 16);
     writeString(reg::kModel, {}, 16);
     writeString(reg::kSerialNumber, {}, 16);
@@ -146,13 +134,6 @@ void RegisterMap::publishMeasurement(const DeviceState& state, const char* id, u
     const auto* m = state.measurements.find(id);
     // Unsupported by this driver, never read, or gone stale -> NaN plus a cleared bit. Both
     // signals always agree, so a client can use whichever it can handle.
-    //
-    // `m->supported` is strictly redundant here: MeasurementSet guarantees an unsupported
-    // channel is never valid (declareUnsupported clears valid, and set() refuses values on
-    // one), and Modbus renders both cases as NaN regardless. It is kept as depth, but be
-    // aware it is not load-bearing -- removing it breaks no test, because it cannot change
-    // the output. In MQTT and discovery the same flag *is* load-bearing, since there the
-    // difference is a key or an entity existing at all.
     const bool usable = publishable(m);
     writeFloat(address, usable ? m->value : 0.0, usable);
     setValidity(bit, usable);
@@ -266,11 +247,8 @@ void RegisterMap::update(const DeviceState& state, const BridgeInfo& bridge,
     static const ValidityBit kMpptPowerBit[] = {
         ValidityBit::DcMppt1Power, ValidityBit::DcMppt2Power, ValidityBit::DcMppt3Power,
         ValidityBit::DcMppt4Power, ValidityBit::DcMppt5Power};
-    // All SIX arrays, not just the first. The loop below indexes every one of them with the same
-    // `i`, so a mismatch in any of them is either an out-of-bounds read or -- worse, because it
-    // compiles and runs -- a string's value paired with another string's validity bit. An earlier
-    // version asserted only on kMpptVoltage while its comment claimed to guard "the list", which
-    // left five of the six unguarded.
+    // All six arrays are checked: the loop below indexes each with the same `i`, so a mismatch
+    // is an out-of-bounds read or one string's value paired with another string's validity bit.
     static_assert(sizeof(kMpptVoltage) / sizeof(kMpptVoltage[0]) == reg::kMaxMpptSlots,
                   "one id per published MPPT slot: a shorter list silently drops a string, a "
                   "longer one writes over the battery block at register 300");
@@ -339,14 +317,13 @@ void RegisterMap::update(const DeviceState& state, const BridgeInfo& bridge,
     writeU32(reg::kPollFailureTotal, diagnostics.pollFailureTotal);
     writeU32(reg::kChecksumErrors, diagnostics.checksumErrorTotal);
     writeU32(reg::kRs485Timeouts, diagnostics.rs485TimeoutTotal);
-    // Never 0 on wifi-down: 0 dBm reads as a perfect connection. Sentinel instead, exactly as
-    // kSecondsSincePoll above -- a client must be able to tell "unknown" from a real reading.
+    // Never 0 on wifi-down: 0 dBm reads as a perfect connection. Sentinel instead, as for
+    // kSecondsSincePoll above.
     //
     // Known, accepted ambiguity: the all-ones sentinel is bit-identical to a signed -1, so a
-    // CONNECTED reading of exactly -1 dBm would be indistinguishable from "no wifi". Left as
-    // is on purpose -- -1 dBm is not a physically reachable RSSI (real values run -30..-100),
-    // and moving the sentinel would break every existing Modbus client that already tests for
-    // 0xFFFF. JSON outputs have no such ambiguity; they publish null.
+    // connected reading of exactly -1 dBm would look like "no wifi". Kept on purpose: -1 dBm is
+    // not a realistic RSSI, and every client tests for the all-ones sentinel. JSON outputs
+    // publish null.
     writeI32(reg::kWifiRssi,
              bridge.wifiConnected ? bridge.wifiRssiDbm : static_cast<int32_t>(kInvalidU32));
     writeU32(reg::kBridgeUptime, bridge.uptimeSeconds);
@@ -356,8 +333,7 @@ void RegisterMap::update(const DeviceState& state, const BridgeInfo& bridge,
     writeU32(reg::kDiagFreeHeap, bridge.freeHeapBytes);
     writeU32(reg::kDiagMinFreeHeap, bridge.minFreeHeapBytes);
     writeU16(reg::kDiagResetReason, bridge.resetReason);
-    // Same rule, and this one used to not even check the flag -- it published the last known
-    // RSSI after a disconnect, a stale-but-plausible non-zero value.
+    // Same rule as kWifiRssi above (int16 bits; 0xFFFF = not connected).
     writeU16(reg::kDiagWifiRssi,
              bridge.wifiConnected ? static_cast<uint16_t>(bridge.wifiRssiDbm) : kInvalidU16);
     writeU32(reg::kDiagWifiReconnect, diagnostics.wifiReconnectTotal);

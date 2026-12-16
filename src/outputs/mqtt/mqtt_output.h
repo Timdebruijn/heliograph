@@ -9,11 +9,6 @@
 // MQTT is optional and failure here is contained: if the broker is gone, polling, Modbus TCP
 // and REST carry on untouched. That is an acceptance criterion, not a nicety.
 //
-// VERIFIED ON HARDWARE against Mosquitto 7.1.0: connect with credentials, LWT,
-// discovery, state publishing and the reconnect back-off. Two seam bugs were only found by
-// running: connect() reporting the *attempt* as success (back-off never armed, ~3.5
-// attempts/s), and the pointer-lifetime bug at clientId_ below (client id read from freed
-// heap; broke only after a config change reshuffled the heap).
 
 #pragma once
 
@@ -62,19 +57,12 @@ public:
         DeviceId           id;
         const DeviceState* state;
         /// True for the device that keeps the bridge-scoped topics and unique ids. Decided by
-        /// the caller from the CONFIGURED order, not by arrival: keying it on "first one seen"
-        /// meant that a boot where device 1 failed to start handed device 2 its topics, its
-        /// entities and its recorder history. At most one, possibly none.
+        /// the caller from the CONFIGURED order, not by arrival, so a boot where device 1 fails
+        /// to start does not hand device 2 its topics, entities and recorder history. At most
+        /// one, possibly none.
         bool primary;
 
-        /// Spelled out rather than aggregate-initialised, and with no default on `primary`, so
-        /// that omitting it does not compile.
-        ///
-        /// It shipped omitted. The field was added with a default of false and the caller was
-        /// never updated, so every device -- including the first -- took the device-scoped
-        /// topics, and the back-compat guarantee the whole design rests on was quietly not in
-        /// force. `{id, state}` still compiled and still meant something reasonable, which is
-        /// exactly why nothing caught it.
+        /// Spelled out, with no default on `primary`, so that omitting it does not compile.
         DeviceView(DeviceId deviceId, const DeviceState* deviceState, bool isPrimary)
             : id(std::move(deviceId)), state(deviceState), primary(isPrimary) {}
     };
@@ -86,14 +74,12 @@ public:
     /// 3.1.1 (the protocol espMqttClient speaks) the broker sets the retain flag on a delivery
     /// only when it replays a stored message to a NEW subscription; a live publish reaches an
     /// existing subscriber with the flag cleared, even when the publisher set it. So a retained
-    /// `drm1` on `drm/set` still acts once, when it reaches a connected bridge, and is then
-    /// never replayed (one published while the bridge was offline is therefore lost): not
-    /// after a reboot, not on a reconnect, not when a gate reopens and the topic is subscribed
-    /// again. Before this, every one of those replayed it, and a board whose failsafe is
-    /// "boot = all released" (docs/drm.md) curtailed again seconds after boot, on a command
-    /// nobody had sent since.
+    /// `drm1` on `drm/set` still acts once, when it reaches a connected bridge, and is never
+    /// replayed (one published while the bridge was offline is lost): not after a reboot, not
+    /// on a reconnect, not when a gate reopens and the topic is subscribed again. Replaying it
+    /// would re-curtail a board whose failsafe is "boot = all released" (docs/drm.md).
     ///
-    /// Fragmented messages are refused as before: these payloads are far below one fragment.
+    /// Fragmented messages are refused: these payloads are far below one fragment.
     /// Static and outside the ESP32 build so the rule is testable on the host.
     static bool isLiveCommand(bool retained, size_t index, size_t len, size_t total);
 
@@ -110,20 +96,18 @@ public:
     /// state, identity and capabilities, and every Home Assistant discovery config it could have
     /// published there.
     ///
-    /// Retained messages outlive the device that sent them. Because availability is
-    /// bridge-scoped -- deliberately, so a sleeping inverter does not vanish at night -- an
-    /// orphaned entity does not go "unavailable"; it reports ONLINE forever, showing whatever
-    /// it last read, and anything summing the inverters keeps counting it.
+    /// Retained messages outlive the device that sent them. Availability is bridge-scoped
+    /// (so a sleeping inverter does not vanish at night), so an orphaned entity never goes
+    /// "unavailable": it reports ONLINE forever with its last reading.
     ///
     /// Device-scoped ONLY, and takes no `primary` flag by design: the bridge-scoped tree always
     /// has a live or incoming owner, and clearing it would delete that owner's entities. Which
     /// devices qualify is decided by mqtt::devicesToForget(), which is host-testable; this is
     /// not.
     ///
-    /// Empty retained payloads are how Home Assistant is told to forget an entity -- the same
-    /// mechanism the relay switches already use when the feature is disabled. The topics are
-    /// enumerated from the canonical measurement ids rather than from the device's state,
-    /// because by the time this runs there is no state: the device is gone.
+    /// An empty retained payload tells Home Assistant to forget an entity. The topics are
+    /// enumerated from the canonical measurement ids, not from the device's state, because the
+    /// device is gone and has none.
     ///
     /// Returns false if any publish was refused (link down, outbox out of memory). The caller
     /// must not record the device as forgotten in that case -- nothing else remembers it.
@@ -171,7 +155,7 @@ public:
     /// Looks up the real outcome of a request id once rs485Task has actually processed it. The
     /// SAME function RestContext::commandOutcome reads from -- both transports observe the one
     /// CommandQueue. loop() polls this for whichever channel is awaiting a result and, once it
-    /// resolves, publishes it to that channel's commandResult() topic (see loop()'s own note).
+    /// resolves, publishes it to that channel's commandResult() topic.
     using CommandOutcomeFn = std::function<std::optional<DispatchOutcome>(
         const std::string& deviceId, const std::string& requestId)>;
     void setCommandOutcomeProvider(CommandOutcomeFn provider) {
@@ -197,27 +181,22 @@ private:
         bool stateRefusalLogged = false;
     };
 
-    /// publish() whose refusals are counted. Every publish in this class goes through it --
-    /// see the definition for why discarding the return value was hiding a real failure mode.
+    /// publish() whose refusals are counted. Every publish in this class goes through it.
     bool publishTracked(const char* topic, uint8_t qos, bool retain, const char* payload);
 
     Channel& channelFor(const DeviceView& view, const BridgeInfo& bridge);
 
     /// Both return whether every publish they attempted actually left -- discovery's entities
     /// specifically, not availability/identity/capabilities, which loop() does not gate on.
-    /// A caller that ignores the return and commits its bookkeeping anyway is exactly the bug
-    /// this guards against: a refusal from the memory guard looked identical
-    /// to a delivered announcement, so a channel could mark itself "discovery done" while Home
-    /// Assistant never got the entities -- and, since the signature would already match on the
-    /// next tick, nothing would ever retry short of an actual reconnect.
+    /// A caller must not commit its bookkeeping on a refused publish: the channel would mark
+    /// "discovery done" while Home Assistant never got the entities, and since the signature
+    /// would already match on the next tick, nothing would retry short of a reconnect.
     bool onConnected(Channel& channel, const DeviceState& state, const BridgeInfo& bridge);
     /// The bridge's own announcement: availability `online` and the bridge diagnostic and
     /// relay/DRM discovery entities. Once per connection (and again after a relay enable/role
-    /// change), owned by NO device. It used to ride on the primary device's channel, so a bridge whose
-    /// first configured inverter failed to start -- or a relay board with none -- never said
-    /// `online`, never announced its relay switches and DRM select, and (with no device at all)
-    /// never subscribed to the topics that move them (that half is subscribeBridge()). True when
-    /// every publish was accepted; loop() retries until then.
+    /// change), owned by NO device, so a bridge whose inverters failed to start, or a relay
+    /// board with none, still announces itself. True when every publish was accepted; loop()
+    /// retries until then.
     bool announceBridge(const BridgeInfo& bridge);
     /// The relay/DRM command subscriptions, once per connection. Apart from announceBridge() so a
     /// relay role change re-announces the entities without re-subscribing: every SUBSCRIBE makes
@@ -233,20 +212,15 @@ private:
     std::vector<Channel> channels_;
     /// Guards channels_'s STRUCTURE (channelFor()'s push_back can reallocate it) and each
     /// Channel's pendingCommandRequestId. Both are touched from two tasks: loop() and
-    /// channelFor() run on whatever task calls loop() (rs485Task), onMessage's new command
-    /// handling runs on espMqttClient's own task -- the same task boundary resyncRequested_
-    /// and relayAckRequested_ already guard against, but those are lone bools; a vector and a
-    /// string need a mutex, not an atomic. Every OTHER Channel field (topics, uniqueBase,
-    /// throttle, discoveryPublished, discoveredSignature) stays single-task (only loop()/
-    /// channelFor() ever touch them), so nothing else needs to take this lock.
+    /// channelFor() run on the task that calls loop() (rs485Task), onMessage's command handling
+    /// on espMqttClient's own task. A vector and a string need a mutex, not an atomic. Every
+    /// OTHER Channel field stays single-task (only loop()/channelFor() touch it), so nothing
+    /// else takes this lock.
     std::mutex channelsMutex_;
 
     // espMqttClient's setClientId/setWill/setServer/setCredentials store the POINTER, not a
-    // copy (MqttClientSetup.h: `_clientId = clientId;`). Every string handed to them must
-    // therefore live as long as this object. Passing bridge.bridgeId.c_str() straight through
-    // worked only while the freed temporary happened to keep its bytes; a config change that
-    // reshuffled the heap turned the client id into garbage and the broker refused it with
-    // "client identifier not valid".
+    // copy (MqttClientSetup.h: `_clientId = clientId;`), so every string handed to them must
+    // live as long as this object.
     std::string clientId_;
     std::string willTopic_;
 
@@ -278,7 +252,7 @@ private:
     uint8_t        relayCount_ = 0;  ///< copied at begin() for topic parsing in the callback
     /// Set by onMessage (MQTT task) on EVERY received relay command, consumed by loop().
     /// Without it a refused or no-op command changes no state, nothing gets published, and
-    /// the Home Assistant switch stays stuck "switching" instead of snapping back
+    /// the Home Assistant switch stays stuck "switching" instead of snapping back.
     /// Atomic: two tasks touch it.
     std::atomic<bool> relayAckRequested_{false};
     /// Relay ack-state tracking: force a publish on connect and on every mask/enabled
@@ -309,41 +283,26 @@ inline constexpr uint32_t kMinFreeBlockBytes = 16384;
 /// flag cannot reach it -- reading std::max(ESP.getMaxAllocHeap(), ESP.getMaxAllocPsram()). A
 /// publish is ~100-200 bytes, far under SPIRAM_MALLOC_ALWAYSINTERNAL (4096), so malloc serves
 /// it from INTERNAL SRAM; but on a board with 8 MB of mostly-idle PSRAM that max() reports
-/// megabytes and the guard never fires. The board with NO PSRAM is therefore the only one where
-/// the library's own safety net works, and the two with more memory are the ones that can
-/// exhaust internal SRAM with the failure counter reading zero throughout (audit F5,
-/// docs/audit-2026-07-29.md).
+/// megabytes and the guard never fires (audit F5, docs/audit-2026-07-29.md).
 ///
-/// This applies the same 16 KB intent to the pool the allocation actually comes from, on every
-/// variant, without forking the dependency. Pure, and takes the figure as an argument, so the
-/// decision is host-tested; only the caller reaches for ESP.getMaxAllocHeap().
+/// This applies the same 16 KB threshold to the pool the allocation actually comes from, on
+/// every variant, without forking the dependency. Pure, and takes the figure as an argument, so
+/// the decision is host-tested; only the caller reaches for ESP.getMaxAllocHeap().
 ///
-/// The trade-off, stated because it is real: under transient pressure from something else --
-/// e.g. the dashboard reload storm the audit measured on the 6CH -- publishes are refused
-/// rather than queued. Measurements self-heal, because every poll cycle republishes them. A
-/// one-shot discovery message does not self-heal on its own, but loop() now retries the whole
-/// announcement on the next tick when a refusal happens (see onConnected/publishDiscovery).
-/// Accepted: at this threshold
-/// the alternative is risking the allocation that takes the device down, and a refusal is
-/// counted where an exhaustion is silent.
+/// Under transient memory pressure publishes are refused rather than queued. Measurements
+/// self-heal, because every poll cycle republishes them; a refused discovery message is
+/// retried by loop() on the next tick (see onConnected/publishDiscovery). A refusal is counted
+/// where an exhaustion is silent.
 ///
-/// UNVERIFIED under real load, and worth stating: the audit's reload-storm figure
-/// (a 93 KB dip on the 6CH, docs/audit-2026-07-29.md) is ESP.getMinFreeHeap() -- total free
-/// heap's since-boot low-water mark -- not ESP.getMaxAllocHeap(), the largest CONTIGUOUS block
-/// this guard actually reads. The two diverge under fragmentation (the same report shows
-/// 78 744 B min-free next to a 102 388 B largest block in one snapshot), and nobody has
-/// captured the largest-block figure specifically during that storm on any variant. The 16 KB
-/// threshold is therefore validated against the resting figure (90 100 B measured, comfortably
-/// above it), not against a load transient in the metric that matters here.
+/// The 16 KB threshold is validated against the resting figure of the largest contiguous block
+/// (90 100 B measured), not under load: the audit's reload-storm dip (93 KB on the 6CH) is
+/// ESP.getMinFreeHeap(), total free heap's low-water mark, which can diverge from the largest
+/// block under fragmentation.
 ///
-/// Cost, asked about and not free: ESP.getMaxAllocHeap() -> heap_caps_get_largest_free_block()
-/// walks the internal heap's free-block bookkeeping under the heap lock, once per publish --
-/// dozens of times per loop() tick on a four-device board. Not cached across a tick on
-/// purpose: publishTracked() is also called from forgetDevice(), reached from the REST task
-/// rather than loop()'s, and a cache shared across tasks needs the same synchronisation care
-/// as every other cross-task field in this class (resyncRequested_, relayAckRequested_) for a
-/// saving nobody has shown matters yet. Per the project's own rule, that trade avoids adding
-/// complexity for a cost that is real but not demonstrated to be a problem.
+/// ESP.getMaxAllocHeap() walks the internal heap's free-block bookkeeping under the heap lock,
+/// once per publish. It is not cached across a tick because publishTracked() is also called
+/// from onMessage on espMqttClient's own task, and a cache shared across tasks needs
+/// synchronisation for a saving nobody has shown matters.
 inline bool refusePublishForMemory(uint32_t largestFreeBlockBytes) {
     return largestFreeBlockBytes < kMinFreeBlockBytes;
 }

@@ -65,14 +65,12 @@ const char* stateClassFor(MeasurementType type) {
 
 /// Display precision, in decimals, or -1 for "let Home Assistant decide".
 ///
-/// Home Assistant assigns a per-device-class default to most sensors -- power 0, voltage 0,
-/// current 2, energy 2, temperature 1 -- but NOT to the battery device_class, so a raw
-/// 74.54152672 % went straight to the dashboard while every other tile was already rounded.
-/// This closes that gap and, by stating the intent for every type, stops the appearance from
-/// depending on which Home Assistant version happens to be running.
+/// Home Assistant assigns a per-device-class default to most sensors, but NOT to the battery
+/// device_class. Stating the precision for every type closes that gap and keeps the appearance
+/// independent of the Home Assistant version.
 ///
-/// This is display only. Home Assistant keeps the full-resolution value for history and the
-/// energy dashboard; nothing here rounds what the bridge actually measured.
+/// Display only: Home Assistant keeps the full-resolution value for history and the energy
+/// dashboard.
 int displayPrecisionFor(MeasurementType type) {
     switch (type) {
         case MeasurementType::Power:          return 0;
@@ -90,14 +88,11 @@ int displayPrecisionFor(MeasurementType type) {
     return -1;
 }
 
-/// Turns "ac.phase_l1.voltage" into "AC Phase L1 Voltage" when the driver gave no name.
 /// Escapes a label for embedding in a single-quoted Jinja string literal.
 ///
-/// The labels come from our own profile TOMLs rather than from user input, so this is not a
-/// security boundary -- it is a correctness one. A label containing an apostrophe ("Grid & Gen's
-/// mode") would terminate the literal early, and Home Assistant would accept the resulting
-/// template, render an entity, and silently send nothing when it was used. A quietly inert
-/// control is worse than a rejected one.
+/// The labels come from our own profile TOMLs rather than from user input, so this is a
+/// correctness measure, not a security boundary: a label containing an apostrophe would end the
+/// literal early, and Home Assistant would accept the template but silently send nothing.
 std::string escapeSingleQuotes(const std::string& in) {
     std::string out;
     out.reserve(in.size());
@@ -110,6 +105,7 @@ std::string escapeSingleQuotes(const std::string& in) {
     return out;
 }
 
+/// Turns "ac.phase_l1.voltage" into "AC Phase L1 Voltage" when the driver gave no name.
 std::string humanise(const std::string& id) {
     std::string out;
     bool        upper = true;
@@ -138,43 +134,33 @@ void addDeviceBlock(JsonObject entity, const BridgeInfo& bridge, const DeviceIde
         return;
     }
 
-    // The inverter is modelled as its own device behind the bridge, so that a second inverter
-    // later simply appears alongside it rather than merging into one confused device.
-    // Per device, not per bridge: with one identifier for all of them Home Assistant merges
-    // three physical inverters into a single device and their entities fight over the same
-    // names. uniqueBase is the bridge id for device 1, so an existing install's device block
-    // is byte-identical to before.
+    // Each inverter is its own device behind the bridge: with one identifier for all of them,
+    // Home Assistant would merge several inverters into a single device. uniqueBase is the
+    // bridge id for the primary device, so an existing install's device block is unchanged.
     device["identifiers"].to<JsonArray>().add(uniqueBase + "_inverter");
-    // Model, not manufacturer: the manufacturer is already its own field, and repeating it here
-    // produced names like "Heliograph - Heliograph open-source project". The model is what
-    // distinguishes one inverter from the next, which is the whole point of the name.
+    // Model, not manufacturer: the manufacturer is already its own field, and the model is what
+    // distinguishes one inverter from the next.
     const std::string& descriptor = !identity.model.empty()          ? identity.model
                                     : !identity.manufacturer.empty() ? identity.manufacturer
                                                                      : kUnknownInverterName;
-    // A label replaces the derived name outright, bridge prefix and all. Somebody who types
-    // "Schuur" wants to read "Schuur" in Home Assistant, not "Heliograph - TL3000-20 #17", and
-    // prefixing it would only put the bridge's name back in front of the one thing they chose.
+    // A label replaces the derived name outright, bridge prefix and all: someone who types
+    // "Schuur" wants to read "Schuur" in Home Assistant.
     //
-    // Only the NAME. identifiers, unique_id and the retained config topic are all derived from
-    // uniqueBase and are untouched, which is what makes renaming safe: Home Assistant matches
-    // the device it already has, updates its name, and every entity keeps its history. (An
-    // operator who renamed the device inside HA keeps their own name -- HA treats that as
-    // name_by_user and does not let discovery overrule it.)
+    // Only the NAME. identifiers, unique_id and the retained config topic are derived from
+    // uniqueBase and untouched, which is what makes renaming safe: Home Assistant matches the
+    // device it already has and every entity keeps its history. (A name the operator set inside
+    // HA is name_by_user, which discovery does not overrule.)
     std::string name = !label.empty() ? label
                        : bridge.name.empty()
                            ? descriptor
                            : bridge.name + " - " + descriptor;
-    // Three identical inverters on one bus produce three identical model strings and no serial
-    // number, so without this Home Assistant lists three devices called exactly the same thing
-    // and twelve entities each called "AC Power". The address is the only thing that tells them
-    // apart, and the driver already put it in the identity.
+    // Identical inverters on one bus share a model string and have no serial number, so the
+    // address (instanceKey, put in the identity by the driver) is the only thing that tells
+    // them apart.
     //
-    // Only for devices 2..N: the primary keeps the name it has always had, like its topics and
-    // its unique ids. Same reasoning, same test.
-    //
-    // And never when a label is set: the label already tells the devices apart -- that is what
-    // it is for -- so appending "#17" to "Schuur" would put the address back into the one name
-    // the operator chose to be free of it.
+    // Only for non-primary devices: the primary keeps the name it has always had, like its
+    // topics and unique ids. And never when a label is set: the label already tells the
+    // devices apart.
     const bool primary = uniqueBase == bridge.bridgeId;
     if (label.empty() && !primary && !identity.instanceKey.empty()) {
         name += " #" + identity.instanceKey;
@@ -195,24 +181,14 @@ void addDeviceBlock(JsonObject entity, const BridgeInfo& bridge, const DeviceIde
     device["via_device"] = bridge.bridgeId;
 }
 
-// Was a private copy of json_limits::finish() with the size check taken out: it caught an
-// overflowed document but let a well-formed one grow to whatever the heap allowed. Every other
-// payload on this device is bounded, and discovery payloads are the LARGEST ones -- each
-// carries the full device block -- so this was the one path without the guard, on the output
-// that publishes the most bytes.
+// Serialises one entity through the shared size-bounded json_limits::finish(). An entity that
+// does not fit is left out of the announcement and named in the log with its topic; it is not
+// retried, because a config that does not fit will not fit next tick either.
 //
-// Now the shared one, at the same ceiling the state payloads use. One point of truth: a change
-// to how a payload is bounded should not need finding in two places.
-//
-// A refused entity is left out of the announcement, and that used to be all: Home Assistant
-// silently lacked one sensor and nothing anywhere said so. Named here with the topic that is
-// missing. Not retried: a config that does not fit will not fit next tick either.
-//
-// Once per topic, not once per build. The builders run again on every tick while some OTHER
-// publish of the announcement keeps being refused (the outbox full, the memory guard), and a
-// warning per build would then be four lines a second per oversized entity, pushing the boot and
-// fault history out of the log ring. The last few topics named are remembered; only the MQTT
-// output's own task builds discovery, so no lock.
+// Named once per topic, not once per build: the builders run again on every tick while some
+// OTHER publish of the announcement keeps being refused (outbox full, memory guard), and a
+// warning per build would push the boot and fault history out of the log ring. The last few
+// topics named are remembered; only the MQTT output's own task builds discovery, so no lock.
 bool serialise(const JsonDocument& doc, DiscoveryEntity& entity) {
     if (json_limits::finish(doc, entity.payload, kMaxPayloadBytes)) {
         return true;
@@ -269,22 +245,13 @@ uint64_t discoverySignature(const DeviceState& state, bool commandsOpen) {
         sig = fnv1aAppend(sig, m.id);
     }
     // Command entities (below) are derived from the write bitset and, for a numeric one, its
-    // supported/writable flags and published bounds. Folded in here for the same reason the
-    // measurement loop above is: every shipping driver has this bitset fixed for the life of
-    // the firmware today, so this never actually changes anything yet -- but the moment a
-    // profile-declared write row is marked verified for real hardware, a stale or missing
-    // command entity would otherwise sit there until the next reconnect, the same class of bug
-    // the relay-roles fingerprint exists to prevent.
+    // supported/writable flags and published bounds. Folded in here so that a capability that
+    // changes at runtime (e.g. a write row becoming verified) re-announces instead of leaving a
+    // stale or missing control until the next reconnect.
     //
-    // Mirrors buildDiscoveryEntities' own gate term for term -- write bitset, then the enum
-    // skip, then numeric supported/writable -- because a fingerprint that reacts to LESS than
-    // the condition it is meant to track is worse than no fingerprint at all: it looks like
-    // protection while silently missing the one flip that matters most. An earlier version of
-    // this loop hashed the bounds unconditionally whenever the write bit was set, never
-    // checking cap.supported/cap.writable at all -- so a NumericCapability pre-populated with
-    // real bounds but supported=false produced the SAME hash before and after supported later
-    // flipped true, even though that is exactly the "verified" transition the comment above
-    // claims to cover.
+    // Mirrors commandAnnounced() condition for condition: a fingerprint that reacts to LESS than
+    // the condition it tracks misses the flip that matters, e.g. bounds that are populated while
+    // supported is still false.
     for (size_t i = 0; i < kCommandTypeCount; ++i) {
         const auto type       = static_cast<InverterCommandType>(i);
         const auto capability = requiredCapability(type);
@@ -298,11 +265,9 @@ uint64_t discoverySignature(const DeviceState& state, bool commandsOpen) {
                 continue;  // no entity built, so no trace here -- same rule as the numeric case
             }
             sig = fnv1aAppend(sig, commandTypeName(type));
-            // The LABELS and their values, not just how many there are. A profile that renames a
-            // mode or renumbers one produces a different select in Home Assistant, and a
-            // fingerprint blind to that would leave the old dropdown in place -- offering an
-            // option that now maps to a different register value, which is the worst shape of
-            // this bug because it still appears to work.
+            // The LABELS and their values, not just how many there are: a renamed or renumbered
+            // mode is a different select, and a stale dropdown would offer an option that now
+            // maps to a different register value.
             for (size_t o = 0; o < cap.optionCount; ++o) {
                 if (cap.options[o].label != nullptr) {
                     sig = fnv1aAppend(sig, cap.options[o].label);
@@ -316,8 +281,7 @@ uint64_t discoverySignature(const DeviceState& state, bool commandsOpen) {
         if (commandTakesNumericValue(type)) {
             const NumericCapability& cap = state.capabilities.numeric[i];
             if (!cap.supported || !cap.writable) {
-                // Exactly buildDiscoveryEntities' own refusal: a write bit with no usable
-                // range publishes no entity, so it must leave no trace here either.
+                // As in commandAnnounced(): no usable range, no entity, so no trace here.
                 continue;
             }
             sig = fnv1aAppend(sig, commandTypeName(type));
@@ -485,9 +449,8 @@ std::vector<DiscoveryEntity> buildDiscoveryEntities(const DeviceState& state,
 
         DiscoveryEntity entity;
         entity.uniqueId    = e["unique_id"].as<std::string>();
-        // The RETAINED config topic has to be per device too. With the bridge id in the node
-        // name, device 2 published its config over device 1's and Home Assistant kept only
-        // the last one -- the unique_id alone was not enough (caught by its own test).
+        // The RETAINED config topic has to be per device too, or device 2's config would
+        // overwrite device 1's; the unique_id alone is not enough.
         entity.configTopic = discoveryPrefix + (flag ? "/binary_sensor/" : "/sensor/") +
                              uniqueBase + "/" + slug + "/config";
         if (serialise(doc, entity)) {
@@ -539,12 +502,10 @@ std::vector<DiscoveryEntity> buildDiscoveryEntities(const DeviceState& state,
         }
     }
 
-    // Control entities: one per command type the active driver's capabilities.write bit
-    // actually grants -- the SAME bitset CommandDispatcher::dispatch's gate 2 checks, so an
-    // entity exists in Home Assistant exactly when the command behind it could reach a driver.
-    //
-    // And only while the write path is open (read-only mode off, inverter writes on); what is
-    // not announced here is removed by buildCommandRemovals(), from the same predicate.
+    // Control entities: one per command type the driver's capabilities.write bit grants -- the
+    // SAME bitset CommandDispatcher::dispatch's capability gate checks -- and only while the
+    // write path is open (read-only mode off, inverter writes on). What is not announced here
+    // is removed by buildCommandRemovals(), from the same predicate.
     for (size_t i = 0; i < kCommandTypeCount; ++i) {
         const auto type = static_cast<InverterCommandType>(i);
         if (!commandAnnounced(state, bridge, type)) {
@@ -576,16 +537,14 @@ std::vector<DiscoveryEntity> buildDiscoveryEntities(const DeviceState& state,
             if (unit[0] != '\0') {
                 e["unit_of_measurement"] = unit;
             }
-            // Optimistic: unlike the relay switch, there is no readback topic for a setpoint --
-            // no shipping driver reports one back as a measurement, and command.h's own
-            // `execute()` doc note explains why the ack cannot arrive synchronously either.
+            // Optimistic: unlike the relay switch, there is no readback topic for a setpoint;
+            // no shipping driver reports one back as a measurement.
             e["optimistic"] = true;
         } else if (commandTakesEnumValue(type)) {
             const EnumCapability& cap = state.capabilities.enums[i];
 
             // Home Assistant sends the LABEL a user picked; the device wants its own mode
-            // number. The template carries the mapping, so the translation happens once here
-            // rather than in every automation the user writes. Built as a Jinja dict literal:
+            // number. The template carries the mapping, built as a Jinja dict literal:
             //   {% set m = {'Forced': 2} %}{"type":"...","enum_value":{{ m[value] }}}
             std::string mapping = "{% set m = {";
             JsonArray   options = e["options"].to<JsonArray>();
@@ -598,16 +557,13 @@ std::vector<DiscoveryEntity> buildDiscoveryEntities(const DeviceState& state,
                 if (o > 0) {
                     mapping += ", ";
                 }
-                // Labels come from a profile TOML, so they are ours rather than user input --
-                // but a stray apostrophe would still break the template silently, and the
-                // resulting entity would look fine and do nothing. Escaped rather than trusted.
+                // Escaped: a stray apostrophe would break the template silently.
                 mapping += "'" + escapeSingleQuotes(label) + "': " +
                            std::to_string(cap.options[o].value);
             }
             mapping += "} %}";
             e["command_template"] = mapping + jsonPrefix + ",\"enum_value\":{{ m[value] }}}";
-            // Optimistic for the same reason the number entity is: no driver reports the active
-            // mode back as a measurement yet, so there is no state topic to follow.
+            // Optimistic for the same reason as the number entity.
             e["optimistic"] = true;
         } else {
             // Neither numeric nor enum: Start, Stop, SynchronizeTime -- a bare press, no
@@ -637,25 +593,15 @@ std::vector<DiscoveryEntity> buildBridgeDiagnosticEntities(const BridgeInfo&  br
         const char* stateClass;
         const char* unit;
         /// The field can be absent or null in a valid payload, so the template has to guard.
-        ///
-        /// Two different reasons, one fix. poll_duration_* is OMITTED until a poll has
-        /// succeeded (json_util.h emits nothing rather than a zero: the mock driver polls in
-        /// 0 ms, so zero is a real measurement and cannot double as "no data"). The stack and
-        /// PSRAM fields are present but NULL until sampled, or on a board with no PSRAM.
-        ///
-        /// Both reach Jinja the same way: an unguarded `{{ value_json.x }}` renders the string
-        /// "None" for a null and errors on an absent key, and Home Assistant would take "None"
-        /// as the state of a numeric sensor. Rendering EMPTY instead tells it to skip the
-        /// update and leave the entity unknown, which is what "not measured yet" means.
+        /// poll_duration_* is OMITTED until a poll has succeeded; the stack and PSRAM fields
+        /// are NULL until sampled, or on a board with no PSRAM. An unguarded
+        /// `{{ value_json.x }}` renders "None" for a null and errors on an absent key; rendering
+        /// EMPTY leaves the entity unknown, which is what "not measured yet" means.
         bool optional;
     };
     static const Spec kSpecs[] = {
-        // optional, and it always should have been: json_util.h nulls wifi_rssi_dbm whenever the
-        // bridge is not associated, because 0 dBm would read as an excellent signal. It shipped
-        // unguarded for as long as this entity has existed. Narrow window -- the payload only
-        // travels while MQTT is up, which needs WiFi -- but the rule this file now applies is
-        // "nullable means guarded", and applying it to five fields while leaving the sixth is
-        // how the next reader concludes the rule is decorative.
+        // Optional: json_util.h nulls wifi_rssi_dbm whenever the bridge is not associated,
+        // because 0 dBm would read as an excellent signal. Every nullable field is guarded.
         {"wifi_rssi", "WiFi Signal", "wifi_rssi_dbm", "signal_strength", "measurement", "dBm", true},
         {"uptime", "Uptime", "uptime_seconds", "duration", "total_increasing", "s", false},
         {"free_heap", "Free Heap", "free_heap_bytes", "data_size", "measurement", "B", false},
@@ -664,28 +610,20 @@ std::vector<DiscoveryEntity> buildBridgeDiagnosticEntities(const BridgeInfo&  br
         {"checksum_errors", "Checksum Errors", "checksum_error_total", nullptr, "total_increasing", nullptr, false},
         {"rs485_timeouts", "RS485 Timeouts", "rs485_timeout_total", nullptr, "total_increasing", nullptr, false},
 
-        // The payload has carried between thirty-five and forty-two fields for a while --
-        // measured, not counted by eye: two groups are conditional, the poll_duration quintet
-        // (absent until a poll succeeds) and ntp_server/ntp_server_source (absent until the
-        // clock syncs, via an early return in addClockFields). Seven were announced, so the
-        // rest were on the bus and invisible in Home Assistant. These ten are the ones worth
-        // their own recorder stream -- each answers a question that is
-        // asked over time and therefore wants a graph. Everything else rides along as
-        // attributes on the "Diagnostics" entity below, which costs one stream instead of
-        // twenty.
+        // The entries below are the diagnostics worth their own recorder stream: each answers a
+        // question that is asked over time and therefore wants a graph. Everything else rides
+        // along as attributes on the "Diagnostics" entity below.
         //
-        // Poll duration is the pair that caught the toolchain question: ewma moves within a
-        // minute of a load change, max keeps the worst case a moving average would hide.
+        // Poll duration: ewma moves within a minute of a load change, max keeps the worst case
+        // a moving average would hide.
         {"poll_duration_ewma", "Poll Duration (average)", "poll_duration_ewma_ms", "duration", "measurement", "ms", true},
         {"poll_duration_max", "Poll Duration (max)", "poll_duration_max_ms", "duration", "measurement", "ms", true},
-        // Stack headroom only ever falls. A bridge that reboots overnight without a coredump
-        // is usually this, and without a graph there is nothing to look at afterwards.
+        // Stack headroom only ever falls; a graph is what shows it approaching zero.
         {"rs485_stack_free", "RS485 Task Stack Free", "rs485_stack_free_bytes", "data_size", "measurement", "B", true},
         {"loop_stack_free", "Loop Task Stack Free", "loop_stack_free_bytes", "data_size", "measurement", "B", true},
         {"psram_free", "PSRAM Free", "psram_free_bytes", "data_size", "measurement", "B", true},
-        // The quiet failure paths. A publish refused by a wedged client used to be
-        // indistinguishable from a delivered one; a reconnect counter that climbs while
-        // everything looks connected is the same shape of problem.
+        // The quiet failure paths: refused publishes and reconnects while everything looks
+        // connected.
         {"mqtt_publish_failures", "MQTT Publishes Refused", "mqtt_publish_failure_total", nullptr, "total_increasing", nullptr, false},
         {"mqtt_reconnects", "MQTT Reconnects", "mqtt_reconnect_total", nullptr, "total_increasing", nullptr, false},
         {"wifi_reconnects", "WiFi Reconnects", "wifi_reconnect_total", nullptr, "total_increasing", nullptr, false},
@@ -761,16 +699,10 @@ std::vector<DiscoveryEntity> buildBridgeDiagnosticEntities(const BridgeInfo&  br
 
     // Everything else in the payload, as ATTRIBUTES on one entity rather than as entities.
     //
-    // The payload carries up to forty-two fields. Announcing each as its own sensor would give
-    // Home Assistant that many recorder streams per bridge, each writing every
-    // diagnosticsIntervalMs (60 s by default) -- around fifty-five thousand rows a day, per
-    // bridge, for numbers that are read when something is wrong and ignored the rest of the
-    // time. json_attributes_topic puts the whole document on ONE entity: templatable, visible
-    // in the UI, and one stream to exclude from the recorder if even that is too much.
-    //
-    // The state is the firmware version, which makes the entity itself worth having and
-    // changes only on an update -- so the row that gets written is mostly attribute churn on a
-    // stable state, not a new value every minute.
+    // Announcing every field as its own sensor would give Home Assistant one recorder stream
+    // per field, each written every diagnosticsIntervalMs, for numbers that are read only when
+    // something is wrong. json_attributes_topic puts the whole document on ONE entity. Its state
+    // is the firmware version, which changes only on an update.
     {
         JsonDocument doc;
         JsonObject   e             = doc.to<JsonObject>();
@@ -800,10 +732,9 @@ std::vector<DiscoveryEntity> buildRelayEntities(const BridgeInfo&  bridge,
                                                 const MqttTopics&  topics,
                                                 const std::string& discoveryPrefix) {
     // Switches are announced only when the relays can actually act (board has them, the
-    // config flag is on AND read-only mode is off). For a board that HAS relays behind a
-    // closed gate, empty retained payloads are published instead, so previously announced
-    // switches disappear from Home Assistant rather than lingering as controls that silently
-    // reject.
+    // config flag is on AND read-only mode is off). Behind a closed gate, empty retained
+    // payloads are published instead, so previously announced switches disappear from Home
+    // Assistant rather than lingering as controls that silently reject.
     std::vector<DiscoveryEntity> entities;
     for (uint8_t i = 0; i < bridge.relayCount; ++i) {
         const std::string slug = "relay_" + std::to_string(i + 1);

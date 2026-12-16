@@ -25,10 +25,9 @@ namespace heliograph::rest {
 inline constexpr size_t kMaxResponseBytes = 8192;
 /// The two responses that carry a device's whole measurement list: /status and
 /// /devices/<id>/measurements. Measured with every canonical id valid and long values (the test
-/// that pins it): /measurements 8642 bytes, /status 8783, both past kMaxResponseBytes, so a
-/// hybrid with three phases, several MPPTs and two battery ports got a 500 and a blank
-/// dashboard tab. Held only while one response is built; see sendMeasurementBody in
-/// rest_api.cpp for the copy the web server makes of it.
+/// that pins it): /measurements 8642 bytes, /status 8783, both past kMaxResponseBytes. Held only
+/// while one response is built; see sendMeasurementBody in rest_api.cpp for the copy the web
+/// server makes of it.
 inline constexpr size_t kMaxMeasurementResponseBytes = 16384;
 /// Bodies above this are refused with 413 before parsing, so a large POST cannot exhaust the
 /// heap just by arriving. Routes that legitimately need more say so per route -- see
@@ -67,10 +66,9 @@ bool buildProvisionPayload(const std::string& hostname, std::string& out,
 
 /// One polled device, reduced to what an always-visible summary needs.
 ///
-/// Exists so the Dashboard and the header indicator can describe every inverter from the one
+/// Exists so the dashboard and the header indicator can describe every inverter from the one
 /// request they already make. Walking /api/v1/devices/<id> per device would be 1+N requests per
-/// second on the board that is also driving the RS485 bus -- the Device tab does that, and has
-/// to rate-limit itself to once every five seconds because of it.
+/// second on the board that is also driving the RS485 bus.
 ///
 /// Every channel is optional and says so separately from its value: a device that does not
 /// report energy must not contribute a zero to a total.
@@ -82,9 +80,8 @@ struct DeviceSummary {
     /// A client chooses which to show; the firmware refuses to choose for it.
     std::string label;
     /// The Modbus TCP unit id this device is served at, or 0 when Modbus is off or this device
-    /// is past the end of the served run. Reported because otherwise the only way to learn it
-    /// is to read modbus.unit_id, fetch the device list and count positions -- and on a bus of
-    /// identical inverters that is exactly the sum nobody wants to do twice.
+    /// is past the end of the served run. Reported so a client need not read modbus.unit_id,
+    /// fetch the device list and count positions.
     uint8_t     modbusUnitId = 0;
     bool        online    = false;
     bool        dataValid = false;
@@ -95,9 +92,8 @@ struct DeviceSummary {
     double      acPowerW         = 0.0;
     /// The last AC power this device reported, kept after it stops answering -- unlike
     /// `acPowerW`, which goes absent the moment the reading is stale. Never summed and never a
-    /// live value: it is what lets a client tell an inverter that went quiet at dusk, near 0 W,
-    /// from one that went quiet mid-afternoon at 2 kW. The first is asleep; the second is the
-    /// fault an operator needs to see, and both look identical as "not answering".
+    /// live value: it lets a client tell an inverter that went quiet at dusk, near 0 W, from one
+    /// that went quiet mid-afternoon at 2 kW; both look identical as "not answering".
     bool        hasLastAcPower   = false;
     double      lastAcPowerW     = 0.0;
     bool        hasEnergyToday   = false;
@@ -111,10 +107,8 @@ struct DeviceSummary {
     double      lastEnergyTodayKwh = 0.0;
     bool        hasLastEnergyTotal = false;
     double      lastEnergyTotalKwh = 0.0;
-    /// Per-device only: these two are never summed. A household total of volts is meaningless
-    /// and a total of temperatures worse, so unlike the three above they exist purely so the
-    /// fleet strip can show whether one inverter sits at a different voltage or runs hotter
-    /// than its neighbours -- which on a shared bus is the interesting comparison.
+    /// Per-device only: these two are never summed. They exist so the fleet strip can show
+    /// whether one inverter sits at a different voltage or runs hotter than its neighbours.
     bool        hasAcVoltage     = false;
     double      acVoltageV       = 0.0;
     bool        hasTemperature   = false;
@@ -145,17 +139,15 @@ struct FleetTotals {
     double   energyTotalKwh = 0.0;
 };
 
-/// Sums a fleet. Pure, so the status payload and the log heartbeat can agree by construction
-/// rather than by two people remembering the same rule -- the heartbeat used to describe the
-/// first device only, and there was no shared definition of "answering" for it to use.
+/// Sums a fleet. Pure, so the status payload and the log heartbeat share one definition of
+/// "answering".
 FleetTotals totalsFor(const std::vector<DeviceSummary>& fleet);
 
 /// What to CALL this device in a line meant for a human: the label when there is one, the
 /// registered id otherwise.
 ///
 /// One function so every human-facing surface makes the same choice. Never use it where an
-/// identifier is wanted -- it deliberately returns something that is not stable across a
-/// rename, which is the whole point on one side and a bug on the other.
+/// identifier is wanted: it is not stable across a rename.
 const std::string& displayName(const DeviceSummary& device);
 
 /// Reduces one device's state to the row above.
@@ -182,16 +174,13 @@ bool buildStatusPayload(const DeviceState& state, const std::string& deviceId,
                         const std::vector<DeviceSummary>& fleet, std::string& out,
                         size_t maxBytes = kMaxMeasurementResponseBytes);
 
-/// [[nodiscard]] for the reason given at buildDriversPayload: the handler once dropped the
-/// result and served an empty 200.
+/// [[nodiscard]] for the reason given at buildDriversPayload.
 [[nodiscard]]
 bool buildDevicesPayload(const std::vector<std::string>& deviceIds, std::string& out,
                          size_t maxBytes = kMaxResponseBytes);
 
-/// `nowMs` is only used to age the last successful poll. Without it this payload said whether a
-/// device was online and never when it last answered -- and for every device but the first,
-/// this is the ONLY payload there is, so "started but has never returned a byte" and "working"
-/// were indistinguishable outside the status endpoint.
+/// `nowMs` is only used to age the last successful poll, so "started but has never returned a
+/// byte" and "working" can be told apart.
 bool buildDevicePayload(const DeviceState& state, const std::string& deviceId,
                         const DriverDescriptor* driver, int configSlot, uint64_t nowMs, std::string& out,
                         size_t maxBytes = kMaxResponseBytes);
@@ -204,9 +193,9 @@ bool buildMeasurementsPayload(const DeviceState& state, std::string& out,
 bool buildDiagnosticsPayload(const DiagnosticsSnapshot& diagnostics, const BridgeInfo& bridge,
                              std::string& out, size_t maxBytes = kMaxResponseBytes);
 
-/// The discovery report, with every piece of evidence §28 asks the wizard to show: which
-/// driver and serial profile were tried, whether anything answered, whether the checksum held,
-/// the confidence score, and the reason a match was or was not accepted automatically.
+/// The discovery report, with the evidence the wizard shows: which driver and serial profile
+/// were tried, whether anything answered, whether the checksum held, the confidence score, and
+/// the reason a match was or was not accepted automatically.
 bool buildDiscoveryPayload(const DiscoveryReport& report, uint64_t nowMs, std::string& out,
                            size_t maxBytes = kMaxResponseBytes);
 
@@ -238,22 +227,20 @@ bool buildFaultFramesPayload(const std::vector<faultlog::StoredFault>& records,
 
 /// The driver list has its own ceiling because it is the one response that grows without a
 /// line of C++ changing: every file under profiles/ adds its id and label to the `profile`
-/// option. Measured: 56-122 bytes each, and thirteen profiles had it at 8119 of the
-/// 8192 bytes of kMaxResponseBytes; one more would have emptied the settings page.
+/// option, 56-122 bytes each.
 ///
 /// Its own constant rather than a larger kMaxResponseBytes: that one bounds the payloads that
 /// scale with runtime state, and raising it would raise the worst case of all of them at once.
 /// This list is fixed at compile time, so the native tests see the exact bytes a board serves
 /// and fail (test_drivers_payload_keeps_headroom) a kilobyte before a build reaches the
-/// ceiling. Raising it is a decision about heap, not a formality: while it serialises, the
-/// handler holds a copy of every descriptor, the JsonDocument and the output string at once.
+/// ceiling. Raising it is a decision about heap: while it serialises, the handler holds a copy
+/// of every descriptor, the JsonDocument and the output string at once.
 inline constexpr size_t kMaxDriversResponseBytes = 12288;
 /// Drivers compiled into this build. The discovery wizard needs this rather than a hardcoded
 /// list in the frontend.
 ///
-/// [[nodiscard]] because the handler lives in a file the host tests do not compile: it once
-/// dropped this result and served an empty 200, and the compiler is the only thing placed to
-/// notice if it does so again.
+/// [[nodiscard]] because the handler lives in a file the host tests do not compile, so the
+/// compiler is the only thing placed to notice a dropped result (an empty 200).
 [[nodiscard]]
 bool buildDriversPayload(const std::vector<DriverDescriptor>& drivers, std::string& out,
                          size_t maxBytes = kMaxDriversResponseBytes);
@@ -261,14 +248,12 @@ bool buildDriversPayload(const std::vector<DriverDescriptor>& drivers, std::stri
 /// Recent log lines, oldest first. Bounded separately: a hex-dump log is bulkier than any
 /// other response, and truncating it silently would defeat the point of reading it.
 ///
-/// Sized from the worst case, not a round number: 64 ring lines x 255 chars each plus JSON
-/// quoting/array overhead is ~17 KB. The first pick (16384) was exceeded exactly when the
-/// ring was full of maximum-length TRACE lines -- a 500 at the moment the tool matters most.
+/// Sized from the worst case: kLogBufferLines (64) lines of up to kLogLineChars (256) chars
+/// plus JSON quoting and array overhead is ~17 KB, which must fit when the ring is full of
+/// maximum-length TRACE lines.
 inline constexpr size_t kMaxLogResponseBytes = 24576;
-/// `level` is the active log level name, echoed in the payload. It answers the question a
-/// reader otherwise cannot: "why is there no TRACE data in here?" -- because the level says
-/// info, not because the bus is silent. Added for driver bring-up sessions, where the raw
-/// dumps are TRACE-only and the default level would silently hide them.
+/// `level` is the active log level name, echoed in the payload so a reader can tell "no TRACE
+/// data because the level is info" from a silent bus; raw dumps are TRACE-only.
 bool buildLogsPayload(const std::vector<std::string>& lines, uint32_t totalLines,
                       const std::string& level, std::string& out,
                       size_t maxBytes = kMaxLogResponseBytes);
@@ -285,12 +270,9 @@ bool buildCapturePayload(const CaptureReport& report, uint64_t nowMs, std::strin
 
 /// A capture of the driver's own conversation.
 ///
-/// A separate builder rather than a mode flag on the one above, because the two reports differ
-/// in what a reader has to know about them: every frame here carries a direction and the rule
-/// that ended it, and the summary counts requests against replies. Folding both into one shape
-/// would mean half the fields being absent depending on which mode produced it -- a consumer
-/// would have to branch anyway, and the absent half would look like missing data rather than
-/// like a different kind of report.
+/// A separate builder rather than a mode flag on the one above: every frame here carries a
+/// direction and the rule that ended it, and the summary counts requests against replies, so
+/// one shape would leave half the fields absent depending on the mode.
 ///
 /// Same byte bound, same reason.
 bool buildDriverCapturePayload(const DriverCaptureReport& report, uint64_t nowMs,
@@ -301,18 +283,13 @@ bool buildDriverCapturePayload(const DriverCaptureReport& report, uint64_t nowMs
 /// truth about a redacted backup: those credentials show as unchanged because leaving them
 /// alone is what applying it will actually do.
 ///
-/// `rollbackExists` is whether an undo point is stored RIGHT NOW, from an earlier restore.
+/// `rollbackExists` is whether an undo point is stored RIGHT NOW, from an earlier restore. Not
+/// "will an undo exist afterwards": that is only discovered by attempting the copy, and the
+/// result payload's `rollback_stored` answers it after the fact. It matters when an undo point
+/// already exists: applying will REPLACE it, so the way back becomes this configuration rather
+/// than the older one.
 ///
-/// Not "will an undo exist afterwards": that cannot be known before the copy is attempted,
-/// because the attempt is the only thing that discovers whether it fits. The result payload's
-/// `rollback_stored` answers that, after the fact.
-///
-/// What this one is for is the case where an undo point already exists: applying is about to
-/// REPLACE it, so the way back becomes this configuration rather than the older one. That is a
-/// thing someone can get wrong, and nothing else says it.
-///
-/// A separate response bound: a restore that touches every setting produces a long table, and
-/// truncating the one screen the operator is using to decide would defeat it.
+/// A separate response bound: a restore that touches every setting produces a long table.
 inline constexpr size_t kMaxRestorePreviewBytes = 16384;
 bool buildRestorePreviewPayload(const BackupContents& backup,
                                 const std::vector<ConfigDiffEntry>& diff, bool rebootRequired,
@@ -331,7 +308,7 @@ bool buildUndoPreviewPayload(const std::vector<ConfigDiffEntry>& diff, bool rebo
                              size_t maxBytes = kMaxRestorePreviewBytes);
 
 /// The outcome of an applied restore. `rollbackStored` false means the undo copy did not fit;
-/// the restore still happened, and saying so is the whole point of reporting it separately.
+/// the restore still happened.
 bool buildRestoreResultPayload(size_t changedFields, bool rebootRequired, bool rollbackStored,
                                std::string& out, size_t maxBytes = kMaxResponseBytes);
 

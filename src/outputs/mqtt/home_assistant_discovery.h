@@ -34,16 +34,12 @@ struct DiscoveryEntity {
 ///   - availability tracks the BRIDGE, so a sleeping inverter leaves entities available and
 ///     reporting unknown, instead of vanishing from the dashboard every night.
 ///   - `uniqueBase` prefixes every unique_id and the inverter's HA device identifier. It is
-///     the bridge id for the FIRST device -- unchanged from when a bridge polled only one, so
-///     an existing install keeps its entities and its recorder history -- and bridge id plus
-///     device id for the rest. Two inverters sharing a base would land on each other's
-///     entities, which is exactly what happened before this argument existed.
-///   - `availabilityTopic` is the BRIDGE's, always -- never the device's. Availability tracks
-///     the bridge so a sleeping inverter stays visible, and only the bridge topic is ever
-///     published. Taking it from the device's own MqttTopics announced
-///     `<base>/<bridge>/device/<id>/availability`, which nothing publishes and which has no
-///     retained value, so every entity on devices 2..N sat at `unavailable` in Home Assistant
-///     forever -- the whole feature, silently not working.
+///     the bridge id for the primary device, so an existing install keeps its entities and its
+///     recorder history, and bridge id plus device id for the rest. Two inverters sharing a
+///     base would land on each other's entities.
+///   - `availabilityTopic` is the BRIDGE's, always -- never the device's. Only the bridge
+///     topic is ever published; a device's own `<base>/<bridge>/device/<id>/availability`
+///     has no retained value, so entities pointing at it sit at `unavailable` forever.
 std::vector<DiscoveryEntity> buildDiscoveryEntities(const DeviceState& state,
                                                     const BridgeInfo&  bridge,
                                                     const MqttTopics&  topics,
@@ -91,9 +87,8 @@ std::string sanitizeId(const std::string& measurementId);
 /// count would miss a same-size swap of one channel for another.
 ///
 /// A 64-bit FNV-1a hash rather than a concatenated string: the MQTT loop evaluates this
-/// every pass (~4 Hz), and a std::string here meant a heap allocation per pass, forever --
-/// ~350k/day of steady churn on a months-uptime device for a value that only ever gets
-/// compared. Collisions are theoretical at the scale of "a few dozen short ids".
+/// every pass (~4 Hz), and a std::string would allocate on each. Collisions are theoretical
+/// at the scale of "a few dozen short ids".
 ///
 /// `commandsOpen` is bridge.inverterWritesOpen(): the control entities come and go with that
 /// gate, so it has to move the fingerprint too, or closing it would leave them in place.

@@ -23,11 +23,9 @@ namespace heliograph::mqtt {
 /// so. Truncated JSON is worse than no JSON: a consumer cannot tell it apart from real data.
 inline constexpr size_t kMaxPayloadBytes = 4096;
 
-/// The state payload's own ceiling, the same as REST's for the same data. It grows with the
-/// vocabulary rather than with any one field: every canonical id at once came to ~4 KB before
-/// the battery-port ids and ~4.9 KB after, and a refusal here stops the device's whole MQTT
-/// state, not just the newest channel. Still a bound -- just one sized for the worst device the
-/// vocabulary can describe, which test_every_canonical_channel_at_once_fits measures.
+/// The state payload's own ceiling, the same as REST's for the same data. Sized for the worst
+/// device the measurement vocabulary can describe, which test_every_canonical_channel_at_once_fits
+/// measures: a refusal here stops the device's whole MQTT state, not just the newest channel.
 inline constexpr size_t kMaxStatePayloadBytes = 8192;
 
 /// Builds the state payload.
