@@ -3,8 +3,8 @@
 // The setup portal, served on the Heliograph-Setup-XXXX access point.
 //
 // Separate from index.html on purpose: at this point there is no network, no device and no
-// data -- showing a dashboard full of dashes would only confuse. This page has exactly one
-// job, and it says so.
+// data, so a dashboard would show nothing but dashes. This page has one job: network and
+// admin password, or a restore from a backup.
 
 #pragma once
 
@@ -16,22 +16,12 @@ inline const char kSetupHtml[] PROGMEM = R"HTML(<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Heliograph setup</title>
-<!-- The icon ships INSIDE the page rather than as /favicon.ico, which is why there is no
-     route for it. A browser asks for /favicon.ico on its own unless the document names an
-     icon, and that request was reaching a server with no handler for it: a 404 in every
-     visitor's console, on every load, for a file that was never going to exist.
-     A data: URI costs one line in a page that is gzipped into flash, and no second request
-     to a web task that serves one client at a time. SVG so it stays sharp at any size
-     without shipping several rasters.
-     Square linecaps, not round: at 16 px the four DIAGONAL rays do not land on the pixel
-     grid, and rounded ends anti-alias them into pale smudges while the cardinal four stay
-     crisp -- a lopsided blur rather than a sun. Judged by rasterising at 16 px and looking
-     at the pixels, which is not what magnifying the SVG shows: vector art scales cleanly
-     and hides exactly this.
-     Spaces are percent-encoded: a raw space is not legal in a URI, and while every
-     browser tolerates one here, two reviewers read the same line and stopped at it.
-     Thirteen bytes gzipped per page is a cheap answer to that. The amber is the same literal as the dashboard's icon, which
-     takes it from that page's accent; this page has no accent of its own. -->
+<!-- The icon is a data: URI inside the page: a browser asks for /favicon.ico on its own
+     unless the document names an icon, and no route serves that file. SVG stays sharp at any
+     size. Square linecaps, not round: at 16 px the four diagonal rays do not land on the pixel
+     grid and rounded ends anti-alias them into pale smudges. Spaces are percent-encoded because
+     a raw space is not legal in a URI. The amber is the same literal as the dashboard's icon,
+     which takes it from that page's accent; this page has no accent of its own. -->
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%3E%3Ccircle%20cx='8'%20cy='8'%20r='3.4'%20fill='%23e0a028'/%3E%3Cg%20stroke='%23e0a028'%20stroke-width='2'%20stroke-linecap='butt'%3E%3Cpath%20d='M8%201v2M8%2013v2M1%208h2M13%208h2M3.05%203.05l1.4%201.4M11.55%2011.55l1.4%201.4M12.95%203.05l-1.4%201.4M4.45%2011.55l-1.4%201.4'/%3E%3C/g%3E%3C/svg%3E"><style>
 :root{--bg:#141415;--card:#1b1b1d;--fg:#ededed;--dim:#a1a1a6;--ok:#4cc38a;--bad:#ec5d62;--line:#2c2c2f;--field:#6e6e72}
 @media(prefers-color-scheme:light){:root{--bg:#fafafa;--card:#fff;--fg:#171717;--dim:#5c5c61;--ok:#15803d;--bad:#dc2626;--line:#e4e4e7;--field:#8a8a8e}}
@@ -101,9 +91,8 @@ tr:last-child td{border-bottom:0}
        back after a WiFi outage rather than on first boot. Then the new-password fields above are
        hidden and this one authenticates the change instead. -->
   <div id="reauth" style="display:none">
-    <!-- Typed, not fetched. The username used to come from GET /api/v1/config, which is
-         unauthenticated -- so this page's convenience was the reason every LAN reader was
-         handed half of the bridge's login. Defaults to the factory value. -->
+    <!-- Typed, not fetched: GET /api/v1/config is unauthenticated and leaves the admin
+         username out on purpose. Defaults to the factory value. -->
     <label for="curuser">Admin username</label>
     <input id="curuser" autocomplete="username" autocapitalize="none" autocorrect="off"
            spellcheck="false" value="admin">
@@ -114,19 +103,18 @@ tr:last-child td{border-bottom:0}
     to erase the configuration and start over.</div>
   </div>
 
-  <!-- Checking what was typed is the cheap way to catch the typo that costs a factory reset,
-       for anyone who types slowly or cannot see the dots well. autocomplete=off, so a Back or a
-       reload does not restore the box ticked over fields that are hidden again. -->
+  <!-- Lets the owner check what was typed, which matters for anyone who types slowly or cannot
+       see the dots well, before a typo costs a factory reset. autocomplete=off,
+       so a Back or a reload does not restore the box ticked over fields that are hidden again. -->
   <label class="check"><input id="showpw" type="checkbox" autocomplete="off"> Show passwords</label>
 
   <button id="b" type="submit">Save and restart</button>
   <div id="m" class="msg"></div>
 </form>
 
-<!-- The other way in. A board that has just been factory-reset, or a replacement board for one
-     that died, does not need its WiFi typed and then twenty settings re-entered by hand: the
-     backup carries all of them. This is the context that makes the feature worth having, which
-     is why it is on the setup page and not only in Settings. -->
+<!-- The other way in: a factory-reset or replacement board takes its WiFi and every other
+     setting from a backup instead of by hand, which is why this is here and not only in
+     Settings. -->
 <div class="card">
   <h2>Restore from a backup</h2>
   <p class="hint" style="margin-top:8px">Have a configuration backup from this or another
@@ -142,10 +130,8 @@ tr:last-child td{border-bottom:0}
 <div class="card">
   <p class="sub" style="margin:0">After saving, the bridge restarts and joins your network.
   This setup network disappears. Find it again by its hostname, or via your router.</p>
-  <!-- This page asks for a network and a password and nothing about the inverter, so it used to
-       end reading like the end of the job. It is not: the bridge arrives on the LAN knowing
-       nothing about what is on the RS485 pair, and the owner who thinks they are finished meets
-       a dashboard with no production on it. One sentence, here, where the expectation is set. -->
+  <!-- This page never asks about the inverter, so say what is left: the bridge arrives on the
+       LAN without knowing what is on the RS485 pair. -->
   <p class="sub" style="margin:8px 0 0">One thing is left after that: telling it which inverter
   it is wired to. Open <b>Inverters</b> on the dashboard and let it search — the RS485 pair (A, B
   and ground) needs to be connected first.</p>
@@ -174,13 +160,11 @@ const esc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&a
 // Basic auth by hand: fetch() will not surface the browser's credential dialog reliably, least
 // of all in the captive-portal mini-browser this page is usually opened in.
 //
-// Always UTF-8. btoa() takes a string of code units and only throws above U+00FF, so a plain
-// btoa() silently emits LATIN-1 for exactly the range that matters here -- é, ë, ü, ö, ç. The
-// firmware compares against the bytes it stored from the setup POST, which are UTF-8, so those
-// passwords would never match and the owner would be locked out of their own recovery with
-// "password not accepted".
-// Trimmed: Basic auth compares bytes, and this page is most often opened in a phone's
-// captive-portal browser, where a stray autocorrect space is easy and invisible.
+// Always UTF-8. btoa() only throws above U+00FF, so a plain btoa() silently emits Latin-1 for
+// é, ë, ü, ö, ç. The firmware compares against the UTF-8 bytes it stored from the setup POST,
+// so those passwords would never match.
+// The username is trimmed because Basic auth compares bytes and a stray autocorrect space in
+// a phone's captive-portal browser is easy and invisible.
 function basicAuthHeader(){
   const raw=($('curuser').value.trim()||'admin')+':'+$('cur').value;
   return 'Basic '+btoa(String.fromCharCode(...new TextEncoder().encode(raw)));
@@ -190,7 +174,7 @@ function basicAuthHeader(){
 // Reconfigure: this setup network came back because the bridge lost WiFi (a router reboot is
 // enough), a password already exists, and provisioning demands it -- so the form authenticates
 // and changes only the network. Detected up front rather than on a failed submit, because a 401
-// from requestAuthentication() has an empty body and the old code parsed it as JSON.
+// from requestAuthentication() has an empty body that json() cannot parse.
 let reauth=false, modeKnown=false;
 const setupReady=fetch('/api/v1/config').then(r=>r.json()).then(c=>{
   const sec=(c&&c.security)||{};
@@ -285,10 +269,9 @@ $('f').onsubmit=async e=>{
     const headers={'Content-Type':'application/json'};
     const body={wifi:{ssid}};
     // An absent password leaves the stored one alone; an empty string SETS it to empty. In
-    // reconfigure mode the field starts blank while a password is already stored, so sending it
-    // unconditionally wiped the credential of anyone reconnecting to the same network -- after
-    // which the bridge could never join anything again and sat in the portal forever. On first
-    // boot there is nothing to preserve, so an open network still sends the empty value.
+    // reconfigure mode the field starts blank while a password is already stored, so it is only
+    // sent when typed. On first boot there is nothing to preserve, so an open network still
+    // sends the empty value.
     if(!reauth||$('pw').value!=='')body.wifi.password=$('pw').value;
     if(reauth){
       headers['Authorization']=basicAuthHeader();
@@ -302,17 +285,14 @@ $('f').onsubmit=async e=>{
              'to factory-reset it.',reauth?'cur':null);
       return;
     }
-    // Tolerate a missing or non-JSON body on ANY status, not just 401. requestAuthentication()
-    // answers empty, and a captive-portal interceptor or a truncated response can do the same
-    // on other codes -- json() then throws "Unexpected end of JSON input", which is exactly the
-    // useless message this rewrite set out to remove rather than relocate.
+    // Tolerate a missing or non-JSON body on any status: requestAuthentication() answers empty,
+    // and a captive-portal interceptor or a truncated response can do the same, which would
+    // make json() throw "Unexpected end of JSON input".
     const d=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(d.error?d.error.message:('HTTP '+r.status));
-    // The concrete next step, not "find it via your router": this AP is about to vanish
-    // and the user needs an address to type on the network they are returning to.
+    // This AP is about to vanish; the user needs an address to type on the network they return to.
     const host=(d.hostname||'heliograph')+'.local';
-    // Saved: the page stays up until the setup network vanishes, and a password shown as text
-    // would stay readable over the owner's shoulder all that time.
+    // The page stays up until the setup network vanishes; do not leave passwords readable.
     showPw(false);
     const m=$('m');m.className='msg ok';
     m.innerHTML='Saved — restarting.<br>Reconnect to your own WiFi, then open '+
@@ -331,8 +311,7 @@ let rsPending=null;
 
 // Authenticated exactly like provisioning, and for the same reason: the setup network also
 // comes back on an ALREADY-CONFIGURED bridge after a WiFi outage, and its AP is open. Without
-// this, anyone in radio range of a bridge whose router had rebooted could overwrite its whole
-// configuration -- admin password, broker, relay gates -- from a file.
+// the credentials anyone in radio range could overwrite the whole configuration from a file.
 function restoreHeaders(){
   const h={'Content-Type':'application/json'};
   if(reauth)h['Authorization']=basicAuthHeader();
@@ -375,9 +354,9 @@ async function previewRestore(){
       nothing would change.<div class="hint">${src}</div></div>`;
     return;
   }
-  // Named where it bites. A redacted backup on a fresh board leaves no WiFi password and no
-  // admin password, and the firmware refuses the second of those outright -- but the WiFi one
-  // it will happily accept, leaving a bridge that cannot join anything.
+  // A redacted backup carries no WiFi password and no admin password. The firmware refuses the
+  // missing admin password (password_required) but accepts the missing WiFi one, which would
+  // leave a bridge that cannot join anything, so warn about that one here.
   const noWifiPw=!b.includes_secrets;
   $('rp').innerHTML=`<div class="hint">${src}</div>
     <table><thead><tr><th scope="col">Setting</th><th scope="col">Now</th><th scope="col">After</th></tr></thead><tbody>
@@ -398,9 +377,8 @@ async function applyRestore(){
   if(!out)return;
   rsPending=null;
   $('rm').className='msg ok';
-  // Whether it restarts is the firmware's call, not an assumption: a restore that touched only
-  // live-applied settings does not reboot, and promising a restart that never comes leaves
-  // someone waiting for a bridge that is already back.
+  // Whether it restarts is the firmware's call (reboot_required): a restore that touched only
+  // live-applied settings does not reboot.
   $('rm').innerHTML='Restored '+(out.data.changed_fields||0)+' setting(s). '+
     (out.data.reboot_required
       ? 'The bridge is restarting and joining the network from the backup — this setup network '+
