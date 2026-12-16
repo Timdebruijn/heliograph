@@ -65,10 +65,8 @@ inline constexpr size_t kCommandTypeCount = static_cast<size_t>(InverterCommandT
 
 /// Stable snake_case name for a capability, used in the MQTT and REST capabilities payloads.
 ///
-/// Lives here, next to the enum, rather than in one of the output adapters. It spent a while in
-/// heliograph::mqtt, which meant the REST payload builder included outputs/mqtt/mqtt_payloads.h
-/// for nothing else -- an output adapter reaching into a sibling adapter to name a value out of
-/// the device model. Its two siblings, commandTypeName and unitSymbol, were always here.
+/// Lives next to the enum, like commandTypeName and unitSymbol, so no output adapter has to
+/// reach into a sibling adapter to name a device-model value.
 const char* capabilityName(InverterCapability capability);
 
 /// Bounds for a writable numeric property. Validated centrally by the dispatcher so that
@@ -84,9 +82,6 @@ struct NumericCapability {
 
 /// One selectable value of an enum setpoint -- a battery work mode, an EMS mode, a load-limit
 /// selector. `value` is the raw number the device expects; `label` is what a human picks.
-///
-/// The two are kept together because neither is usable alone: a raw value nobody can name is not
-/// a control surface, and a name with no value cannot be written.
 struct EnumOption {
     int         value = 0;
     const char* label = nullptr;
@@ -94,10 +89,9 @@ struct EnumOption {
 
 /// The selectable values of one enum setpoint.
 ///
-/// `options` POINTS at the driver's own compile-time table and is never owned here. That is
-/// deliberate: this struct rides along on every DeviceState copy, and copying a variable-length
-/// option list per poll -- for a set of values that is fixed at build time and lives in flash --
-/// would be heap churn for nothing. The pointer stays valid because it targets static data.
+/// `options` POINTS at the driver's own compile-time table and is never owned here: this struct
+/// rides along on every DeviceState copy, and copying the list per poll would be heap churn for
+/// values fixed at build time. The pointer stays valid because it targets static data.
 struct EnumCapability {
     bool              supported   = false;
     bool              writable    = false;
@@ -106,26 +100,21 @@ struct EnumCapability {
 
     /// Whether `value` is one of the declared options.
     ///
-    /// This is the whole point of an enum setpoint: unlike a numeric range there is no
-    /// interpolating between valid values, and a mode number the device does not implement is
-    /// not a smaller mistake than one outside a range -- it is a register set to something
-    /// nobody has ever tested. An empty option list therefore accepts nothing.
+    /// Unlike a numeric range there is no interpolating between valid values: a mode number the
+    /// device does not implement is a register set to something nobody has tested. An empty
+    /// option list therefore accepts nothing.
     bool accepts(int value) const;
 };
 
 struct InverterCapabilities {
     std::bitset<kCapabilityCount> read;
     std::bitset<kCapabilityCount> write;
-    // std::array, not std::map: a fixed set of at most kCommandTypeCount compile-time keys, and
-    // this whole struct rides on every full DeviceState copy (twice per poll). A map is a
-    // red-black tree with per-node heap allocations for that; the array is O(1), zero-alloc,
-    // fixed-footprint. Indexed by static_cast<size_t>(InverterCommandType); the per-entry
-    // `supported` flag replaces "is the key present". Default = all unsupported.
+    // std::array, not std::map: this struct rides on every full DeviceState copy, and a map
+    // would heap-allocate per node. Indexed by static_cast<size_t>(InverterCommandType); the
+    // per-entry `supported` flag replaces "is the key present". Default = all unsupported.
     std::array<NumericCapability, kCommandTypeCount> numeric{};
-    /// Same shape and same reasoning as `numeric`, for the setpoints that select from a list
-    /// rather than moving along a range. Only the option POINTER travels here (see
-    /// EnumCapability), so this costs a fixed handful of bytes per command type rather than a
-    /// copy of every mode name on every poll.
+    /// Same shape and reasoning as `numeric`, for setpoints that select from a list rather than
+    /// moving along a range. Only the option POINTER travels here (see EnumCapability).
     std::array<EnumCapability, kCommandTypeCount> enums{};
 
     uint8_t phaseCount = 1;

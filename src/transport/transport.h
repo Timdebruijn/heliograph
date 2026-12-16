@@ -2,9 +2,9 @@
 //
 // Transport abstraction: bytes in, bytes out, timeouts and bus locking.
 //
-// The transport knows nothing about framing. It cannot: the same RS485 line will later carry
-// Modbus RTU and other protocols whose frame boundaries are found in completely different
-// ways. Deciding when a frame is complete is the driver's job.
+// The transport knows nothing about framing. It cannot: the same RS485 line carries Modbus RTU,
+// PMU and MaxTalk, whose frame boundaries are found in completely different ways. Deciding when
+// a frame is complete is the driver's job.
 
 #pragma once
 
@@ -21,21 +21,15 @@ class BusTap;
 
 /// Which physical medium a transport speaks.
 ///
-/// THREE OF THESE ARE RESERVED, NOT IMPLEMENTED, and that distinction is the whole reason this
-/// comment exists -- a reader otherwise cannot tell an unfinished feature from a deliberate one.
+/// Three of these are reserved, not implemented.
 ///
 ///   Rs485  the only transport compiled into the firmware.
 ///   Mock   the host-test double.
-///   Tcp    reserved. The profile schema already accepts `transports = ["tcp"]` and the SunSpec
-///          driver's own notes explain why it matters: most SunSpec devices in the field are
-///          reached over TCP. What is missing is a Modbus TCP *client*, not this enum value.
-///   Can    reserved, and not speculative -- the RS485-CAN board carries an isolated CAN
-///          interface that nothing in this firmware speaks yet.
-///   Rs232  reserved. No hardware here uses it; kept because the set reads as "which medium",
-///          and a medium list that omits the obvious sibling invites the question every time.
-///
-/// Reserved values cost nothing at runtime: an enumerator is a compile-time constant, not code.
-/// The cost of leaving them undocumented is that nobody can tell which ones work.
+///   Tcp    reserved. The profile schema (docs/device-profiles/schema.md) already accepts
+///          `transports = ["tcp"]`; what is missing is a Modbus TCP *client*.
+///   Can    reserved. The RS485-CAN board carries an isolated CAN interface that nothing in
+///          this firmware speaks yet.
+///   Rs232  reserved. No hardware here uses it.
 enum class TransportType : uint8_t { Rs485, Rs232, Can, Tcp, Mock };
 
 class Transport {
@@ -66,11 +60,6 @@ public:
     /// Exclusive access to the bus. Exactly one component may talk at a time: a driver's
     /// transaction, a discovery probe, or a passive capture -- all through here, never touching
     /// the UART directly.
-    ///
-    /// (This used to name a "raw TCP bridge" as one of the users. There has never been one in
-    /// this tree; the Modbus TCP server reads the cached register map and never sees a
-    /// Transport. It sat three lines above a facility that was being
-    /// extended on the strength of who takes this lock.)
     virtual bool lock(uint32_t timeoutMs) = 0;
     virtual void unlock() = 0;
 

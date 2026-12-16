@@ -25,32 +25,22 @@ namespace {
 /// Whether this command changes whether the inverter runs at all, rather than by how much.
 ///
 /// These get their own rate-limit track: never blocked by a burst of restricting traffic, but
-/// still spaced, so they cannot be dropped when they matter and cannot be looped to saturate the
-/// bus either.
+/// still spaced, so they cannot be looped to saturate the bus either.
 ///
-/// Why they are special at all, stated carefully because an earlier version of this comment got
-/// it wrong. It is tempting to borrow the relay failsafe from docs/drm.md -- "bridge dead,
-/// inverter keeps producing" -- and conclude that releasing is the protected direction. That
-/// argument does NOT transfer. A relay failsafe works because a de-energised coil physically
-/// falls back with no firmware involved. A curtailment written to a holding register does the
-/// opposite: it SURVIVES a dead bridge, and undoing it needs a living one.
+/// Why: a register write has no passive fallback. Unlike a relay, which falls back when its coil
+/// is de-energised (docs/drm.md), a curtailment written to a holding register survives a dead
+/// bridge, so the only way out of a commanded state is another command, and the throttle must
+/// not be the reason one cannot be issued. RateLimited is a drop, not a defer: nothing queues
+/// or retries. Losing "run" or "stop" is worse than losing "run at 60%", which an automation
+/// sends again on its next tick.
 ///
-/// That is the actual reason to protect these. Because there is no passive fallback for a
-/// register write, the only way out of any commanded state is another command -- so the throttle
-/// must never be the reason one cannot be issued. And RateLimited here is a drop, not a defer:
-/// nothing queues or retries, so a refused command is simply lost. Losing "run" or "stop" is
-/// worse than losing "run at 60%", which an automation will send again on its next tick.
+/// Both directions, because which failure is safer depends on whose hazard is meant (grid
+/// protection wants a guaranteed stop, availability a guaranteed start), and both are a single
+/// small frame that carries no value that could be wrong.
 ///
-/// Both directions, deliberately. Whether stopping or starting is the safer failure depends on
-/// whose hazard you are reasoning about -- grid protection wants a guaranteed stop, an
-/// availability argument wants a guaranteed start -- and there is no need to pick: both carry no
-/// value that could be wrong, and both are a single small frame.
-///
-/// Value-carrying commands are NOT included, including a limit set to its maximum. An earlier
-/// version exempted that as "explicitly no limit", which a driver declaring minimum == maximum
-/// (or leaving both at 0) turned inside out: full curtailment then satisfied "value >= maximum"
-/// and skipped the limiter entirely. Deriving intent from bounds a driver may not have thought
-/// about is exactly the trust this batch removed from gate 3.
+/// Value-carrying commands are NOT included, not even a limit set to its maximum: deriving
+/// "no limit" from driver-declared bounds fails when a driver declares minimum == maximum (or
+/// leaves both at 0), because full curtailment then satisfies "value >= maximum".
 bool changesRunState(const InverterCommand& command) {
     return command.type == InverterCommandType::Start ||
            command.type == InverterCommandType::Stop;
@@ -98,11 +88,8 @@ DispatchOutcome CommandDispatcher::dispatch(const InverterCommand& command,
     }
 
     // 3. Range and step. Whether a value is required comes from the COMMAND TYPE, not from what
-    //    the driver declared. This check used to sit inside `if (nc.supported && nc.writable)`,
-    //    so a driver that set the write bit and left its NumericCapability at the defaults
-    //    skipped range checking altogether and an unbounded value went straight to execute() --
-    //    a bypass dressed as a check. A declared write with no published bounds is now a
-    //    refusal: the driver is telling us it can move something without telling us how far.
+    //    the driver declared: a driver that sets the write bit but publishes no bounds is
+    //    refused, because it claims it can move something without saying how far.
     const NumericCapability& nc = caps.numeric[static_cast<size_t>(command.type)];
     if (commandTakesNumericValue(command.type)) {
         if (!nc.supported || !nc.writable) {
@@ -123,11 +110,9 @@ DispatchOutcome CommandDispatcher::dispatch(const InverterCommand& command,
                     "value for '" + cname + "' is not a multiple of the step size"};
         }
     } else if (commandTakesEnumValue(command.type)) {
-        // Membership, not range. An enum setpoint has no interpolation between valid values: a
-        // mode number the device does not implement is not a near miss, it is a register set to
-        // something nobody has tested. So the same rule the numeric branch arrived at applies --
-        // a driver that declares the write and publishes no options is refused rather than
-        // trusted, because it is claiming it can change a mode without saying which modes exist.
+        // Membership, not range: a mode number the device does not implement is not a near
+        // miss, it is a register set to something nobody has tested. As above, a driver that
+        // declares the write and publishes no modes is refused.
         const EnumCapability& ec = caps.enums[static_cast<size_t>(command.type)];
         if (!ec.supported || !ec.writable) {
             return {CommandResult::Unsupported,

@@ -25,8 +25,8 @@ void RelayController::allOff() {
 }
 
 // Gates 1 and 2, in the order the dispatcher uses. One definition so a gate added later cannot
-// be added to set() and forgotten in applyPattern() -- the direction in which that mistake
-// fails is a relay that moves when it should have been refused.
+// be added to set() and forgotten in applyPattern(), which would let a relay move when it
+// should have been refused.
 //
 //   1. Global kill switch, before anything else.
 //   2. Feature flag. A relay board with default settings must be inert.

@@ -18,24 +18,19 @@
 // clearing it. The section attribute and the type's triviality have to agree, and only the
 // type is checked by the compiler.
 //
-// This is not theoretical. The first version of this file kept an eight-entry history ring
-// whose Entry struct had `= 0` on its three members. On hardware the ring came back zeroed
-// after every reset while the surrounding integers survived, which looked exactly like a
-// platform fault and was chased as one for an evening. It was this rule. Proven
-// by A/B on a Relay-6CH: the identical struct without the initialisers survives
-// six consecutive reboots with its ring intact; add the three `= 0` back and the corruption
-// returns on the very next boot, deterministically.
+// Proven by A/B on a Relay-6CH: a struct with `= 0` initialisers on its members came back
+// zeroed after every reset while the surrounding integers survived; the identical struct
+// without them survived six consecutive reboots intact. faultlog::Storage follows the same rule.
 //
-// The sixteen-byte shape is therefore a choice, not a limit -- the ring could come back. It
-// stays small because a boot counter, the previous life's uptime and its firmware answer
-// the question this exists for, and a smaller trusted surface is a smaller thing to get
-// wrong. If the ring ever returns, the rule above is what makes it work.
+// The record stays at sixteen bytes on purpose: a boot counter, the previous life's uptime and
+// its firmware answer the question this exists for, and a smaller trusted surface is a smaller
+// thing to get wrong.
 //
 // Host-testable end to end: the logic operates on a caller-owned Storage struct, and only
-// main.cpp places that struct in RTC_NOINIT_ATTR memory. The host tests cannot detect a
-// violation of the rule above by RUNNING -- there is no .init_array/RTC split on the host --
-// which is why the guard below is a compile-time assertion rather than a test case. It does
-// fire on the native build too, since the test suite includes this header.
+// main.cpp places that struct in RTC_NOINIT_ATTR memory (inside RtcStore). The host tests
+// cannot detect a violation of the rule above by RUNNING -- there is no .init_array/RTC split
+// on the host -- which is why the guard below is a compile-time assertion rather than a test
+// case. It does fire on the native build too, since the test suite includes this header.
 
 #pragma once
 
@@ -50,18 +45,14 @@ namespace heliograph::breadcrumbs {
 /// once-per-four-billion event that still only costs one fabricated boot count.
 struct Storage {
     uint32_t bootCount;
-    /// SECONDS, not milliseconds. As milliseconds this wrapped at 49.7 days and the record
-    /// exists precisely to describe a bridge that had been up a long time: a 60-day life
-    /// reported ~10 days, which reads as a plausible number rather than as an error. Seconds
-    /// in the same uint32 reach 136 years and keep this struct at sixteen bytes, so the CRC
-    /// window and the RTC layout are untouched. Nothing is lost -- tick() only writes once
-    /// per second, so the millisecond digits were never meaningful.
+    /// SECONDS, not milliseconds: a uint32 of milliseconds wraps at 49.7 days, and a wrapped
+    /// value reads as a plausible uptime rather than as an error. Seconds reach 136 years in
+    /// the same sixteen bytes, and tick() only writes once per second anyway.
     uint32_t heartbeatUptimeSeconds;
     /// (major<<16)|(minor<<8)|patch of the image that is running. "The previous life died
     /// right after an OTA" is the single most valuable thing this record can show.
     uint32_t runningFirmware;
-    /// Over the three fields above. Inside the trusted window, unlike the ring version,
-    /// whose CRC lived at offset 116 and only survived by accident of layout.
+    /// Over the three fields above and the schema tag (see kStorageSchema in breadcrumbs.cpp).
     uint32_t crc;
 };
 
@@ -93,9 +84,8 @@ struct BootRecord {
     /// The previous life's last heartbeat: "it had been up this long when it died".
     /// Meaningless on a cold start; the payload reports it absent then.
     ///
-    /// Still milliseconds, and still what /api/v1/diagnostics publishes as
-    /// previous_uptime_ms -- the storage changed, the interface did not. 64-bit because a
-    /// 32-bit millisecond count is the wrap this moved away from.
+    /// Milliseconds, as /api/v1/diagnostics publishes it as previous_uptime_ms. 64-bit
+    /// because a 32-bit millisecond count wraps at 49.7 days.
     uint64_t previousUptimeMs = 0;
     /// The image the previous life was running, same encoding as Storage::runningFirmware.
     uint32_t previousFirmware = 0;

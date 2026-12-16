@@ -1,8 +1,4 @@
 // SPDX-License-Identifier: MIT
-//
-// Moved here from the two PMU drivers, which held the same loop twice. The comments below are
-// the originals: they record decisions made against real hardware and a real bus, and none of
-// that reasoning changed by moving the code.
 
 #include "pmu_transaction.h"
 
@@ -28,9 +24,8 @@ TransactStatus transact(Transport& transport, const Exchange& exchange, uint8_t*
 
     transport.flushInput();
     if (transport.write(exchange.request, exchange.requestLen) != exchange.requestLen) {
-        // The one terminal state before the traceOutcome scaffolding exists. Left silent it
-        // would be the only failure without a trace -- the exact blind spot this logging is
-        // for.
+        // Logged here because traceOutcome is defined below; left silent this would be the
+        // only failure without a trace.
         log::trace("RS485 tx failed: %u byte(s) not fully written",
                    static_cast<unsigned>(exchange.requestLen));
         return TransactStatus::TransportError;
@@ -40,11 +35,10 @@ TransactStatus transact(Transport& transport, const Exchange& exchange, uint8_t*
     size_t  have             = 0;
     bool    sawChecksumError = false;
 
-    // Tracing used to happen per read() in the transport, and a single reply arrives in ~40
-    // one-byte chunks: one frame filled the entire log ring, so a captured failure showed a
-    // byte and a half of context. One line per transaction instead -- and it
-    // reports a REJECTED frame, which previously vanished into the "timeout" bucket and made
-    // a talking inverter indistinguishable from a dead bus.
+    // One trace line per transaction, not per read(): a reply arrives in ~40 one-byte chunks and
+    // per-read lines would fill the log ring. It also reports a REJECTED frame, which would
+    // otherwise look like a timeout and make a talking inverter indistinguishable from a dead
+    // bus.
     size_t  received  = 0;  ///< bytes ever read in this transaction, before any are consumed
     size_t  rejected  = 0;
     uint8_t rejSrc[2] = {0, 0};
@@ -62,8 +56,7 @@ TransactStatus transact(Transport& transport, const Exchange& exchange, uint8_t*
                        static_cast<unsigned>(received));
         }
         if (received > 0) {
-            // "<bus> RX", exactly as both drivers wrote it before this moved. Built rather
-            // than passed so the caller has one label to supply, not two that could disagree.
+            // Built from logPrefix so the caller supplies one label, not two that could disagree.
             char label[24];
             std::snprintf(label, sizeof(label), "%s RX", logPrefix);
             log::traceHex(label, rx, have);
@@ -93,10 +86,8 @@ TransactStatus transact(Transport& transport, const Exchange& exchange, uint8_t*
             }
             if (valid == ParseResult::Ok) {
                 if (frame.dataLength > payloadCapacity) {
-                    // Unreachable today (every caller passes a full-size buffer), but this is
-                    // an InvalidFrame return and every other one tallies. Left untallied it
-                    // would be a return path that silently reports nothing the moment some
-                    // future caller passes a smaller buffer.
+                    // Unreachable while every caller passes a full-size buffer, but every
+                    // other InvalidFrame return tallies, so this one does too.
                     ++tally.invalidFrames;
                     traceOutcome("payload too large");
                     return TransactStatus::InvalidFrame;
@@ -110,9 +101,8 @@ TransactStatus transact(Transport& transport, const Exchange& exchange, uint8_t*
             }
             // A well-formed frame that is not ours: our own transmission echoed back by the
             // half-duplex bus, or traffic for another inverter. Drop it and keep looking
-            // rather than treat the whole exchange as failed. Recorded, though -- if the
-            // inverter answers with something unexpected, that is the single most useful
-            // fact about the failure and it used to leave no trace at all.
+            // rather than treat the whole exchange as failed. Recorded, though: an unexpected
+            // answer from the inverter is the most useful fact about the failure.
             ++rejected;
             rejSrc[0] = frame.source.high;
             rejSrc[1] = frame.source.low;

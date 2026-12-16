@@ -151,7 +151,7 @@ struct Frame {
 };
 
 /// Total frame length implied by the length byte, or 0 if `len` is too short to tell.
-/// Lets the transport read exactly the right number of bytes instead of guessing.
+/// transact() does not call this; it re-parses the buffer after every read instead.
 size_t expectedFrameLength(const uint8_t* buf, size_t len);
 
 /// Parses one frame from the front of `buf`. Performs structural and checksum validation

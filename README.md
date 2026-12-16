@@ -185,7 +185,7 @@ Host tests prove the code does what its author intended. They do not prove your 
   integrity, not origin). Keep it on a network you trust: [security.md](docs/security.md).
 - **None of the 14 Modbus maps, SunSpec or SolarMax has met a device.**
 - **No control path has reached an inverter.** The Relay-6CH was measured for order, polarity,
-  failsafe and boot state; the 1CH switches, but its polarity has not been put on a meter.
+  failsafe and boot state; the 1CH for switching and contact polarity.
 - **Discovering an EverSolar or SolaX transmits** (it assigns a bus address), so `read_only_mode`
   does not cover it.
 - **Modbus TCP carries 39 of the 44 channels.** Battery power, current, temperature and both battery

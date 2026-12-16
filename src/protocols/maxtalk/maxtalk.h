@@ -72,13 +72,8 @@ enum class ParseResult : uint8_t {
 
 const char* parseResultName(ParseResult result);
 
-/// The 16-bit sum used by this protocol: every character between the opening brace and the
-/// checksum field, added up, truncated to 16 bits.
-///
-/// Truncation is explicit rather than incidental. Frames are short enough today that a 32-bit
-/// accumulator would give the same answer, so an implementation that forgot to mask would pass
-/// every test written against real traffic and diverge only on a frame longer than any device
-/// currently sends.
+/// The 16-bit sum used by this protocol: every character after the opening brace up to and
+/// including the `|` before the checksum field, added up, truncated to 16 bits.
 uint16_t checksum(const char* body, size_t length);
 
 /// Builds a request. Returns the number of characters written, or 0 when the codes do not fit

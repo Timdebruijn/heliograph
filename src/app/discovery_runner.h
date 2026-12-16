@@ -54,10 +54,10 @@ public:
     /// Polling must be paused around this by the caller: probing re-registers every inverter
     /// on the bus.
     ///
-    /// `onProbe` is called before each probe, on the caller's task. An extended sweep is now
-    /// dozens of probes -- every address on a silent bus is a response timeout -- and they all
-    /// happen inside one rs485Task iteration, so the task watchdog has to be fed from in here
-    /// rather than once around the whole run.
+    /// `onProbe` is called before each probe, on the caller's task. An extended sweep is dozens
+    /// of probes -- every address on a silent bus is a response timeout -- all inside one
+    /// rs485Task iteration, so the task watchdog has to be fed from in here rather than once
+    /// around the whole run.
     bool runIfRequested(Transport& transport, const std::function<void()>& onProbe = {});
 
     DiscoveryReport report() const;

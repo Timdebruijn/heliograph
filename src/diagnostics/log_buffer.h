@@ -2,10 +2,9 @@
 //
 // In-memory ring of recent log lines, readable over REST.
 //
-// Exists because diagnosing a live bus meant attaching a USB cable -- and on a device powered
-// from that same port, attaching the cable power-cycles it, destroying the very state being
-// investigated. Logs the device already produces are kept in RAM so they can be
-// fetched over the network instead.
+// Diagnosing a live bus over USB can power-cycle a device powered from that same port,
+// destroying the state being investigated, so the lines the device already produces are kept
+// in RAM and fetched over the network instead.
 //
 // Fixed storage, never the heap: a log buffer that grows under load takes the device down
 // exactly when the load is worth logging. Oldest lines are overwritten.

@@ -2,13 +2,9 @@
 //
 // Waveshare ESP32-S3-RS485-CAN board definition.
 //
-// This project shipped its first months believing it ran on the ESP32-S3-Relay-1CH -- the
-// board named in the original project brief. The physical boards turned out to be the
-// RS485-CAN. Nothing ever misbehaved because the RS485 subsystem is
-// pin-identical between the two designs.
-//
 // Pins verified against the official schematic (ESP32-S3-RS485-CAN-Schematic.pdf,
-// files.waveshare.com) AND by months of runtime on the real hardware.
+// files.waveshare.com) AND by months of runtime on the real hardware. The RS485 pins are
+// identical to the Relay-1CH's.
 //
 //   Wiki: https://www.waveshare.com/wiki/ESP32-S3-RS485-CAN
 
@@ -20,12 +16,9 @@ namespace heliograph::board {
 
 inline constexpr const char* kName = "Waveshare ESP32-S3-RS485-CAN";
 
-/// Stable slug identifying this board to machines, as opposed to kName which is for people.
-///
-/// Deliberately the SAME string as the PlatformIO environment suffix and the release asset
-/// name (heliograph-<version>-{id}.bin), because that is what lets the update flow ask for the
-/// image built for this board rather than guessing from a display name. Changing it renames a
-/// release asset, so it does not change.
+/// Machine slug, as opposed to kName which is for people. Equals the PlatformIO env suffix and
+/// the release asset name (heliograph-<version>-{id}.bin), which is how the update flow finds the
+/// image for this board; changing it renames a release asset.
 inline constexpr const char* kId = "rs485-can";
 
 // --- RS485 ---------------------------------------------------------------------------------
@@ -48,9 +41,8 @@ inline constexpr bool kRelayActiveHigh = true;
 
 // --- RTC -----------------------------------------------------------------------------------
 // PCF85063AT with a 32.768 kHz crystal. Schematic GPIO matrix: RTC_SCL = IO38,
-// RTC_SDA = IO39, RTC_INT = IO40 (INT unused by this firmware). An earlier revision of
-// this header claimed "no RTC" on the strength of an incomplete community document; the
-// official schematic says otherwise.
+// RTC_SDA = IO39, RTC_INT = IO40 (INT unused by this firmware). A community pin document
+// omits the RTC; the official schematic is authoritative.
 inline constexpr bool    kHasRtc        = true;
 inline constexpr int     kRtcScl        = 38;
 inline constexpr int     kRtcSda        = 39;
@@ -64,11 +56,10 @@ inline constexpr int kCanTx = 15;
 inline constexpr int kCanRx = 16;
 
 // --- BOOT button / status LED / buzzer -----------------------------------------------------
-// BOOT on GPIO0 (confirmed against the schematic), so the hold-to-factory-
-// reset recovery works on the production board too. No status LED or buzzer: GPIO38/39 are the
-// RTC I2C here and GPIO21 is the RS485 direction line, so a factory reset is silent -- the
-// reboot is its only signal. Runtime read still to be confirmed on hardware at a convenient
-// flash (this is the production board running a multi-day soak; no need to disturb it for it).
+// BOOT on GPIO0 (confirmed against the schematic), so the hold-to-factory-reset recovery
+// applies here too. No status LED or buzzer: GPIO38/39 are the RTC I2C here and GPIO21 is the
+// RS485 direction line, so a factory reset is silent -- the reboot is its only signal. The 5 s
+// reset has not been run on this board yet (docs/hardware.md).
 inline constexpr bool kHasBootButton = true;
 inline constexpr int  kBootPin       = 0;
 inline constexpr bool kHasStatusLed  = false;

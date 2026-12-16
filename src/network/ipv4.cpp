@@ -14,9 +14,7 @@ bool parseIpv4(const std::string& text, uint32_t& out) {
             ++i;
         }
         if (i >= n || text[i] < '0' || text[i] > '9') return false;
-        // A leading zero is refused rather than accepted-and-decimal. "010" is octal to some
-        // tools and decimal to others; a config that means different things to different
-        // readers is exactly what this module exists to prevent.
+        // A leading zero is refused rather than read as decimal: "010" is octal to some tools.
         const bool leadingZero = text[i] == '0';
         uint32_t   value       = 0;
         size_t     digits      = 0;

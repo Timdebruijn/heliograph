@@ -16,16 +16,11 @@ namespace heliograph {
 
 /// Where a command came from. Provenance, not routing -- nothing dispatches on this.
 ///
-/// It is set and, today, never read: two callers assign it and no consumer looks. It stays
-/// because Internal is the marker the grid-source design depends on -- a freshness gate has to
-/// tell a command derived from our own measurements apart from one an outside system decided,
-/// and only the originator knows which it is. That consumer does not exist yet.
-///
-/// Two values were removed in the 2026-08 cleanup rather than kept as reserved, because unlike
-/// the transport list above they had no future to reserve. `Web` was always the same path as
-/// `Rest`: the dashboard button sends an HTTP request and arrives as Rest. `ModbusTcp` was
-/// unreachable by construction -- that server refuses writes at three independent points, so no
-/// command can originate there while it stays a read-only view of the cached register map.
+/// It is set (MQTT and REST handlers) and, today, never read. It stays because Internal is the
+/// marker the grid-source design depends on: a freshness gate has to tell a command derived
+/// from our own measurements apart from one an outside system decided, and only the originator
+/// knows which. That consumer does not exist yet. There is no Web value: the dashboard sends an
+/// HTTP request and arrives as Rest. There is no ModbusTcp value: that server refuses writes.
 enum class CommandSource : uint8_t {
     Mqtt,
     Rest,
@@ -43,9 +38,8 @@ struct InverterCommand {
 
 /// Every request id this firmware generates itself (see submitCommand() in main.cpp) starts
 /// with this. A caller-supplied id (REST body or MQTT payload) is refused if it also starts
-/// with it, so the two namespaces can never collide -- without this, a caller-chosen
-/// "auto-3" could later collide with the third auto-generated id and silently steal or leak
-/// another request's outcome from CommandQueue::outcomeFor().
+/// with it, so the two namespaces cannot collide and a caller-chosen "auto-3" cannot steal or
+/// leak another request's outcome from CommandQueue::outcomeFor().
 inline constexpr const char* kAutoRequestIdPrefix = "auto-";
 
 /// A caller-supplied request id longer than this is refused rather than truncated. Bounds the
@@ -55,12 +49,9 @@ inline constexpr const char* kAutoRequestIdPrefix = "auto-";
 inline constexpr size_t kMaxRequestIdLength = 64;
 
 /// Ceiling on a raw command-request body (REST POST /commands or an MQTT command/set message)
-/// before it is even handed to parseCommandRequest. A real command body -- type, one numeric
-/// or enum value, an optional request_id up to kMaxRequestIdLength -- fits in well under 200
-/// bytes; this leaves generous headroom for a future field without accepting an arbitrarily
-/// large payload from an unauthenticated MQTT publisher (REST bodies are already bounded by
-/// the API's own kMaxRequestBytes at the transport layer, but MQTT has no equivalent gate
-/// upstream of this).
+/// before it is handed to parseCommandRequest. A real body fits well under 200 bytes. REST
+/// bodies are already bounded by kMaxRequestBytes (rest_payloads.h); MQTT has no equivalent
+/// gate upstream of this.
 inline constexpr size_t kMaxCommandPayloadBytes = 512;
 
 enum class CommandResult : uint8_t {
@@ -80,8 +71,7 @@ const char* commandResultName(CommandResult result);
 const char* commandTypeName(InverterCommandType type);
 
 /// The reverse of commandTypeName: the type whose name is `name`, or false if none matches.
-/// Reuses commandTypeName's own table by comparing against it, so the two directions cannot
-/// drift apart the way two independent switches could.
+/// Compares against commandTypeName's own table, so the two directions cannot drift apart.
 bool commandTypeFromName(const std::string& name, InverterCommandType& out);
 
 /// The capability a command type requires. Used by the dispatcher to check a command
@@ -90,11 +80,8 @@ InverterCapability requiredCapability(InverterCommandType type);
 
 /// Whether this command type carries a number at all.
 ///
-/// A property of the COMMAND, not of what a driver happened to declare. The dispatcher's range
-/// check used to be conditional on the driver publishing a NumericCapability, so a driver that
-/// set the write bit and left the bounds at their defaults skipped the check entirely and an
-/// unbounded value reached execute(). Asking the command type instead means a missing bound is
-/// a refusal rather than a bypass.
+/// A property of the COMMAND, not of what a driver declared: a driver that sets the write bit
+/// but publishes no bounds is refused rather than skipping the range check.
 bool commandTakesNumericValue(InverterCommandType type);
 
 /// Whether this command type carries an enum selection instead of a number.

@@ -4,8 +4,7 @@
 //
 // This is the tool the "adding a device" guide asks a contributor to reach for first: watch the
 // official dongle or monitoring software talk to the inverter, decode the frames, and only then
-// write code. Until now that meant owning a USB-RS485 adapter and a laptop within cable reach
-// of the inverter. The bridge is already wired to that bus.
+// write code. The bridge is already wired to that bus.
 //
 // Deliberately protocol-blind. It knows nothing about what the bytes mean and needs no working
 // driver -- that is the entire point, because the devices worth capturing are exactly the ones
@@ -14,11 +13,11 @@
 //
 // Framing, and its one limit. There is no request/response structure to lean on the way
 // a driver has, so records are cut on an idle gap -- the Modbus t3.5 rule, 3.5 character times
-// of silence. That works cleanly at 9600 and 19200. At 38400 and above the real gap is under a
-// millisecond, which is finer than the read loop can resolve, so adjacent frames may land in
-// one record. The byte stream is still complete and in order; only the cut points are
-// approximate, and a merged record shows up as a failed checksum rather than as silence. Said
-// here, and in the UI, rather than left for a contributor to discover from confusing output.
+// of silence. That works cleanly at 9600 and 19200. At 38400 and above the real gap is a
+// millisecond or less, which is finer than the read loop can resolve, so adjacent frames may
+// land in one record. The byte stream is still complete and in order; only the cut points are
+// approximate, and a merged record shows up as a failed checksum rather than as silence. See
+// also docs/adding-a-device.md.
 
 #pragma once
 
@@ -52,10 +51,9 @@ struct CaptureConfig {
     uint32_t durationMs = 30000;
     size_t   maxFrames     = 64;
     size_t   maxFrameBytes = 256;
-    /// The bound that actually matters, and the reason it is stated separately from the two
-    /// above: those are a PRODUCT, and a product of two independently chosen limits is not a
-    /// bound on anything. 256 records of 256 bytes each renders to roughly 220 KB of JSON hex,
-    /// which no board here can hold, let alone copy into a response.
+    /// The bound that actually matters: maxFrames * maxFrameBytes is a product of two
+    /// independently chosen limits, and 256 records of 256 bytes would render to roughly 220 KB
+    /// of JSON hex, which no board here can hold, let alone copy into a response.
     ///
     /// This caps the payload directly, whatever shape the traffic turns out to have. 12 KB of
     /// captured bytes is ~36 KB of hex and a ~40 KB response -- which the Relay-6CH, the one

@@ -18,11 +18,8 @@ namespace {
 /// What the twelve checksummed bytes MEAN. Not stored -- it is folded into the CRC, so it
 /// costs no RTC bytes and a record written under a different schema simply fails validation.
 ///
-/// This exists because renaming heartbeatUptimeMs to heartbeatUptimeSeconds changed a field's
-/// UNIT without changing the layout, so an old record still CRC'd correctly and was read back
-/// as warm: a bridge that had been up three days reported three thousand. That is not a
-/// plausible-looking error, it is a thousandfold one, and it would have happened once on every
-/// device in the fleet at its first update into that firmware.
+/// Without this tag, a change of a field's UNIT that keeps the layout (milliseconds to seconds)
+/// would leave an old record CRC-valid and read back as warm, thousandfold wrong.
 ///
 /// Bump this whenever a field's meaning, unit or width changes. The cost of bumping is one
 /// cold start -- the boot count restarts and the previous life is reported as unknown, which
@@ -77,13 +74,10 @@ BootRecord begin(Storage& storage, uint32_t runningFirmware) {
 
 void tick(Storage& storage, uint64_t uptimeMs) {
     // One write per second of uptime, which is also why storing seconds loses nothing. Takes
-    // the full 64-bit clock: the caller used to narrow it to uint32 here, and casting a
-    // wrapped value to a wider type does not un-wrap it.
+    // the full 64-bit clock: narrowing it to uint32 before this point would hide a wrap.
     const uint32_t seconds = static_cast<uint32_t>(uptimeMs / 1000);
-    // <=, not !=. The old millisecond comparison was implicitly monotonic -- it could never
-    // write a value smaller than the one stored -- and an equality check quietly gave that up.
-    // esp_timer_get_time() does not run backwards, so nothing reaches this today; the property
-    // is worth keeping anyway, because the field's whole meaning is "how far this life got".
+    // <=, not !=: the stored value never goes down, because its whole meaning is "how far
+    // this life got".
     if (seconds <= storage.heartbeatUptimeSeconds) {
         return;
     }

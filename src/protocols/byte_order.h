@@ -2,11 +2,8 @@
 //
 // Reading and writing multi-byte integers out of a wire buffer.
 //
-// Every protocol here packs its numbers big-endian on the wire, and four separate places had
-// written their own shifts to unpack them: two vendor payload parsers, the Modbus RTU codec
-// (getBe16/putBe16, plus a hand-inlined little-endian read for the CRC field) and the PMU
-// framing (a shift expression spelled out at the checksum). Identical arithmetic, four
-// vocabularies, and a name like `u16At` that does not say which end comes first.
+// Every protocol here packs its numbers big-endian on the wire. One set of named helpers, so a
+// call site says which end comes first instead of spelling out the shifts.
 //
 // Host-compilable and brand-free by construction: no Arduino, no ESP-IDF, no driver knowledge.
 // It sits in src/protocols/ because that is the one place both the drivers and the codecs

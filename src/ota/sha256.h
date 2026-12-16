@@ -2,17 +2,12 @@
 //
 // SHA-256, streaming, portable.
 //
-// WHY NOT mbedtls, which is already in the image. Because it is not on the host, and this is
-// the one piece of the update path where being wrong is silent: a hash that is subtly
-// mis-implemented accepts a corrupted image instead of refusing it, and nothing in normal
-// operation would ever show it. One implementation compiled into both builds means the ESP32
-// runs exactly the code the NIST vectors in test_ota were checked against, rather than the
-// host testing a policy while the device runs something else.
+// Not mbedtls, which is already in the image, because mbedtls is not on the host. A subtly
+// wrong hash accepts a corrupted image and nothing in normal operation would show it. One
+// implementation compiled into both builds means the ESP32 runs exactly the code the
+// published vectors in test_sha256 were checked against.
 //
-// It is FIPS 180-4 with no options and no configuration -- the algorithm has not changed since
-// 2001 and will not. That is what makes it a reasonable thing to carry: a hundred lines that
-// can never need maintaining, against a platform split in the code path that decides whether
-// firmware is written to flash.
+// It is plain FIPS 180-4 with no options, so there is nothing to maintain.
 //
 // Integrity, not authenticity. It catches a truncated download, a proxy that mangled the body,
 // a bad flash write. It cannot tell you the image is one this project published -- the hash
@@ -29,11 +24,10 @@ namespace heliograph::ota {
 
 /// A SHA-256 digest: exactly 32 bytes, and the type says so.
 ///
-/// `uint8_t out[32]` in a parameter list decays to a pointer, which makes the 32 a comment. That
-/// matters more here than almost anywhere else in this firmware: finish() and hexDigestEquals()
-/// sit on either side of the check that decides whether an update is accepted, and if they ever
-/// disagreed about the length, the disagreement would be a buffer overrun on one side and a
-/// silently short comparison on the other -- neither of which the build would notice.
+/// `uint8_t out[32]` in a parameter list decays to a pointer. finish() and hexDigestEquals()
+/// sit on either side of the check that decides whether an update is accepted; if they
+/// disagreed about the length, the result would be an overrun on one side and a silently short
+/// comparison on the other.
 using Digest = std::array<uint8_t, 32>;
 
 /// Feed it the image as it arrives; ask for the digest at the end.
@@ -60,8 +54,8 @@ private:
 };
 
 /// Lowercase hex of a byte range. Separate from Sha256 because the OTA path needs both forms
-/// of the same digest -- the bytes, to compare against what was promised, and the text, to put
-/// in an error message and the status payload -- and finish() may only be called once.
+/// of the same digest (bytes to compare, text for the error message) and finish() may only be
+/// called once.
 std::string toHex(const uint8_t* data, size_t len);
 
 /// Compares a user-supplied hex digest against a computed one, case-insensitively.

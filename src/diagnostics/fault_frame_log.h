@@ -12,8 +12,7 @@
 // THE SAME RULE AS breadcrumbs.h APPLIES AND IS LOAD-BEARING: no member of Storage or Entry may
 // have a default member initialiser. That makes the type non-trivially-default-constructible,
 // and the compiler then emits a static initialiser that zeroes RTC_NOINIT memory on every boot.
-// The static_asserts below turn that into a build error. Read the note at the top of
-// breadcrumbs.h for the evening it cost the first time.
+// The static_asserts below turn that into a build error; breadcrumbs.h has the full reasoning.
 //
 // THREADS. push() comes from the bus task, snapshot() from the web task; both take the one
 // mutex, as the other shared diagnostics state does. Neither blocks on anything else under it.

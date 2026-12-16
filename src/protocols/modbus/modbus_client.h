@@ -7,7 +7,7 @@
 // checksums and framing, includes nothing but <cstddef>/<cstdint>, and stays host-testable
 // without any notion of a bus. This file is the layer that does know about a bus, and keeping
 // the two apart is what stops the codec quietly acquiring a transport dependency. The PMU
-// family draws the same line: shared framing in protocols/pmu, transport work in the drivers.
+// family draws the same line between pmu_protocol.h and pmu_transaction.h.
 //
 // It lives here rather than inside a driver because unrelated register maps need the exact same
 // exchange: a vendor's own proprietary block layout and the published SunSpec model chain have
@@ -31,9 +31,7 @@ enum class ReadStatus : uint8_t {
     /// Bytes arrived and failed the CRC. Kept apart from Protocol on purpose: this is the one
     /// outcome that means the WIRE is bad -- a missing ground, no termination, a stub, noise
     /// coupled from the inverter's own output. Drivers map it to PollResult::ChecksumError,
-    /// which is what the alerting rules key on, precisely because every night legitimately
-    /// produces timeouts and would drown a rule built on those. Fusing it into Protocol made
-    /// that counter structurally unreachable on a Modbus bus.
+    /// which alerting keys on because every night legitimately produces timeouts.
     Crc,
     /// The frame was intact but not what we asked for: wrong unit, wrong function code,
     /// malformed, or fewer registers than requested. Points at addressing or a device quirk,
@@ -72,9 +70,8 @@ ReadOutcome readRegisters(Transport& transport, uint8_t unitId, uint8_t function
 /// The outcomes of a Modbus transaction, whichever direction it went.
 ///
 /// Aliases rather than a parallel enum for writes: a write fails in exactly the same ways a read
-/// does -- silence, a mangled CRC, an exception, a frame that is not the answer to our question
-/// -- and two lists would be two things to keep in step. The names below are the ones to use in
-/// new code; the Read* spellings stay because they are what every existing driver says.
+/// does -- silence, a mangled CRC, an exception, a frame that is not the answer to our question.
+/// Use these names in new code; the Read* spellings are what the existing drivers say.
 using TransactionStatus  = ReadStatus;
 using TransactionOutcome = ReadOutcome;
 

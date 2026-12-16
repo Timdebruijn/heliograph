@@ -34,7 +34,8 @@ inline constexpr size_t kMaxAdu = 256;
 /// A single request may not ask for more than 125 holding/input registers (0x7D): the byte
 /// count that carries them back is a single byte, and 125*2 = 250 fits it.
 inline constexpr uint16_t kMaxReadRegisters  = 125;
-/// Write-multiple is capped at 123 registers for the same single-byte reason on the way out.
+/// Write-multiple is capped at 123 registers: the request PDU (function, address, quantity, byte
+/// count, data) must fit in 253 bytes.
 inline constexpr uint16_t kMaxWriteRegisters = 123;
 
 /// Modbus CRC-16 (polynomial 0xA001, initial 0xFFFF). Transmitted low byte first.
@@ -77,9 +78,10 @@ struct ReadResponse {
     uint8_t exceptionCode = 0;  ///< meaningful only when ParseResult::Exception
 };
 
-/// Validates a read reply and decodes its registers (big-endian) into `regsOut`. Checks, in
-/// order: length, CRC, unit id, exception flag, function code, byte-count consistency. Nothing
-/// is written to `regsOut` unless the result is Ok.
+/// Validates a read reply and decodes its registers (big-endian) into `regsOut`. After a
+/// length >= 5 check an exception reply is recognised first; otherwise checks, in order:
+/// length, CRC, unit id, function code, byte-count consistency. Nothing is written to `regsOut`
+/// unless the result is Ok.
 ParseResult parseReadResponse(const uint8_t* buf, size_t len, uint8_t expectedUnit,
                               uint8_t expectedFunction, uint16_t* regsOut, size_t regsCapacity,
                               ReadResponse& out);

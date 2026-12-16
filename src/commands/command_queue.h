@@ -7,11 +7,6 @@
 // touch the bus. This generalises that shape from a bare flag to an actual command, because a
 // write needs to say WHAT and for WHICH device, and the caller needs to learn what became of the
 // specific request it made -- hence requestId rather than a fire-and-forget bool.
-//
-// Built ahead of any driver that could accept a command, for the same reason
-// CommandDispatcher itself was: the tested
-// contract is worth having before the first thing that needs it, not written under pressure
-// alongside it.
 
 #pragma once
 
@@ -53,8 +48,7 @@ public:
     ///
     /// On success, any kept outcome under the same device and request id is forgotten. Callers
     /// choose their own ids and some reuse one ("setpoint", every time); without this the new
-    /// request read back as the PREVIOUS one's outcome the moment it was queued, and MQTT
-    /// published that stale result as the new command's.
+    /// request would read back as the previous one's outcome.
     bool submit(Request request);
 
     /// Consumed by the bus owner: takes the pending request if there is one, clearing the slot.
@@ -65,14 +59,10 @@ public:
     std::optional<Request> take(uint64_t nowMs, std::optional<Request>* expired = nullptr);
 
     /// Recorded by the bus owner once dispatch() has returned. The last kCommandOutcomeSlots
-    /// outcomes are kept, newest first. One slot used to be all there was, and take() frees the
-    /// pending slot BEFORE dispatch runs, so a second client could submit, complete and
-    /// overwrite the first client's outcome before the first one ever read it -- leaving it
-    /// polling "pending" forever (MQTT would never publish its result).
-    /// Scoped by device as well as request id. A caller may choose its own request id, so two
-    /// devices can legitimately carry the same one; keyed on the id alone, polling device A
-    /// could return device B's result. Dispatch was never affected -- that is scoped by
-    /// deviceId in Request -- but the answer an operator reads was.
+    /// outcomes are kept, newest first. take() frees the pending slot BEFORE dispatch runs, so
+    /// a second client can submit and complete while the first still has to read its outcome.
+    /// Keyed by device as well as request id: callers choose their own ids, so two devices can
+    /// carry the same one.
     void recordOutcome(const std::string& deviceId, const std::string& requestId,
                        DispatchOutcome outcome);
 

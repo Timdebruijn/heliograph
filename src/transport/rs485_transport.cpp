@@ -14,11 +14,9 @@ namespace heliograph {
 namespace {
 
 uint32_t toSerialConfig(const SerialProfile& p) {
-    // 8-bit framing only. That used to be safe to assume because only driver descriptors
-    // reached here, and every driver ships 8 bits; the stored line override made it reachable
-    // from the REST API and the settings form, so config validation now refuses anything else
-    // outright rather than letting it land on the fallthrough below -- which silently drops
-    // both the data bits and the parity while configure() still reports success.
+    // 8-bit framing only. Config validation refuses any other data-bit count rather than let it
+    // land on the fallthrough below, which silently drops both the data bits and the parity
+    // while configure() still reports success.
     if (p.dataBits == 8 && p.stopBits == 1) {
         switch (p.parity) {
             case SerialParity::None: return SERIAL_8N1;
@@ -80,9 +78,8 @@ size_t Rs485Transport::write(const uint8_t* data, size_t len) {
     // Block until the last bit is on the wire. Without this the UART could drop RTS while
     // the tail of the frame is still shifting out.
     uart_.flush();
-    // Raw request as sent. TRACE only (self-gated), and driver-agnostic: this is where the driver
-    // reads what actually goes onto the bus, without the transport learning any protocol. The
-    // bus carries no secrets.
+    // Raw request as sent, at TRACE level only. Driver-agnostic: no protocol knowledge needed.
+    // The bus carries no secrets.
     log::traceHex("RS485 TX", data, n);
     // `n`, not `len`: a short write means the tail never reached the wire, and recording it
     // would describe a frame the device never saw.
@@ -110,15 +107,12 @@ size_t Rs485Transport::read(uint8_t* buf, size_t len, uint32_t timeoutMs) {
     }
 
     // Deliberately NOT traced here. A reply arrives one or two bytes per read(), so per-read
-    // tracing turned a single frame into ~40 log lines -- fine on a serial console, useless in
-    // the bounded in-memory ring the REST log serves, where it evicted all surrounding
-    // context. The driver traces the assembled buffer once per transaction,
-    // together with the outcome, which is the level a reader actually reasons at.
+    // tracing would turn a single frame into ~40 lines and evict everything else from the
+    // bounded log ring the REST log serves. The PMU transaction code traces the assembled
+    // buffer once, together with the outcome.
     //
-    // The recorder is fed regardless, INCLUDING when got == 0. That is the opposite decision to
-    // the tracing above and for the opposite reason: a timed-out read is exactly how a recorder
-    // learns that time passed, and it reassembles the pieces itself instead of emitting one
-    // entry per read.
+    // The recorder is fed regardless, INCLUDING when got == 0: a timed-out read is how a
+    // recorder learns that time passed, and it reassembles the pieces itself.
     tapRx(buf, got);
     return got;
 }

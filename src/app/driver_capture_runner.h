@@ -2,21 +2,19 @@
 //
 // Runs a capture that does NOT stop the bridge polling.
 //
-// The opposite mechanics to CaptureRunner, from the same starting point. That one takes an
-// iteration of rs485Task away from polling and spends the whole window inside it, because for an
-// unidentified device the bridge's own traffic would be noise in the recording. Here the
-// bridge's own traffic IS the recording, so taking the bus away would record nothing -- which is
-// exactly what happened on hardware and is what issue #62 is about.
+// The opposite mechanics to CaptureRunner. That one takes an iteration of rs485Task away from
+// polling and spends the whole window inside it, because for an unidentified device the
+// bridge's own traffic would be noise in the recording. Here the bridge's own traffic IS the
+// recording, so taking the bus away would record nothing (issue #62).
 //
 // So this runner never occupies an iteration. It ARMS: hangs a BusTap on the transport and
 // returns immediately. Polling continues, the tap fills from inside the driver's own
-// transactions, and a later visit unhooks it when the window has closed. Two lines in
-// rs485Task, no `continue`, no bus lock, and no line reconfiguration -- so the whole
-// lineReconfigured / restoreDriverLine() failure class that the passive mode has to handle does
-// not exist here.
+// transactions, and a later visit unhooks it when the window has closed. No `continue` in
+// rs485Task, no bus lock, and no line reconfiguration, so the lineReconfigured /
+// restoreDriverLine() handling of the passive mode does not apply.
 //
-// WHICH TASK DOES WHAT, because the split is the only thing keeping this safe without a lock on
-// the byte path:
+// Which task does what; the split is the only thing keeping this safe without a lock on the
+// byte path:
 //
 //   - request() runs on the web task. It only sets a pending state.
 //   - service() runs on rs485Task. It is the ONLY thing that touches the tap or the transport's
@@ -64,9 +62,8 @@ enum class DriverCaptureService : uint8_t {
 struct DriverCaptureReport {
     DriverCaptureStatus            status = DriverCaptureStatus::Idle;
     diag::TapConfig                config;
-    /// The driver's own line, echoed back. Not a guess the operator supplied -- there is a
-    /// working driver, so the line is known -- but it still belongs in the report: the idle gap
-    /// derives from it, and a reader a day later cannot check the framing without it.
+    /// The driver's own line, echoed back (not an operator guess). The idle gap derives from it,
+    /// and the framing cannot be checked without it.
     SerialProfile                  profile;
     std::vector<diag::TappedFrame> frames;
     uint32_t totalBytes   = 0;
@@ -95,17 +92,12 @@ public:
     /// this must NEVER cause the caller to skip its poll, because the poll is what it is
     /// recording.
     ///
-    /// The return says which transition happened rather than merely whether something is
-    /// running, so the caller can log the two interesting ones exactly once each. A bool would
-    /// leave "armed" and "still recording" indistinguishable, and the caller would have to
-    /// reconstruct the difference from the report -- which is how a once-per-capture log line
-    /// becomes a once-per-iteration one.
+    /// The return says which transition happened, so the caller can log arming and collecting
+    /// exactly once each.
     DriverCaptureService service(Transport& transport);
 
-    // No abandon()/cancel(). Nothing that would take the bus for itself can start while this is
-    // armed -- discovery and the passive capture are both refused at request time -- so an
-    // unhook-early path would have no caller, and an unused escape hatch is worse than none:
-    // it invites a future caller to reach for it instead of asking why the guard exists.
+    // No cancel: nothing that would take the bus for itself can start while this is armed --
+    // discovery and the passive capture are both refused at request time.
 
     DriverCaptureReport report() const;
     bool                busy() const;
@@ -116,17 +108,17 @@ private:
     ClockFn                        clock_;
     mutable std::mutex             mutex_;
     DriverCaptureReport            report_;
-    /// Touched only by service()/abandon(), i.e. only by the bus task. Deliberately outside the
-    /// mutex: putting the tap behind the same lock the web task takes would drag that lock into
-    /// the per-byte path for no benefit, since no other task may look at it.
+    /// Touched only by service(), i.e. only by the bus task. Deliberately outside the mutex:
+    /// no other task may look at it, and a lock would drag the web task's mutex into the
+    /// per-byte path.
     std::unique_ptr<diag::BusTap>  tap_;
 };
 
 /// Ceiling on a requested window.
 ///
 /// The same number as the passive capture, for a different reason. There it bounds how long one
-/// authenticated request can stop the inverter being polled; nothing is stopped here, so this
-/// bounds how long a recorder sits in the RS485 path and how much of the report can accumulate.
+/// request can stop the inverter being polled; nothing is stopped here, so this bounds how long
+/// a recorder sits in the RS485 path and how much of the report can accumulate.
 inline constexpr uint32_t kMaxDriverCaptureSeconds = 300;
 
 /// Ceiling on the number of records, and LOWER than the passive capture's 256 on purpose.
@@ -138,10 +130,8 @@ inline constexpr uint32_t kMaxDriverCaptureSeconds = 300;
 /// longest cut_by name, the full 12 KB of bytes): 128 records render to 56.0 KB, 160 to 60.3 KB,
 /// and 200 does not fit at all.
 ///
-/// Letting a client ask for 256 would mean a capture that completes, spends real bus time, and
-/// can then only ever answer 500 -- the report exists on the device and no request can retrieve
-/// it. Refusing up front, with a reason, avoids that. 128 records is 64 exchanges,
-/// which is many poll cycles for the job this does.
+/// A larger request would complete and spend real bus time, then only ever answer 500, so it is
+/// refused up front. 128 records is 64 exchanges, many poll cycles.
 inline constexpr long kMaxDriverCaptureFrames = 128;
 
 }  // namespace heliograph

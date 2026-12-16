@@ -30,9 +30,8 @@ bool CaptureRunner::request(const diag::CaptureConfig& config, const SerialProfi
     if (report_.status == CaptureStatus::Requested || report_.status == CaptureStatus::Running) {
         return false;
     }
-    // The previous capture is discarded rather than appended to. Two runs at different line
-    // settings in one report would be actively misleading -- the whole value of the checksum
-    // counts is that they describe ONE guess at the line.
+    // Discarded rather than appended to: the checksum counts only mean something if they
+    // describe ONE guess at the line.
     report_             = CaptureReport{};
     report_.status      = CaptureStatus::Requested;
     report_.config      = config;
@@ -60,10 +59,9 @@ bool CaptureRunner::runIfRequested(Transport& transport, const std::function<voi
     // Everything below runs OUTSIDE the lock: it takes as long as the capture window, and
     // report() has to stay answerable the whole time for the page polling for progress.
     {
-        // The bus lock, held for the whole window. A capture that shared the line with a poll
-        // would record the bridge's own traffic interleaved with the device's and present it as
-        // one stream. The timeout is generous but finite: a bus held by a wedged transaction
-        // should report "busy", not hang the task.
+        // Held for the whole window: sharing the line with a poll would interleave the bridge's
+        // own traffic with the device's. The timeout is finite so a bus held by a wedged
+        // transaction reports "busy" rather than hanging the task.
         TransportLock lock(transport, 2000);
         if (!lock.held()) {
             std::lock_guard<std::mutex> guard(mutex_);
@@ -101,9 +99,7 @@ bool CaptureRunner::runIfRequested(Transport& transport, const std::function<voi
             const size_t got =
                 transport.read(buffer.data(), buffer.size(), kCaptureReadTimeoutMs);
             // Fed even when nothing arrived: a zero-length feed is what advances time, and
-            // without it the silence that ends a record would never be observed. A reader that
-            // only fed real bytes would emit one record per burst of traffic and never close
-            // the last one.
+            // without it the silence that ends a record would never be observed.
             capture.feed(buffer.data(), got, transport.nowMs());
         }
         capture.finish(transport.nowMs());

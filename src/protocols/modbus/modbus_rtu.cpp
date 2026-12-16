@@ -26,14 +26,10 @@ bool crcOk(const uint8_t* buf, size_t len) {
 /// The exception reply, which is the same frame whatever was asked.
 ///
 /// unit + (function | 0x80) + code + CRC, five bytes, and every check on it is identical for a
-/// read and for a write. It was written out twice, and the two copies had NOT drifted -- but
-/// this is the path a device uses to say "I refuse", and a fix applied to one of two copies
-/// leaves the other quietly wrong. The function-code check below is exactly such a fix.
+/// read and for a write.
 ///
-/// A template because ReadResponse and WriteResponse are separate types that happen to carry
-/// the same three fields; giving them a shared base to avoid one template would be the larger
-/// change. The caller tests the exception flag first -- it has to, to know to come here at all
-/// -- and has already established len >= 5.
+/// A template because ReadResponse and WriteResponse are separate types that carry the same
+/// three fields. The caller has already tested the exception flag and established len >= 5.
 template <typename Response>
 ParseResult parseExceptionFrame(const uint8_t* buf, uint8_t expectedUnit,
                                 uint8_t expectedFunction, Response& out) {

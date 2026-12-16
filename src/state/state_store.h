@@ -43,10 +43,8 @@ private:
 
 /// Owns the stores for every known device.
 ///
-/// Nothing here is a singleton, which is what made lifting the old one-device cap a matter of
-/// changing this number rather than a redesign. The cap is a bound on memory and on bus time,
-/// not a statement about the protocols: every device shares one half-duplex line, so each one
-/// added stretches the poll cycle by its own transaction time.
+/// The cap (kMaxDevices) is a bound on memory and on bus time, not a statement about the
+/// protocols: every device shares one half-duplex line.
 class DeviceManager {
 public:
     /// Returns nullptr when kMaxDevices is reached. Re-adding an existing id returns
@@ -67,13 +65,8 @@ private:
     /// Looks up an entry by id, or nullptr.
     ///
     /// CALLERS MUST ALREADY HOLD m_. It is not taken here and cannot be: every public method
-    /// above locks, and std::mutex is not recursive -- locking again would deadlock rather
-    /// than fail visibly. Private precisely so that "the caller holds the lock" stays a fact
-    /// about this file instead of a hope about every future one.
-    ///
-    /// One comparison, not five. Four methods used to each carry their own copy of the id
-    /// match; changing how devices are identified meant changing all four and noticing none
-    /// if you missed one.
+    /// above locks, and std::mutex is not recursive, so locking again would deadlock. Private
+    /// so that "the caller holds the lock" stays a fact about this file.
     const Entry* find(const DeviceId& id) const;
     Entry*       find(const DeviceId& id);
 

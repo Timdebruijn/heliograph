@@ -9,8 +9,8 @@
 namespace heliograph {
 
 namespace {
-// ids are const char* now, so == would compare pointers. They are all the same static
-// constants in practice, but strcmp keeps a stray literal from silently missing.
+// ids are const char*, so == would compare pointers; strcmp keeps a stray literal from
+// silently missing.
 inline bool idEquals(const char* a, const char* b) { return std::strcmp(a, b) == 0; }
 }  // namespace
 

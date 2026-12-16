@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
 // Counters shared across tasks. Atomics rather than a mutex: every writer does a single
-// increment, and diagnostics must never be able to block the poll loop.
+// increment or store, and diagnostics must never be able to block the poll loop. Only
+// lastError, a string, takes a lock.
 
 #pragma once
 
@@ -15,11 +16,11 @@ namespace heliograph {
 struct DiagnosticsSnapshot {
     uint32_t pollSuccessTotal          = 0;
     /// Duration of SUCCESSFUL polls only, in ms since the poll started. A failed poll lasts
-    /// the transaction deadline by construction -- a constant -- and this fleet's inverter is
-    /// dark every night, so counting failures would peg max at the deadline and drag the EWMA
-    /// toward it a few thousand times per night. Failures are already counted above; what this
-    /// answers is "how long does a poll take when the bus works", which is the number that
-    /// moves when something else (web traffic, a second core user) is in the way.
+    /// the transaction deadline by construction -- a constant -- and an inverter that is dark
+    /// every night fails thousands of polls, which would peg max at the deadline and drag the
+    /// EWMA toward it. Failures are counted in pollFailureTotal; what this answers is "how
+    /// long does a poll take when the bus works", which is the number that moves when
+    /// something else (web traffic, a second core user) is in the way.
     /// pollDurationCount is the presence signal: the mock driver polls in 0 ms, so a zero
     /// duration is a real sample and cannot double as "no data".
     uint32_t pollDurationCount         = 0;
@@ -42,9 +43,7 @@ struct DiagnosticsSnapshot {
     /// Publishes espMqttClient refused: disconnected, or its outbox out of memory.
     ///
     /// The symptom of an MQTT client that is wedged or falling behind while still reporting
-    /// connected. Until this existed the return value of publish() was discarded at eleven of
-    /// its twelve call sites, so a refused publish was indistinguishable from a delivered one
-    /// on every output.
+    /// connected.
     uint32_t mqttPublishFailureTotal   = 0;
     uint64_t lastSuccessfulPollMs      = 0;
     /// Lowest-ever free stack per application task, in bytes (ESP-IDF's xtensa port defines
@@ -89,7 +88,7 @@ public:
     void recordMqttReconnect() { mqttReconnectTotal_.fetch_add(1, std::memory_order_relaxed); }
     void recordModbusClient() { modbusClientConnections_.fetch_add(1, std::memory_order_relaxed); }
     void recordRestRequest() { restRequestTotal_.fetch_add(1, std::memory_order_relaxed); }
-    /// Called from the MQTT task, hence the atomic like every other counter here.
+    /// Called from rs485Task and from espMqttClient's task (via MqttOutput::publishTracked).
     void recordMqttPublishFailure() {
         mqttPublishFailureTotal_.fetch_add(1, std::memory_order_relaxed);
     }

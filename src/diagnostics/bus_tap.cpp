@@ -46,11 +46,10 @@ void BusTap::recordRx(const uint8_t* data, size_t len, uint64_t nowMs) {
 }
 
 void BusTap::feed(BusDirection direction, const uint8_t* data, size_t len, uint64_t nowMs) {
-    // The window is a window. Unlike the passive capture -- which sits in a loop it controls and
-    // simply stops looping -- this one is fed by whatever the driver happens to be doing, and
-    // the runner can only unhook it on its next visit to the bus task. Without this guard a
-    // 30 s capture would quietly keep recording through the poll that straddles the deadline.
-    // finish() still closes whatever was open, as WindowEnd.
+    // Unlike the passive capture, which simply stops looping, this one is fed by whatever the
+    // driver is doing, and the runner can only unhook it on its next visit to the bus task.
+    // Without this guard the recording would run on through the poll that straddles the
+    // deadline. finish() still closes whatever was open, as WindowEnd.
     if (nowMs - startMs_ >= config_.durationMs) {
         return;
     }
@@ -112,16 +111,12 @@ void BusTap::feed(BusDirection direction, const uint8_t* data, size_t len, uint6
     }
     lastByteMs_ = nowMs;
 
-    // Asked AFTER the loop, on the state, rather than flagged inside it -- and that distinction
-    // IS the bug this replaced. A flag set only on the loop's early exit misses the write whose
-    // last byte lands exactly on the budget: that loop ends normally, so the record stayed open,
-    // finish() later called it WindowEnd, and truncated() said false while nothing further could
-    // ever be recorded. Every subsequent feed() is refused by the cap check above, so "the
-    // budget is gone" is the whole condition, however the loop happened to leave.
+    // Asked AFTER the loop, on the state, rather than flagged on the loop's early exit: a write
+    // whose last byte lands exactly on the budget ends the loop normally, yet nothing further
+    // can be recorded, because the cap check above refuses every later feed().
     //
-    // Closed here rather than left for finish() for the same reason: WindowEnd is a false
-    // account when the budget ran out with most of the window still to go, and cut_by exists
-    // precisely so a reader does not have to guess at that.
+    // Closed here rather than left for finish(): WindowEnd would be a false account when the
+    // budget ran out with most of the window still to go.
     if (totalBytes_ >= config_.maxTotalBytes) {
         truncated_ = true;
         closeFrame(CutReason::CaptureFull);

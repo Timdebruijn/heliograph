@@ -56,7 +56,7 @@ Shared by all three: **RS485 TX 17, RS485 RX 18** (UART1), **BOOT GPIO0**.
 | Function | RS485-CAN | Relay-1CH | Relay-6CH | Status |
 |---|---|---|---|---|
 | RS485 EN (direction) | **21** | **21** | — | RS485-CAN: documentation + months of runtime. 1CH: Waveshare's `WS_GPIO.h` + schematic, no RS485 traffic driven on one yet. 6CH has no direction GPIO |
-| Relay(s) | — | **47** | **1, 2, 41, 42, 45, 46** | 6CH order verified on hardware 2026-07-23. 1CH GPIO47 verified 2026-07-28: switched on demand, indicator LED followed in both directions, REST and Prometheus agreed at both ends |
+| Relay(s) | — | **47** | **1, 2, 41, 42, 45, 46** | 6CH order verified on hardware 2026-07-23. 1CH GPIO47 verified 2026-07-28: switched on demand, indicator LED followed in both directions, REST and Prometheus agreed at both ends; contact polarity measured with a meter (NO) |
 | RTC SCL / SDA (PCF85063) | **38 / 39** | **38 / 39** | — | official schematic GPIO matrix |
 | RTC INT | **40** | not checked | — | RS485-CAN schematic only; unused by this firmware, so nobody has needed the 1CH's |
 | Status LED | — | — | **38** | verified lit on hardware 2026-07-23 |
@@ -131,7 +131,7 @@ serial.setMode(UART_MODE_RS485_HALF_DUPLEX);   // UART drives EN itself, bit-exa
 
 With `UART_MODE_RS485_HALF_DUPLEX` the ESP32-S3 UART switches direction on the exact bit
 boundary. Toggling the pin from software is explicitly **not** done: it cannot reliably
-race the last stop bit. This is configured once in the transport's `begin()` and is
+race the last stop bit. This is configured in the transport's `configure()` and is
 transparent afterwards.
 
 **The Relay-6CH has no direction pin, and that is verified rather than unknown.** Its official
@@ -300,12 +300,7 @@ buzzer confirms the wipe; the RS485-CAN has neither, so there the reboot is the 
 ## Open / to be verified on hardware
 
 1. **BOOT factory reset on the RS485-CAN and the 1CH** — see the table above.
-2. **Relay polarity on the Relay-1CH, with a meter.** The relay itself was switched on 2026-07-28
-   and the indicator LED followed in both directions, so actuation is confirmed — see the pin
-   table above. What has not been done is putting a multimeter on the contacts to confirm which
-   way NO/NC sit, which is the check that matters before wiring it to a DRM port. The 6CH's six
-   were fully verified on 2026-07-23 (order, polarity, failsafe on power-cut).
-3. **GPIO47 on the RS485-CAN** — no documented function there. The firmware does not touch it;
+2. **GPIO47 on the RS485-CAN** — no documented function there. The firmware does not touch it;
    the safest state for a pin with no known function is untouched hi-Z. It is the relay pin on
    the 1CH, which is why it appears twice in this project's history.
 

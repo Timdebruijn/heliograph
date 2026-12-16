@@ -47,7 +47,7 @@ curtailment:
 | Board | Buy | Docs | What it adds | Status |
 |---|---|---|---|---|
 | **ESP32-S3-RS485-CAN** | [product page](https://www.waveshare.com/esp32-s3-rs485-can.htm) | [wiki](https://www.waveshare.com/wiki/ESP32-S3-RS485-CAN) | battery-backed clock; the reference board | **Production** — pick this if you only need to read the inverter |
-| **ESP32-S3-Relay-1CH** | [product page](https://www.waveshare.com/esp32-s3-relay-1ch.htm) | [wiki](https://www.waveshare.com/wiki/ESP32-S3-Relay-1CH) | 1 relay (on/off curtailment), clock | **Hardware-verified** — boots and actuates its relay on real hardware 2026-07-26; polarity not yet meter-measured |
+| **ESP32-S3-Relay-1CH** | [product page](https://www.waveshare.com/esp32-s3-relay-1ch.htm) | [wiki](https://www.waveshare.com/wiki/ESP32-S3-Relay-1CH) | 1 relay (on/off curtailment), clock | **Hardware-verified** — boots and actuates its relay on real hardware 2026-07-26; contact polarity meter-measured (NO) |
 | **ESP32-S3-Relay-6CH** | [product page](https://www.waveshare.com/esp32-s3-relay-6ch.htm) | [wiki](https://www.waveshare.com/wiki/ESP32-S3-Relay-6CH) | 6 relays (stepped curtailment), status LED, buzzer | **Hardware-verified** — relays, polarity and failsafe measured 2026-07-23 |
 
 All three are Waveshare boards and cost roughly €20–30. **If you only want to see what your

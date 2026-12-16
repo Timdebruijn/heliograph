@@ -12,17 +12,14 @@ DeviceContext::DeviceContext(InverterDriver& driver, StateStore& store, Diagnost
       clock_(std::move(clock)),
       policy_(policy) {
     state_.bridgeOnline = true;
-    // Set once and then carried by every published snapshot: pollOnce() works on a copy of
-    // state_ and moves it back, so the label survives each poll without the driver knowing it
-    // exists. A driver has no business naming the thing an operator named.
+    // Set once and carried by every published snapshot: pollOnce() works on a copy of state_
+    // and moves it back, so the driver never sees or overwrites the operator's label.
     state_.label        = std::move(label);
     state_.identity     = driver_.identity();
     state_.capabilities = driver_.capabilities();
-    // Read the driver's tally rather than assuming zero. Today it always IS zero -- main.cpp
-    // builds a fresh driver right before this context, discovery uses its own throwaway
-    // instances, and no begin() touches the bus -- so this is defence, not a fix for anything
-    // observed. It costs one read and it means a driver that arrives pre-used cannot inject its
-    // history into the installation's metrics as one enormous step.
+    // Read the driver's tally rather than assuming zero. Today it is zero (main.cpp builds a
+    // fresh driver right before this context), so this is defence: a driver that arrives
+    // pre-used cannot inject its history into the metrics as one enormous step.
     lastBusErrors_ = driver_.busErrors();
     store_.publish(state_);
 }
@@ -50,11 +47,9 @@ PollResult DeviceContext::pollOnce() {
     DeviceState working = state_;
     const PollResult result = driver_.poll(working);
 
-    // Unconditionally, and before the verdict is even looked at. The bus counters used to be a
-    // switch over `result`, which meant they only ever moved on a poll that failed OUTRIGHT --
-    // and a driver reading several blocks fails outright only when every one of them does. A
-    // bus corrupting a third of its frames kept polling Ok, so the counter that indicts the
-    // cabling stayed at zero for exactly the degrading bus it should have caught first.
+    // Unconditionally, whatever the verdict: a driver reading several blocks fails outright
+    // only when every one of them does, so a bus corrupting a third of its frames still polls
+    // Ok and must still move the counters that indict the cabling.
     recordBusErrors();
 
     if (result == PollResult::Ok) {
