@@ -155,10 +155,10 @@ DiscoveryOutcome DiscoveryEngine::run(DiscoveryMode mode, const DiscoveryConfig&
                 if (!driver->begin(transport_)) {
                     continue;
                 }
-                // Re-applied, because begin() configures the line to the driver's OWN first
-                // choice (so a driver started straight from config does not depend on a
-                // discovery run having configured the UART), which would silently undo the
-                // profile being swept here.
+                // Re-applied: begin() configures the line to the driver's own first choice, so
+                // a driver started straight from config does not depend on discovery having set
+                // up the UART. Without this second call, begin() would undo the profile being
+                // swept here.
                 transport_.configure(profile);
 
                 tick();

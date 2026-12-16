@@ -79,8 +79,8 @@ bool EversolarDriver::begin(Transport& transport) {
         return false;
     }
 
-    // Shared with the other PMU-family driver; see pmu_pv_capabilities.h. poll() raises
-    // mpptCount and phaseCount when a layout carries more.
+    // Shared with the other PMU-family driver; see pmu_pv_capabilities.h. poll() sets
+    // mpptCount and phaseCount from the layout it decodes.
     //
     // Deliberately NOT added here: ReadErrors. This variant of the protocol carries no error
     // code field, so declaring it would advertise a channel that can never produce a value.

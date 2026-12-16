@@ -293,7 +293,8 @@ PollResult SunspecDriver::poll(DeviceState& state) {
         // Counted here, not in read(): every read succeeded with a valid CRC, so the tally in
         // read() saw nothing wrong. The frame is intact but not one this driver can use, which
         // is what invalidFrames means (the PMU drivers count their decode failures the same way).
-        // walked_ is not reset here.
+        // walked_ is not reset here, so a device that keeps sending this frame keeps failing
+        // every poll; this counter is what makes that visible.
         ++busErrors_.invalidFrames;
         return PollResult::InvalidFrame;
     }

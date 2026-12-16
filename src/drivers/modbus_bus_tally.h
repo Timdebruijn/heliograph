@@ -16,9 +16,8 @@ namespace heliograph {
 
 /// Adds one transaction's outcome to `counts`. Ok and TransportError move nothing (the first
 /// is not an error, the second means the request could not be written); nor does an exception
-/// reply, which is a
-/// healthy device declining a range -- see docs/prometheus.md on why that must not indict the
-/// cabling.
+/// reply, which is a healthy device declining a range -- see docs/prometheus.md on why that
+/// must not indict the cabling.
 inline void tallyModbusRead(BusErrorCounts& counts, modbus::ReadStatus status) {
     switch (status) {
         case modbus::ReadStatus::Crc:      ++counts.checksumErrors; break;

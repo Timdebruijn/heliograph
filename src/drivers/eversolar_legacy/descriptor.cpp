@@ -33,7 +33,8 @@ const DriverDescriptor& descriptor() {
         // grid-connected 06:23:57, 06:04:11 -> 06:06:23 and 06:09:44 -> 06:12:06. Recovery got
         // faster over the run (~5 min at first, ~2 min by the end) and no morning showed a stuck
         // timeout. An overnight soak measured 515 poll failures, all plain RS485 timeouts (no
-        // checksum errors, no invalid frames), with the back-off behaving as designed.
+        // checksum errors, no invalid frames), with the back-off behaving as designed, so first
+        // light is picked up within 60 s.
         //
         // Not covered: two inverters on one bus (see below) and any write path, which this
         // protocol does not define. The three-phase TLC series was added later and is Beta
