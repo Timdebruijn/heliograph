@@ -455,7 +455,7 @@ Inverter efficiency, when the driver reports both sides:
 heliograph_inverter_ac_power_watts / heliograph_inverter_dc_power_watts
 ```
 
-Poll failure rate over the last hour — the reliable health signal for the RS485 link:
+Poll failure rate over the last hour — the most direct health signal for the RS485 link:
 
 ```promql
 rate(heliograph_poll_failure_total[1h])
