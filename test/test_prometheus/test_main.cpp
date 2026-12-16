@@ -152,7 +152,7 @@ static void test_a_channel_the_inverter_lacks_produces_nothing_at_all() {
 
 static void test_battery_inputs_are_labelled_and_apart_from_the_whole() {
     DeviceState s = hybrid();
-    // The Deye shape: the inverter's total in the plain id, each input beside it, with the
+    // The Deye shape (#242): the inverter's total in the plain id, each input beside it, with the
     // two inputs working against each other -- which is exactly when a mixed family would lie.
     report(s, measurement_id::kBatteryPort1Power, MeasurementType::Power, Unit::Watt, "P1 W", 98);
     report(s, measurement_id::kBatteryPort2Power, MeasurementType::Power, Unit::Watt, "P2 W", -171);

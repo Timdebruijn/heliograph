@@ -32,7 +32,7 @@ bool ModbusTcpServer::setConfig(const ModbusServerConfig& config) {
     // and this call. It preempts loop() too, being the higher priority of the two, so an
     // unlocked assign() here frees a buffer another task may be writing into: a heap
     // write-after-free that shows up once, as an unreproducible panic. On main this was a plain
-    // POD assignment and the hazard did not exist; the per-device maps created it (review).
+    // POD assignment and the hazard did not exist; the per-device maps created it.
     std::lock_guard<std::mutex> lock(mapMutex_);
     config_        = config;
     // Sized here rather than in begin() so the mapping is settled -- and host-testable --

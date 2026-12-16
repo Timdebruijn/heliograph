@@ -70,7 +70,7 @@ inline constexpr int     kRtcSda        = 39;
 inline constexpr uint8_t kRtcI2cAddress = 0x51;
 
 // --- BOOT button / status LED / buzzer -----------------------------------------------------
-// BOOT on GPIO0 (Waveshare documentation, confirmed against the schematic) -- the SoC download
+// BOOT on GPIO0 (Waveshare documentation, confirmed by Tim) -- the SoC download
 // strapping pin, so the hold-to-factory-reset recovery works here too.
 //
 // There is no SOFTWARE-DRIVEN status LED or buzzer: GPIO38/39 are the RTC I2C and GPIO21 is

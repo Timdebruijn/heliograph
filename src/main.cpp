@@ -1206,7 +1206,7 @@ void startOutputs() {
         }
         // Which unit is which inverter, once, at boot. Without it the only way to find out is
         // to read modbus.unit_id, fetch /api/v1/devices and count positions -- and on a bus of
-        // identical inverters the per-device lines above are indistinguishable (review).
+        // identical inverters the per-device lines above are indistinguishable.
         for (size_t i = 0; i < g_configSlotIds.size() && i < g_modbus.servedDevices(); ++i) {
             log::info("modbus: unit %u -> %s", static_cast<unsigned>(g_modbus.unitIdFor(i)),
                       g_configSlotIds[i].empty() ? "(configured device did not start)"
@@ -2233,9 +2233,9 @@ void loop() {
         }
     }
 
-    // eModbus exposes no connect hook, so count rising edges of the active-client count instead.
-    // Sampled per loop pass; a connection shorter than one pass can be missed, which is fine for a
-    // trend counter.
+    // Feeds modbus_client_connections_total. eModbus exposes no connect hook, so count rising
+    // edges of the active-client count instead. Sampled per loop pass; a connection
+    // shorter than one pass can be missed, which is fine for a trend counter.
     {
         static uint16_t prevModbusClients = 0;
         const uint16_t  nowClients        = g_modbus.activeClients();
@@ -2245,8 +2245,7 @@ void loop() {
         // Say when the ceiling is reached, because eModbus will not: past maxNoClients it
         // accepts the socket, closes it and logs nothing (ModbusServerTCPasync::onClientConnect).
         // From outside that is a client which connects and is never answered, and the only way
-        // to find out why is to go and read eModbus's source -- which is exactly what the
-        // 4-of-6 hardware result cost.
+        // to find out why is to go and read eModbus's source.
         //
         // This reports being AT the limit, not a refusal. Counting refusals would need a hook
         // eModbus does not offer. Being at the limit is the condition under which the next

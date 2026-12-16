@@ -71,7 +71,7 @@ private:
 /// Pure and host-testable on purpose: this pair of decisions IS the back-compat contract of
 /// multi-device MQTT, and it used to live inside MqttOutput -- which is compiled only for
 /// ESP32, so no test could reach it. The tests that "pinned the contract" were exercising the
-/// MqttTopics constructor instead, and would have passed with this rule inverted (review).
+/// MqttTopics constructor instead, and would have passed with this rule inverted.
 ///
 /// `primary` marks the device that keeps the bridge-scoped tree it has always used. Exactly
 /// one device may be primary, and none may be: when the configured first device fails to

@@ -321,7 +321,7 @@ using DriverLookupFn = std::function<const DriverDescriptor*(const std::string& 
 /// an orphan left behind by a previous driver. Options are scoped to the driver that declares
 /// them, and the merge has no other way to remove a key -- an orphan otherwise fails every later
 /// PATCH once the REST layer validates options against the descriptor, which is what made
-/// switching drivers impossible in 0.12.0.
+/// switching drivers impossible.
 ///
 /// Deliberately narrow: a key this patch DID supply is never dropped, so a typo'd option is
 /// still reported rather than silently swallowed, and nothing is dropped when lookupDriver

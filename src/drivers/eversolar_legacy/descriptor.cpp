@@ -30,7 +30,7 @@ const DriverDescriptor& descriptor() {
         // transition -- a flash or a reboot hides it by starting cold, so no test on the bench
         // could close it. The gate was ~7 clean unassisted sunrises on the production bridge.
         //
-        // Eight, counted from Home Assistant's recorder, each an
+        // Eight, counted from Home Assistant's recorder (2026-07-22 through 2026-07-29), each an
         // evening standby followed by an unattended recovery at first light: standby 06:20:33 ->
         // grid-connected 06:23:57, 06:04:11 -> 06:06:23, 06:09:44 -> 06:12:06 on the last three.
         // Recovery got FASTER over the run, ~5 min at first and ~2 min by the end, and no morning

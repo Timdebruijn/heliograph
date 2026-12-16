@@ -146,8 +146,8 @@ DiscoveryOutcome DiscoveryEngine::run(DiscoveryMode mode, const DiscoveryConfig&
 
         // Every address the driver could be answering at, not just its default. On a chain of
         // identical inverters only the one at the default address was ever a candidate, and the
-        // wizard's answer to "which inverters are on this bus" was "there is one at address 1"
-        //. The address is also the field a typo makes invisible, which is the failure this
+        // wizard's answer to "which inverters are on this bus" was "there is one at address 1".
+        // The address is also the field a typo makes invisible, which is the failure this
         // is meant to head off.
         const std::vector<std::string> addresses = addressesFor(descriptor, mode, config);
 

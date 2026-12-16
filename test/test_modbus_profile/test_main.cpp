@@ -1883,7 +1883,7 @@ static void test_the_mic_and_min_profiles_share_a_layout_and_differ_in_strings()
 
 // --- Deye three-phase LV, one battery and two -----------------------------------------------
 //
-// Two profiles for one family: the dual variant is the plain map plus each battery input.
+// Two profiles for one family (#242): the dual variant is the plain map plus each battery input.
 // Nothing ties them together except this test. A row fixed in one and not the other would make
 // the same inverter read differently depending on how many batteries its owner declared.
 static void test_the_dual_battery_deye_map_is_the_single_one_plus_ports() {
@@ -1956,7 +1956,7 @@ static void test_the_dual_deye_map_flips_battery_signs_and_splits_the_inputs() {
     const double net = m.find(measurement_id::kBatteryPort1Current)->value +
                        m.find(measurement_id::kBatteryPort2Current)->value;
     TEST_ASSERT_TRUE(net > 0.0);
-    // Option 1: no combined SoC exists, so the plain id is input 1's.
+    // Option 1 of #242: no combined SoC exists, so the plain id is input 1's.
     TEST_ASSERT_EQUAL_DOUBLE(64.0, m.find(measurement_id::kBatterySoc)->value);
     TEST_ASSERT_EQUAL_DOUBLE(64.0, m.find(measurement_id::kBatteryPort1Soc)->value);
     TEST_ASSERT_EQUAL_DOUBLE(71.0, m.find(measurement_id::kBatteryPort2Soc)->value);

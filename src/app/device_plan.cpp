@@ -50,7 +50,7 @@ std::vector<PlannedDevice> planDevices(const Configuration& config, const std::s
             // the one that started -- so it is a guard against a future second reason for
             // refusing a device, not a fix for a bug that exists. Said plainly because a
             // condition whose comment claims a failure it does not prevent is worse than no
-            // comment (review).
+            // comment.
             if (planned[earlier].id == planned[i].id && planned[earlier].shouldStart()) {
                 planned[i].problem = describeRow(planned[i].row, planned[i].label) + " ('" +
                                      planned[i].id +

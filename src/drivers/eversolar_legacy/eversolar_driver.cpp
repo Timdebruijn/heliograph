@@ -23,7 +23,7 @@ constexpr uint8_t kTimeoutsBeforeRecoveryProbe = 3;
 /// Minimum silence between two of our frames. A Zeversolar ignores a request that follows the
 /// previous frame too closely: an offline query 12 ms after the RE_REGISTER burst, and an
 /// address assignment sent the moment its announcement arrived, both went unanswered, while
-/// the same query a second later was answered (hardware). The reference sleeps a
+/// the same query a second later was answered (hardware, 2026-10-20). The reference sleeps a
 /// full second after every request (eversolar.pl send_request, "allow time for inverter to
 /// respond"), so no request of its follows another sooner than this. The RE_REGISTER repeats
 /// are the one exception: a single broadcast burst, about 12 ms apart, that nobody answers.
@@ -244,7 +244,7 @@ bool EversolarDriver::registerDevice(ProbeResult* probeOut, bool allowReRegister
     // 2. Hand it an address. The announcement echoed back VERBATIM plus the address we allocate.
     // Not the decoded serial: a Zeversolar answers with 18 bytes, "SX00086011740017" + 00 02,
     // and the trimmed string drops the tail, so the inverter never recognises its own serial and
-    // never ACKs (hardware). The reference does the same: unpack("C*") of the raw
+    // never ACKs (hardware, 2026-10-20). The reference does the same: unpack("C*") of the raw
     // response, not the cleaned string (eversolar.pl:609-610).
     uint8_t assign[kMaxDataLength];
     const size_t serialLen = payloadLen < sizeof(assign) - 1 ? payloadLen : sizeof(assign) - 1;
@@ -276,7 +276,7 @@ bool EversolarDriver::registerDevice(ProbeResult* probeOut, bool allowReRegister
                  inverterAddress(address_), payload, sizeof(payload), payloadLen);
     if (r == TransactResult::Ok && parseInverterId(payload, payloadLen, idString)) {
         // The anchor is the brand as the id string spells it. A TL3000-20 says "Ever-Solar";
-        // a Zeversolar TLC8000 says "ZEVERSolar" (captured, see
+        // a Zeversolar TLC8000 says "ZEVERSolar" (captured 2026-10-22, see
         // test_a_zeversolar_id_string_yields_the_bare_model for the whole string), and without its
         // own anchor the whole composite became the model, and every HA entity id with it.
         struct Brand {

@@ -206,7 +206,7 @@ private:
     /// Both return whether every publish they attempted actually left -- discovery's entities
     /// specifically, not availability/identity/capabilities, which loop() does not gate on.
     /// A caller that ignores the return and commits its bookkeeping anyway is exactly the bug
-    /// this guards against: a refusal from the new memory guard looked identical
+    /// this guards against: a refusal from the memory guard looked identical
     /// to a delivered announcement, so a channel could mark itself "discovery done" while Home
     /// Assistant never got the entities -- and, since the signature would already match on the
     /// next tick, nothing would ever retry short of an actual reconnect.

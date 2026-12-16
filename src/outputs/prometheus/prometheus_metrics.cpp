@@ -269,7 +269,7 @@ std::string buildMetrics(const std::vector<DeviceMetrics>& devices, const Bridge
 
     // Headers only when there is a series to put under them -- the same rule as the gauges
     // below. With an empty device list these three used to emit a bare HELP/TYPE pair and no
-    // samples, which is exactly the shape the lazy header exists to avoid (review).
+    // samples, which is exactly the shape the lazy header exists to avoid.
     if (!devices.empty()) {
         appendHelp(out, "heliograph_inverter_online", "1 if the inverter is responding", "gauge");
         for (const auto& dev : devices) {

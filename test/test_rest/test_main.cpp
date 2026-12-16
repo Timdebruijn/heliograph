@@ -1224,7 +1224,7 @@ static const DriverDescriptor* fakeLookup(const std::string& id) {
 
 // Options are scoped to the driver that declares them, and the merge has no delete, so an
 // option left by a previous driver used to survive forever. Harmless until the REST layer
-// started validating options against the descriptor after which the orphan failed
+// started validating options against the descriptor, after which the orphan failed
 // every later PATCH with "unknown option" and switching drivers became impossible short of a
 // factory reset.
 static void test_an_option_orphaned_by_a_driver_change_is_dropped() {
@@ -3141,7 +3141,7 @@ static void test_the_run_stops_at_the_diagnostics_unit() {
 // reserving eight on a one-inverter bridge would be 14 KB of heap for nothing.
 // The routing itself, not just the arithmetic. Until readUnit() existed, "unit base+i returns
 // device i" lived in a worker inside #if defined(ESP32) -- so the one thing this feature is
-// about could only ever be checked by pointing a real Modbus client at real hardware (review).
+// about could only ever be checked by pointing a real Modbus client at real hardware.
 static void test_each_unit_id_reads_its_own_devices_registers() {
     modbus::ModbusTcpServer server(serverConfig(1, 3));
     Rig                     r;

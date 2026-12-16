@@ -1109,7 +1109,7 @@ static void test_discovery_signature_changes_when_a_writable_bound_changes() {
     TEST_ASSERT_TRUE(discoverySignature(a, true) != discoverySignature(b, true));
 }
 
-// The exact scenario a review caught the signature missing: a NumericCapability
+// The scenario the signature must cover: a NumericCapability
 // can be pre-populated with real bounds ahead of hardware verification, with `supported` still
 // false -- buildDiscoveryEntities correctly builds no entity for that. The day `supported`
 // flips true with the SAME bounds (the verification event itself), the entity set changes from
@@ -1654,7 +1654,7 @@ static void test_reset_forces_the_next_publish() {
 // against the MqttTopics constructor. The previous version of this test compared
 // MqttTopics(b, id) with MqttTopics(b, id, "") -- the same call via its default argument -- so
 // it would have passed with the primary rule inverted. The rule itself lived inside MqttOutput,
-// which is compiled only for ESP32 and therefore unreachable from any test (review).
+// which is compiled only for ESP32 and therefore unreachable from any test.
 static void test_the_primary_device_keeps_the_bridge_scoped_identity() {
     const std::string bridgeId = "heliograph-a1b2c3";
     TEST_ASSERT_EQUAL_STRING("", deviceTopicKey(true, "eversolar_legacy-10").c_str());
@@ -1691,7 +1691,7 @@ static void test_further_devices_get_their_own_subtree() {
 // Every entity on devices 2..N announced an availability topic that NOTHING publishes -- the
 // device's own, rather than the bridge's -- so Home Assistant held all of them at `unavailable`
 // forever, with no retained value to recover from on restart. The measurements were on the
-// broker and invisible in HA: the whole feature, silently not working (review).
+// broker and invisible in HA: the whole feature, silently not working.
 static void test_every_device_tracks_the_bridge_availability_topic() {
     Rig               r;
     const DeviceState state  = r.poll();

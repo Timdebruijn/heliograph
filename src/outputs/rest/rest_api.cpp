@@ -493,7 +493,7 @@ bool RestApi::begin() {
             // A bridge with nothing polling is exactly when someone needs this payload: it is
             // the only place that says how many devices were CONFIGURED and why each one is
             // missing. Refusing it with 503 meant the whole UI fell back to "cannot reach the
-            // bridge" in the one case the diagnosis was already sitting in memory (review).
+            // bridge" in the one case the diagnosis was already sitting in memory.
             //
             // An empty DeviceState, not a fabricated one: every measurement is absent, online
             // and data_valid are false, and the bridge half of the payload is what carries the
@@ -794,7 +794,7 @@ bool RestApi::begin() {
             // test asserting exactly that. So validating the merged list unconditionally meant a
             // stored value the firmware stopped accepting -- a numeric option that only gained
             // bounds this release -- refused every later PATCH, including ones touching nothing
-            // driver-related. Same rule as driver.id below, for the same reason (review).
+            // driver-related. Same rule as driver.id below, for the same reason.
             const bool extraDevicesChanged = updated.additionalDevices != before.additionalDevices;
             for (size_t i = 0; extraDevicesChanged && i < updated.additionalDevices.size(); ++i) {
                 const auto&             dev   = updated.additionalDevices[i];
