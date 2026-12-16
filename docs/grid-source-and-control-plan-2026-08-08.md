@@ -1,6 +1,8 @@
 # Grid source and local control — design note, 2026-08-08
 
-**Nothing here is built.** This is a design, agreed section by section, written down so the
+**Partly built.** The `grid.power` and `load.power` channels and the command write path with
+its gates exist; network sources, the allocator, modes and multi-bridge coordination do not.
+This is a design, agreed section by section, written down so the
 reasoning does not have to be derived a second time. Read it as intent, not as description.
 
 **Most of it is deliberately deferred.** The agreed priority is:
