@@ -18,7 +18,8 @@
 // heliograph_relay_energised{relay="0"} agreed with it at both moments (true/1 while asserted,
 // false/0 after release); drm_mode was correctly absent, the role being "none".
 //
-// The wiring half of the failsafe is still untested: it needs an inverter on the other end.
+// Contact polarity measured with a meter: NO. The wiring half of the failsafe is still
+// untested: it needs an inverter on the other end.
 // What is proven is that the firmware can energise and release this coil on demand.
 
 #pragma once
