@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <array>
 #include <vector>
 
 #include "drivers/inverter_driver.h"
@@ -37,6 +38,11 @@ inline constexpr uint16_t kDefaultBaseAddress = 40000;
 /// A device offering more blocks than this is not a device we understand; the ceiling stops a
 /// corrupt or hostile chain from being followed indefinitely.
 inline constexpr size_t kMaxChainEntries = 32;
+
+/// How much of one model is read, header included. A fixed buffer keeps the poll off the heap;
+/// the decoders use fixed offsets from the start of a model, so a device advertising a longer
+/// model only has its tail left unread.
+inline constexpr size_t kMaxModelRegisters = 128;
 
 struct SunspecOptions {
     uint8_t  unitId      = 1;
@@ -76,8 +82,9 @@ private:
     /// controlsEntry_. On failure `outFailure` says WHY, so poll() can report a corrupt wire
     /// differently from a silent one.
     bool walkChain(PollResult& outFailure);
-    /// Reads one model's payload into `out`, chunked to respect the Modbus read ceiling.
-    bool readModel(const ChainEntry& entry, std::vector<uint16_t>& out, PollResult& outFailure);
+    /// Reads one model, header included, into modelRegs_ (at most kMaxModelRegisters of it),
+    /// chunked to respect the Modbus read ceiling. `outCount` is how many registers were read.
+    bool readModel(const ChainEntry& entry, size_t& outCount, PollResult& outFailure);
     modbus::ReadOutcome read(uint16_t address, uint16_t count, uint16_t* out, uint16_t capacity);
 
     /// Reads model 123 and refreshes controls_. Returns false when the device has no controls
@@ -98,6 +105,7 @@ private:
     const ChainEntry*       controlsEntry_ = nullptr;
     DeviceIdentity          identity_;
     bool                    walked_ = false;
+    std::array<uint16_t, kMaxModelRegisters> modelRegs_{};  ///< readModel()'s output
 
     /// Last read of model 123, and whether it has ever been read.
     ///

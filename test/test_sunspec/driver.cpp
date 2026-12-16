@@ -147,6 +147,34 @@ static void test_poll_publishes_scaled_readings() {
     TEST_ASSERT_DOUBLE_WITHIN(0.01, 50.01, hz->value);
 }
 
+// The driver reads at most kMaxModelRegisters of a model. A device advertising a longer one
+// must still decode, from the prefix the decoders use, and the chain after it must still be
+// walked from the advertised length rather than from what was read.
+static void test_a_model_longer_than_the_read_buffer_still_decodes() {
+    Rig      r;
+    uint16_t at = r.device.placeMarker();
+    at = r.device.addModel(at, sunspec::kModelCommon,
+                           FakeSunspecDevice::commonPayload("Acme Solar", "AS-5000", "SN12345"));
+    auto block = FakeSunspecDevice::blankInverterPayload();
+    block[sunspec::inverter::kW]    = 150;
+    block[sunspec::inverter::kW_SF] = static_cast<uint16_t>(static_cast<int16_t>(1));
+    block.resize(sunspec::kMaxModelRegisters + 40, sunspec::kNotImplementedU16);
+    at = r.device.addModel(at, sunspec::kModelInverterThreePhase,
+                           FakeSunspecDevice::asPayload(block));
+    at = r.device.addModel(at, 120, std::vector<uint16_t>(26, 0));
+    r.device.terminate(at);
+    r.arm();
+
+    auto        d = r.makeDriver();
+    DeviceState state;
+    TEST_ASSERT_EQUAL(PollResult::Ok, d.poll(state));
+    const auto* p = state.measurements.find(measurement_id::kAcPowerTotal);
+    TEST_ASSERT_NOT_NULL(p);
+    TEST_ASSERT_DOUBLE_WITHIN(1.0, 1500.0, p->value);
+    TEST_ASSERT_EQUAL_UINT32(3, d.chain().size());
+    TEST_ASSERT_EQUAL_STRING("Acme Solar", d.identity().manufacturer.c_str());
+}
+
 // Points the device does not implement must not turn up as zero readings.
 static void test_unimplemented_points_are_not_published() {
     Rig r;
@@ -762,6 +790,7 @@ void run_sunspec_driver() {
     RUN_TEST(test_probe_identifies_the_device_from_the_common_model);
     RUN_TEST(test_the_whole_chain_is_mapped_not_just_the_usable_model);
     RUN_TEST(test_poll_publishes_scaled_readings);
+    RUN_TEST(test_a_model_longer_than_the_read_buffer_still_decodes);
     RUN_TEST(test_unimplemented_points_are_not_published);
     RUN_TEST(test_no_marker_means_no_device);
     RUN_TEST(test_a_chain_without_a_terminator_keeps_what_was_mapped);
