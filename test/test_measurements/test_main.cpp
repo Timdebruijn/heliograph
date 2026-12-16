@@ -277,6 +277,15 @@ static void test_any_write_bit_makes_it_not_readonly() {
     TEST_ASSERT_FALSE(caps.isReadOnly());
 }
 
+static void test_the_count_sentinel_is_never_a_capability() {
+    InverterCapabilities caps;
+    caps.read.set();
+    caps.write.set();
+    TEST_ASSERT_FALSE(caps.has(InverterCapability::_Count));
+    TEST_ASSERT_FALSE(caps.canWrite(InverterCapability::_Count));
+    TEST_ASSERT_FALSE(caps.canWrite(requiredCapability(InverterCommandType::_Count)));
+}
+
 static void test_command_types_map_to_capabilities() {
     TEST_ASSERT_EQUAL(InverterCapability::SetActivePowerLimit,
                       requiredCapability(InverterCommandType::SetActivePowerLimitWatts));
@@ -334,6 +343,7 @@ int main(int, char**) {
     RUN_TEST(test_error_code_is_unsupported_by_default);
     RUN_TEST(test_readonly_capabilities_have_no_write_bits);
     RUN_TEST(test_any_write_bit_makes_it_not_readonly);
+    RUN_TEST(test_the_count_sentinel_is_never_a_capability);
     RUN_TEST(test_command_types_map_to_capabilities);
     RUN_TEST(test_every_command_type_maps_to_a_real_capability);
     RUN_TEST(test_every_command_type_has_a_name);
