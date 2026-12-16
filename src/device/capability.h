@@ -132,8 +132,14 @@ struct InverterCapabilities {
     uint8_t mpptCount  = 1;
     bool    hasBattery = false;
 
-    bool has(InverterCapability c) const { return read.test(static_cast<size_t>(c)); }
-    bool canWrite(InverterCapability c) const { return write.test(static_cast<size_t>(c)); }
+    // _Count is what requiredCapability() returns for a command with no capability; test() on
+    // it would read one past the bitset (std::out_of_range), so it answers false instead.
+    bool has(InverterCapability c) const {
+        return static_cast<size_t>(c) < kCapabilityCount && read.test(static_cast<size_t>(c));
+    }
+    bool canWrite(InverterCapability c) const {
+        return static_cast<size_t>(c) < kCapabilityCount && write.test(static_cast<size_t>(c));
+    }
     void addRead(InverterCapability c) { read.set(static_cast<size_t>(c)); }
     void addWrite(InverterCapability c) { write.set(static_cast<size_t>(c)); }
 

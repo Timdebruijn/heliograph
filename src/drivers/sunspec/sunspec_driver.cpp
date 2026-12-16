@@ -474,8 +474,12 @@ CommandResult SunspecDriver::writeControl(size_t pointOffset, uint16_t value) {
 CommandResult SunspecDriver::execute(const InverterCommand& command) {
     // The dispatcher checks the capabilities() set above, which is empty unless this device
     // published a readable model 123 and opted in. These are the driver's own checks, for a
-    // caller that reached execute() another way.
+    // caller that reached execute() another way. The opt-in alone is not enough: the limit and
+    // Conn are advertised independently.
     if (controlsEntry_ == nullptr || !controlsRead_ || !options_.allowUnverifiedWrites) {
+        return CommandResult::Unsupported;
+    }
+    if (!capabilities().canWrite(requiredCapability(command.type))) {
         return CommandResult::Unsupported;
     }
 

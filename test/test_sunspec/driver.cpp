@@ -712,6 +712,52 @@ static void test_a_controls_block_without_a_scale_factor_grants_no_limit() {
     TEST_ASSERT_FALSE(limit->valid);
 }
 
+/// execute() asks the same capability the dispatcher does, so a caller that skips the
+/// dispatcher cannot write a control the device does not implement: here, a limit with Conn at
+/// its sentinel.
+static void test_execute_refuses_a_control_the_device_does_not_advertise() {
+    Rig            r;
+    const uint16_t controlsAt = buildWithControls(r.device, /*sf=*/-1);
+    r.device.registers[static_cast<uint16_t>(controlsAt + sunspec::controls::kConn)] = 0xFFFF;
+    r.arm();
+    auto d = r.makeDriver();
+
+    DeviceState state;
+    TEST_ASSERT_EQUAL(PollResult::Ok, d.poll(state));
+    TEST_ASSERT_TRUE(d.capabilities().canWrite(InverterCapability::SetActivePowerLimit));
+    TEST_ASSERT_FALSE(d.capabilities().canWrite(InverterCapability::StartStop));
+
+    const uint32_t writesBefore = r.device.writes;
+    InverterCommand cmd;
+    cmd.type = InverterCommandType::Stop;
+    TEST_ASSERT_EQUAL(CommandResult::Unsupported, d.execute(cmd));
+    cmd.type = InverterCommandType::Start;
+    TEST_ASSERT_EQUAL(CommandResult::Unsupported, d.execute(cmd));
+    TEST_ASSERT_EQUAL_UINT32(writesBefore, r.device.writes);
+}
+
+/// The other half: no usable limit scale, so no limit write, even with Conn present.
+static void test_execute_refuses_a_limit_without_a_usable_scale() {
+    Rig            r;
+    const uint16_t controlsAt = buildWithControls(r.device, /*sf=*/-1);
+    r.device.registers[static_cast<uint16_t>(controlsAt + sunspec::controls::kWMaxLimPct_SF)] =
+        0x8000;
+    r.arm();
+    auto d = r.makeDriver();
+
+    DeviceState state;
+    TEST_ASSERT_EQUAL(PollResult::Ok, d.poll(state));
+    TEST_ASSERT_FALSE(d.capabilities().canWrite(InverterCapability::SetActivePowerLimit));
+    TEST_ASSERT_TRUE(d.capabilities().canWrite(InverterCapability::StartStop));
+
+    const uint32_t writesBefore = r.device.writes;
+    InverterCommand cmd;
+    cmd.type         = InverterCommandType::SetActivePowerLimitPercent;
+    cmd.numericValue = 50.0;
+    TEST_ASSERT_EQUAL(CommandResult::Unsupported, d.execute(cmd));
+    TEST_ASSERT_EQUAL_UINT32(writesBefore, r.device.writes);
+}
+
 void run_sunspec_driver() {
     RUN_TEST(test_probe_identifies_the_device_from_the_common_model);
     RUN_TEST(test_the_whole_chain_is_mapped_not_just_the_usable_model);
@@ -744,4 +790,6 @@ void run_sunspec_driver() {
     RUN_TEST(test_the_published_limit_comes_from_the_device_not_from_the_last_write);
     RUN_TEST(test_a_controls_block_that_never_answers_is_given_up_on);
     RUN_TEST(test_a_controls_block_without_a_scale_factor_grants_no_limit);
+    RUN_TEST(test_execute_refuses_a_control_the_device_does_not_advertise);
+    RUN_TEST(test_execute_refuses_a_limit_without_a_usable_scale);
 }
