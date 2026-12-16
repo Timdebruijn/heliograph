@@ -3,8 +3,7 @@
 // Waveshare ESP32-S3-Relay-1CH board definition.
 //
 // Every pin here was read out of the official demo source and cross-checked against the
-// official schematic (2026-07 research round; restored from git history when multi-board
-// support landed). None of it is guessed.
+// official schematic. None of it is guessed.
 //
 //   Demo:      https://files.waveshare.com/wiki/ESP32-S3-Relay-1CH/ESP32-S3-Relay-1CH-Demo.zip
 //   Schematic: https://files.waveshare.com/wiki/ESP32-S3-Relay-1CH/ESP32-S3-Relay-1CH-schematic.pdf
@@ -13,19 +12,14 @@
 // RS485: a potential-free contact on the inverter's DRM port. Failsafe by wiring: the
 // relay de-energised means DRM not asserted -- a dead bridge never blocks production.
 //
-// Actuation verified on hardware, on a bench board with nothing wired to the
+// Actuation verified on hardware (2026-07-28), on a bench board with nothing wired to the
 // contacts. GPIO47 active-high drives the coil: the relay was heard to switch and the indicator
-// LED followed it in both directions.
+// LED followed it in both directions. REST bridge.relays and
+// heliograph_relay_energised{relay="0"} agreed with it at both moments (true/1 while asserted,
+// false/0 after release); drm_mode was correctly absent, the role being "none".
 //
-// Two reporting paths were read at both moments and agreed with the hardware each time -- REST
-// bridge.relays and heliograph_relay_energised{relay="0"}, [true]/1 while asserted and
-// [false]/0 after release. Two sources at two moments, not four independent confirmations:
-// worth stating exactly, since the point of writing this down is what was actually shown.
-//
-// drm_mode was correctly ABSENT throughout, the role being "none".
-//
-// The wiring half of the failsafe is still untested: it cannot be, without an inverter on the
-// other end. What is proven is that the firmware can energise and release this coil on demand.
+// The wiring half of the failsafe is still untested: it needs an inverter on the other end.
+// What is proven is that the firmware can energise and release this coil on demand.
 
 #pragma once
 
@@ -35,12 +29,9 @@ namespace heliograph::board {
 
 inline constexpr const char* kName = "Waveshare ESP32-S3-Relay-1CH";
 
-/// Stable slug identifying this board to machines, as opposed to kName which is for people.
-///
-/// Deliberately the SAME string as the PlatformIO environment suffix and the release asset
-/// name (heliograph-<version>-{id}.bin), because that is what lets the update flow ask for the
-/// image built for this board rather than guessing from a display name. Changing it renames a
-/// release asset, so it does not change.
+/// Machine slug, as opposed to kName which is for people. Equals the PlatformIO env suffix and
+/// the release asset name (heliograph-<version>-{id}.bin), which is how the update flow finds the
+/// image for this board; changing it renames a release asset.
 inline constexpr const char* kId = "relay-1ch";
 
 // --- RS485 ---------------------------------------------------------------------------------
@@ -56,8 +47,8 @@ inline constexpr int kRs485UartNum = 1;
 
 // --- Relays --------------------------------------------------------------------------------
 // WS_GPIO.h: GPIO_PIN_CH1 47. WS_Relay.cpp drives HIGH to energise, so the safe
-// (de-energised) state is LOW. The RelayController owns this pin exclusively; boot state
-// is LOW, and no driver or output has any other path to it.
+// (de-energised) state is LOW. The RelayController owns this pin exclusively; no driver or
+// output has any other path to it.
 inline constexpr int  kRelayCount      = 1;
 inline constexpr int  kRelayPins[1]    = {47};
 inline constexpr bool kRelayActiveHigh = true;
@@ -73,17 +64,14 @@ inline constexpr uint8_t kRtcI2cAddress = 0x51;
 // BOOT on GPIO0 (Waveshare documentation, confirmed by Tim) -- the SoC download
 // strapping pin, so the hold-to-factory-reset recovery works here too.
 //
-// There is no SOFTWARE-DRIVEN status LED or buzzer: GPIO38/39 are the RTC I2C and GPIO21 is
-// unassigned here, so a factory reset on this board is silent and the reboot is its only signal.
+// There is no software-driven status LED or buzzer: GPIO38/39 are the RTC I2C and GPIO21 is
+// the RS485 direction line, so a factory reset on this board is silent and the reboot is its
+// only signal.
 //
-// The board DOES carry a relay indicator LED. It is not driven by any GPIO this firmware knows
-// about, which is why kHasStatusLed stays false and is not a contradiction.
-//
-// Observed: it tracked the relay in both directions, on and off. Where it is wired
-// was NOT checked against the schematic -- the usual arrangement is across the coil, and if it
-// is, the LED witnesses the coil itself rather than the GPIO, which would make it the better
-// bring-up signal of the two. That last part is inference. What was shown is that it follows
-// the relay.
+// The board does carry a relay indicator LED, but no GPIO this firmware knows about drives
+// it, hence kHasStatusLed is false. Observed: it tracked the relay in both directions. Where
+// it is wired was not checked against the schematic; across the coil is the usual arrangement
+// (inference), which would make it witness the coil rather than the GPIO.
 inline constexpr bool kHasBootButton = true;
 inline constexpr int  kBootPin       = 0;
 inline constexpr bool kHasStatusLed  = false;

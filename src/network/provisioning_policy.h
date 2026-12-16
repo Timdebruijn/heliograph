@@ -5,9 +5,8 @@
 // Pure policy, no WiFi calls, so the state machine is host-tested. It is also the only way out
 // of a bad WiFi configuration that does not destroy the rest of the settings: the BOOT-hold
 // factory reset exists on every board (see docs/hardware.md) but wipes everything, and on the
-// RS485-CAN it gives no LED or buzzer feedback while it counts down. So this logic had better
-// be right -- it is what turns "the router changed" into a recoverable afternoon rather than a
-// re-provisioning from scratch.
+// RS485-CAN it gives no LED or buzzer feedback while it counts down. This logic is what turns
+// "the router changed" into a recoverable event rather than a re-provisioning from scratch.
 
 #pragma once
 
@@ -55,9 +54,8 @@ uint32_t retryDelayMs(const ProvisioningPolicy& policy, uint32_t attempt);
 
 /// The factory MAC, as a type that carries its own length.
 ///
-/// `uint8_t mac[6]` in a parameter list is documentation, not a check: it decays to a plain
-/// pointer, so a caller passing a shorter buffer compiles silently and the reads run past its
-/// end. std::array keeps the six in the type, where the compiler can see it.
+/// `uint8_t mac[6]` in a parameter list decays to a plain pointer, so a shorter buffer compiles
+/// silently and the reads run past its end. std::array keeps the six in the type.
 using MacAddress = std::array<uint8_t, 6>;
 
 /// SSID for the setup access point, e.g. "Heliograph-Setup-A1B2".

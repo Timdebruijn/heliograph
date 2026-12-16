@@ -31,9 +31,8 @@ class DeviceContext {
 public:
     /// `label` is the operator's name for this device, or empty. Taken at construction rather
     /// than through a setter because the constructor publishes a first snapshot, and rs485Task
-    /// is already running by the time setup() gets here: a setter called afterwards would race
-    /// the poll task for state_, which is exactly what the missing workingState() accessor
-    /// below exists to prevent.
+    /// is already running by the time setup() gets here: a later setter would race the poll
+    /// task for state_.
     DeviceContext(InverterDriver& driver, StateStore& store, Diagnostics& diagnostics,
                   ClockFn clock, const PollPolicy& policy = {}, std::string label = {});
 
@@ -52,11 +51,10 @@ public:
     /// bus, so this cannot race pollOnce() -- one task, one bus, one operation per iteration.
     InverterDriver& driver() { return driver_; }
 
-    // Deliberately no workingState() accessor and no setBridgeOnline(): both were unused traps.
-    // A raw reference into the rs485Task-mutated state_ invited a data
-    // race from any other task; readers must go through StateStore::snapshot(). And a
-    // setBridgeOnline(false) was silently overwritten by pollOnce() on the next tick, so it
-    // never worked -- bridgeOnline is simply true while the poll loop runs.
+    // Deliberately no accessor for state_ and no setBridgeOnline(): state_ is mutated on
+    // rs485Task, so readers must go through StateStore::snapshot(), and pollOnce() would
+    // overwrite a setBridgeOnline(false) on the next tick -- bridgeOnline is simply true while
+    // the poll loop runs.
 
 private:
     /// Feeds the difference in the driver's frame-level tallies into Diagnostics. Called on

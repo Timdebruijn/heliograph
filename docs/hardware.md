@@ -131,7 +131,7 @@ serial.setMode(UART_MODE_RS485_HALF_DUPLEX);   // UART drives EN itself, bit-exa
 
 With `UART_MODE_RS485_HALF_DUPLEX` the ESP32-S3 UART switches direction on the exact bit
 boundary. Toggling the pin from software is explicitly **not** done: it cannot reliably
-race the last stop bit. This is configured once in the transport's `begin()` and is
+race the last stop bit. This is configured in the transport's `configure()` and is
 transparent afterwards.
 
 **The Relay-6CH has no direction pin, and that is verified rather than unknown.** Its official

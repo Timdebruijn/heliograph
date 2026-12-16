@@ -11,18 +11,16 @@
 // So this one does not pause anything. It sits on the transport and watches the driver's own
 // requests and replies go past. Polling continues throughout; that traffic IS the recording.
 //
-// WHAT MAKES THIS POSSIBLE, and it is worth stating because it decided the whole design: every
-// driver reaches the bus through Transport, and both protocol layers hand a COMPLETE request to
-// a single write() call (see pmu_transaction.cpp and modbus_client.cpp). So the transport knows
-// which direction each byte went without any driver being asked, and a record can follow the
-// transaction instead of guessing at silence.
+// WHAT MAKES THIS POSSIBLE: every driver reaches the bus through Transport, and both protocol
+// layers hand a COMPLETE request to a single write() call (see pmu_transaction.cpp and
+// modbus_client.cpp). So the transport knows which direction each byte went without any driver
+// being asked, and a record can follow the transaction instead of guessing at silence.
 //
-// That second part matters. FrameCapture cuts records on the Modbus t3.5 idle gap, which is
-// reliable at 9600 and 19200 and approximate above that, because at 38400 the real gap is finer
-// than any reader can resolve. Here the primary boundary is the direction turning around, which
-// is exact at any baud rate. The idle gap is still used -- a device that answers twice, or a
-// driver that reads a reply in pieces, needs it -- but it is no longer the only thing holding
-// the framing up, and every record says which rule cut it.
+// FrameCapture cuts records on the Modbus t3.5 idle gap, which is reliable at 9600 and 19200
+// and approximate above that, because at 38400 the real gap is finer than any reader can
+// resolve. Here the primary boundary is the direction turning around, which is exact at any
+// baud rate. The idle gap is still used -- a device that answers twice, or a driver that reads
+// a reply in pieces, needs it -- and every record says which rule cut it.
 //
 // Deliberately protocol-blind, exactly like its sibling: bytes, direction and timing, plus the
 // two checksum verdicts (shared with FrameCapture, one source of truth). Interpreting them stays
@@ -62,11 +60,9 @@ enum class CutReason : uint8_t {
     /// so the bytes on either side may well belong together. Recording continues after it.
     ByteCap,
     /// The capture's total byte budget ran out here. Also a cut the protocol did not make, and
-    /// kept separate from ByteCap because the consequence differs: after ByteCap the recording
-    /// carries on, after this one NOTHING further is recorded, however much of the window is
-    /// left. Reported per record because "the window closed on it" and "it ran out of room"
-    /// mean very different things about the traffic that followed, and the report-level
-    /// `truncated` flag cannot say which record it happened to.
+    /// kept separate from ByteCap because after ByteCap the recording carries on, after this
+    /// one NOTHING further is recorded, however much of the window is left. Reported per
+    /// record because the report-level `truncated` flag cannot say which record it happened to.
     CaptureFull,
     /// The window ended with this record still open.
     WindowEnd,

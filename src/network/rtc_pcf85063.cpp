@@ -60,9 +60,7 @@ bool readUtc(time_t& out) {
     if (!readRegs(kRegSeconds, r.data(), r.size())) {
         return false;
     }
-    // Everything past the I2C read is pure and lives in rtc_time.cpp, where it is host-tested:
-    // the OS flag, BCD validation, range and year bounds. A wrong decode here is silent, so it
-    // is the half that must not be untestable.
+    // Everything past the I2C read is pure and lives in rtc_time.cpp, where it is host-tested.
     return decodeRegisters(r, out);
 }
 

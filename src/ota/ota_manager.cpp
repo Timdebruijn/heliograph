@@ -31,8 +31,7 @@ OtaResult OtaManager::finishHash() {
         return OtaResult::Ok;  // nothing was promised; a hand-picked file has nothing to check
     }
     if (!hexDigestEquals(expectedSha_, digest)) {
-        // Both digests in the message. "Checksum failed" with no numbers leaves nobody able to
-        // tell a corrupted download from having been handed the wrong file entirely.
+        // Both digests, so a corrupted download can be told from the wrong file.
         lastError_ = "image hashes to " + writtenSha256_ + ", expected " + expectedSha_;
         return OtaResult::HashMismatch;
     }
@@ -58,8 +57,7 @@ bool shouldConfirmHealthyBoot(bool wifiConnected, uint64_t uptimeMs, bool alread
     return pollingHealthy && uptimeMs >= kOfflineConfirmThresholdMs;
 }
 
-/// Shared by both builds on purpose -- see the declaration for why an #if between two copies of
-/// this is the dangerous kind of duplication.
+/// Shared by both builds on purpose; see the declaration.
 void OtaManager::startTracking(size_t expectedSize, const std::string& expectedSha256) {
     running_      = true;
     magicChecked_ = false;
@@ -73,15 +71,15 @@ void OtaManager::startTracking(size_t expectedSize, const std::string& expectedS
 
 #if defined(ESP32)
 
-// Overrides the WEAK hook in the Arduino core (esp32-hal-misc.c). Without this override,
-// initArduino() -- which runs BEFORE setup() -- sees a pending-verify OTA image, calls the
-// default verifyOta() (returns true unconditionally) and marks the image valid on the
-// spot. Any crash after that point is then a permanent crash loop: the bootloader sees a
-// "valid" image and never rolls back. That is exactly how a boot-crash bricked a
-// bridge -- the rollback we thought we had was being cancelled before one
-// line of our code ran. Returning true here defers verification to us:
-// shouldConfirmHealthyBoot() in loop() (WiFi up + 30 s) is the real confirmation, and an
-// image that never gets there is rolled back by the bootloader on the next reset.
+// Overrides the weak verifyRollbackLater() hook in the Arduino core (esp32-hal-misc.c;
+// default false). Without this override, initArduino() -- which runs BEFORE setup() -- sees a
+// pending-verify OTA image, calls the default verifyOta() (returns true unconditionally) and
+// marks the image valid on the spot. Any crash after that is then a permanent crash loop: the
+// bootloader sees a "valid" image and never rolls back; a boot crash once bricked a bridge
+// exactly this way. Returning true here defers
+// verification to us: shouldConfirmHealthyBoot() in loop() (WiFi up + 30 s) is the real
+// confirmation, and an image that never gets there is rolled back by the bootloader on the
+// next reset.
 extern "C" bool verifyRollbackLater(void) { return true; }
 
 const char* imageStateName() {
@@ -131,9 +129,8 @@ OtaResult OtaManager::write(const uint8_t* data, size_t len) {
         }
         magicChecked_ = true;
     }
-    // Explicit envelope check, matching the host stub, rather than relying solely on
-    // Update.write()'s internal accounting: reject an over-large upload before it reaches
-    // flash, and keep both build paths verifying the same contract.
+    // Explicit envelope check, matching the host stub: reject an over-large upload before it
+    // reaches flash, and keep both build paths verifying the same contract.
     if (expected_ > 0 && written_ + len > expected_) {
         lastError_ = "more data than announced";
         abort();
@@ -153,10 +150,9 @@ OtaResult OtaManager::end() {
     if (!running_) {
         return OtaResult::NotFinished;
     }
-    // Before Update::end(), which is what flips the boot partition: a hash mismatch has to be
-    // a refusal, not a reboot into the rollback path. Update's own verify would catch a
-    // corrupt image too, but only by its internal accounting -- it cannot know this is not the
-    // image the release feed promised.
+    // Before Update::end(), which flips the boot partition: a hash mismatch has to be a
+    // refusal, not a reboot into the rollback path. Update's own verify cannot know this is
+    // not the image the release feed promised.
     if (const OtaResult hashed = finishHash(); hashed != OtaResult::Ok) {
         abort();
         return hashed;

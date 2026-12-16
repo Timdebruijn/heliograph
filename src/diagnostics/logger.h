@@ -2,10 +2,6 @@
 //
 // Minimal level-gated logging.
 //
-// Exists because configuration carried a `logging.level` field that was validated, persisted
-// and shown in the web form -- and used by nothing at all. A setting that silently does
-// nothing is worse than a missing one: the user believes it applied.
-//
 // The level gate is pure and host-tested. Emission is a thin Serial wrapper.
 
 #pragma once
@@ -39,8 +35,8 @@ void info(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void debug(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void trace(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 
-/// Hex dump for raw protocol frames. TRACE only, per the brief: raw RS485 frames must never
-/// appear at a lower level.
+/// Hex dump for raw protocol frames. TRACE only: raw RS485 frames must never appear at a
+/// lower level.
 void traceHex(const char* prefix, const uint8_t* data, size_t len);
 
 }  // namespace heliograph::log

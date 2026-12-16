@@ -23,11 +23,9 @@ struct ParseStep {
 /// The half of a Modbus transaction that does not depend on what was asked: send, then read
 /// until the answer parses, the deadline passes, or the line stops making sense.
 ///
-/// Written once because it WAS written twice. The read path and the write path carried the
-/// same deadline handling, the same incomplete-frame loop, the same full-buffer bail-out and
-/// the same timeout mapping, in two functions that drifted apart only in their comments. Every
-/// one of those rules is a decision about a bus that answers slowly or not at all, and having
-/// two copies meant a fix to one leaving the other exactly as wrong as before.
+/// Shared by the read and the write path: the deadline handling, the incomplete-frame loop, the
+/// full-buffer bail-out and the timeout mapping are decisions about a bus that answers slowly or
+/// not at all, and must be the same for both.
 ///
 /// A template rather than std::function: this runs per poll on a task with a fixed stack, and
 /// there is no reason to pay for an indirect call and a possible allocation to express "the
@@ -37,19 +35,13 @@ TransactionOutcome runTransaction(Transport& transport, const uint8_t* req, size
                                   const ReadTiming& timing, ParseFn parse) {
     TransactionOutcome outcome;
 
-    // The bus lock, taken here rather than per driver because every Modbus path -- profile
-    // driver, SunSpec driver, and both of their discovery probes -- funnels through this
-    // function. It was missing entirely: the PMU and MaxTalk families locked, the Modbus family
-    // did not, and CommandDispatcher's own comment described a two-second wait for a lock these
-    // drivers never asked for.
+    // The bus lock is taken here rather than per driver because every Modbus path, discovery
+    // probes included, funnels through this function. Today only rs485Task reaches a Transport
+    // and its one-activity-per-iteration rule already serialises everything; the lock keeps
+    // that from being an invariant nobody states at the call site.
     //
-    // Harmless today, because only rs485Task ever reaches a Transport and its one-activity-per-
-    // iteration rule already serialises everything. That is exactly why it was worth closing: the
-    // protection was an invariant nobody states at the call site, and the first second bus user
-    // would have found half the drivers guarded and half not.
-    //
-    // No nesting risk -- no caller of this function holds the lock (the four TransportLock sites
-    // are all on PMU, MaxTalk or capture paths, none of which route through here).
+    // No nesting risk: no caller of this function holds the lock (the other TransportLock
+    // users are the PMU and MaxTalk paths and capture, none of which route through here).
     TransportLock lock(transport, kBusLockTimeoutMs);
     if (!lock.held()) {
         outcome.status = TransactionStatus::TransportError;
@@ -88,9 +80,8 @@ TransactionOutcome runTransaction(Transport& transport, const uint8_t* req, size
             case ParseResult::Incomplete:
                 break;  // fall through and read more
             case ParseResult::BadCrc:
-                // The one outcome that indicts the cable rather than the configuration. The
-                // codec has always kept it separate; fusing it here is what made a Modbus
-                // driver unable to ever report a checksum error.
+                // The one outcome that indicts the cable rather than the configuration; keep
+                // it apart from Protocol.
                 outcome.status = TransactionStatus::Crc;
                 return outcome;
             default:
@@ -143,12 +134,10 @@ ReadOutcome readRegisters(Transport& transport, uint8_t unitId, uint8_t function
             step.exceptionCode = resp.exceptionCode;
             // A reply that decodes cleanly but carries FEWER registers than were asked for is
             // not success. The codec only checks the byte count against the caller's buffer
-            // capacity, so a short frame leaves the tail of `out` untouched -- while callers
-            // record the block as covering the full count they requested. Whatever that tail
-            // happens to hold is then decoded and published as genuine readings on a poll
-            // reporting Ok: uninitialised scratch in one driver, zeros in another (and a zero
-            // scale factor is legal, so zeros read as a real 0 W). Either way it defeats the
-            // never-fabricate-a-reading rule one layer below where that rule is enforced.
+            // capacity, so a short frame leaves the tail of `out` untouched while callers treat
+            // the block as covering the full count. Whatever the tail holds would then be
+            // published as a genuine reading (a zero scale factor is legal, so zeros read as a
+            // real 0 W), which breaks "unknown is never zero".
             step.accepted = resp.registerCount == count;
             return step;
         });

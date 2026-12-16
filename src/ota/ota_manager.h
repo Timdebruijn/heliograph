@@ -50,10 +50,10 @@ bool looksLikeFirmware(const uint8_t* data, size_t len);
 inline constexpr uint64_t kHealthyBootThresholdMs = 30000;
 /// The bounded fallback for a WiFi-less but otherwise working boot: after this long, a
 /// bridge that is demonstrably doing its job (successful inverter polls) confirms even
-/// without a network. Without this, a router outage spanning an OTA left the image
-/// pending-verify indefinitely, and the next power blip silently reverted a healthy update.
-/// 30 minutes comfortably covers a router reboot/ISP hiccup while a
-/// genuinely broken image can still be recovered by a power-cycle inside that window.
+/// without a network. Without it, a router outage spanning an OTA leaves the image
+/// pending-verify indefinitely, and the next power blip silently reverts a healthy update.
+/// 30 minutes covers a router reboot/ISP hiccup while a genuinely broken image can still be
+/// recovered by a power-cycle inside that window.
 inline constexpr uint64_t kOfflineConfirmThresholdMs = 30ull * 60ull * 1000ull;
 
 /// Decides whether a freshly-flashed image should now confirm itself valid to the bootloader
@@ -72,8 +72,8 @@ bool shouldConfirmHealthyBoot(bool wifiConnected, uint64_t uptimeMs, bool alread
 
 /// Tells the bootloader this image is good, cancelling the rollback armed on the first boot
 /// after an OTA. Without this, the Arduino-ESP32 bootloader (rollback enabled by default)
-/// rolls back to the previous image on the next reboot. No-op on the host. Idempotent-safe:
-/// only meaningful once, guard the caller with shouldConfirmHealthyBoot().
+/// rolls back to the previous image on the next reboot. No-op on the host. Only meaningful
+/// once: guard the caller with shouldConfirmHealthyBoot().
 void confirmHealthyBoot();
 
 /// The running image's otadata state as text ("pending_verify", "valid", ...). Surfaced in
@@ -90,11 +90,10 @@ public:
     /// Empty means "do not check", which is what a hand-picked file from the settings page
     /// still does -- there is nothing to compare it against.
     ///
-    /// Checking here rather than trusting the sender is the point. The dashboard already
-    /// verifies the download against the release feed before it uploads, so this catches what
-    /// that cannot: a mangled upload across the LAN, a proxy in between, a half-written flash.
-    /// And it fails BEFORE end() flips the boot partition, so a bad image is a clean error
-    /// rather than a reboot into the rollback path.
+    /// The dashboard already verifies the download against the release feed before it uploads,
+    /// so this catches what that cannot: a mangled upload across the LAN, a proxy in between,
+    /// a half-written flash. It fails BEFORE end() flips the boot partition, so a bad image is
+    /// a clean error rather than a reboot into the rollback path.
     ///
     /// Integrity, not authenticity: the hash travels with the binary, so it cannot tell you
     /// the image is one this project published. See docs/security.md.
@@ -115,8 +114,7 @@ public:
     const std::string& lastError() const { return lastError_; }
 
     /// The digest of what was actually written, once end() has run. Reported so a mismatch can
-    /// say what arrived as well as what was wanted -- "checksum failed" with no numbers leaves
-    /// nobody able to tell a corrupted download from the wrong file entirely.
+    /// say what arrived as well as what was wanted.
     const std::string& writtenSha256() const { return writtenSha256_; }
 
 private:
@@ -125,19 +123,13 @@ private:
     /// device actually makes rather than a parallel one.
     OtaResult finishHash();
 
-    // Atomic by codebase convention for anything a second task could observe. Today every
-    // call site lives on the single AsyncTCP task, so this is belt-and-braces -- but that
-    // single-task property is an implicit library detail, not something this class enforces,
-    // and running() is exactly the kind of flag a future caller polls from another task.
-    /// The state an upload starts from, set in ONE place for both builds.
-    ///
-    /// These eight fields were assigned identically in the ESP32 begin() and the host begin(),
-    /// which is a worse duplication than most: the two live on opposite sides of an #if, so a
-    /// field added to one and forgotten in the other would leave the host tests setting up a
-    /// different starting state than the device. The tests would pass and the bridge would
-    /// carry a stale value into a firmware update.
+    /// The state an upload starts from, set in ONE place for both builds. The ESP32 and host
+    /// begin() live on opposite sides of an #if, so a field initialised in only one would leave
+    /// the host tests starting from a different state than the device.
     void startTracking(size_t expectedSize, const std::string& expectedSha256);
 
+    // Atomic by codebase convention for anything a second task could observe. Today every
+    // call site is on the single AsyncTCP task, but this class does not enforce that.
     std::atomic<bool> running_{false};
     bool        magicChecked_ = false;
     size_t      written_    = 0;

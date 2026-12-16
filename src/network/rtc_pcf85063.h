@@ -3,13 +3,12 @@
 // PCF85063 battery-backed RTC, present on some boards (board::kHasRtc).
 //
 // Purpose: the system clock is valid from the first second of boot instead of only after
-// NTP. Log lines carry wall-clock timestamps immediately -- which is exactly what you
-// want when investigating why a device did NOT reach the network. The RTC stores UTC;
-// local rendering stays the job of TZ, as everywhere else.
+// NTP, so log lines carry wall-clock timestamps even when the device never reaches the
+// network. The RTC stores UTC; local rendering stays the job of TZ.
 //
-// The chip's OS (oscillator stop) flag is the guard: after a first boot or
-// an empty backup supply the time is marked untrustworthy, and readUtc() refuses it
-// rather than restoring a plausible-looking wrong clock.
+// The chip's OS (oscillator stop) flag is the guard: after a first boot or an empty backup
+// supply the time is marked untrustworthy, and readUtc() refuses it rather than restoring a
+// plausible-looking wrong clock.
 
 #pragma once
 

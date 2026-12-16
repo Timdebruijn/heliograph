@@ -8,10 +8,10 @@
 // is an injected callback, so the gate order and the failsafe are proven on the host
 // before any coil ever clicks.
 //
-// Failsafe, decided with the owner: de-energised = DRM not asserted = the
-// inverter runs. Boot turns everything off, a crash leaves the pins to the reset default
-// (inputs, relays released), and there is no state persistence on purpose -- a reboot
-// must never re-assert curtailment the operator did not just ask for.
+// Failsafe: de-energised = DRM not asserted = the inverter runs. Boot turns everything off, a
+// crash leaves the pins to the reset default (inputs, relays released), and there is no state
+// persistence on purpose -- a reboot must never re-assert curtailment the operator did not just
+// ask for.
 
 #pragma once
 
@@ -52,12 +52,10 @@ public:
     CommandResult set(uint8_t index, bool energised);
 
     /// Applies a full relay pattern (a DRM mode) as ONE command: same gates as set(), but a
-    /// single rate-limit token for the whole pattern, however many relays it spans. Charging
-    /// per relay made any pattern wider than the burst impossible to assert -- the tail ONs
-    /// were refused by the throttle that exists to stop relay chatter, not an atomic mode
-    /// switch. Releases (OFF) are written before asserts (ON), and an all-off pattern is
-    /// never throttled, matching set()'s safe direction. `pattern` must be exactly count()
-    /// entries.
+    /// single rate-limit token for the whole pattern, however many relays it spans, so a mode
+    /// wider than the burst can still be asserted. Releases (OFF) are written before asserts
+    /// (ON), and an all-off pattern is never throttled, matching set()'s safe direction.
+    /// `pattern` must be exactly count() entries.
     CommandResult applyPattern(const std::vector<bool>& pattern);
 
     /// Failsafe: everything de-energised, immediately, regardless of gates. For shutdown

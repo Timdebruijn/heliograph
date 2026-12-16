@@ -9,9 +9,7 @@ constexpr uint8_t kOsFlag = 0x80;  // seconds bit 7: oscillator stopped, time un
 
 uint8_t toBcd(int v) { return static_cast<uint8_t>(((v / 10) << 4) | (v % 10)); }
 
-/// BCD with the nibbles actually checked. The naive version decodes 0x1A as 20 -- a perfectly
-/// plausible minute out of a byte that is not BCD at all -- so one corrupted I2C bit yields a
-/// wrong time that passes every range check that follows.
+/// BCD with the nibbles checked: the naive version decodes 0x1A as 20 (see decodeRegisters).
 bool fromBcdChecked(uint8_t v, int& out) {
     const int hi = v >> 4;
     const int lo = v & 0x0F;
@@ -59,17 +57,12 @@ bool decodeRegisters(const Registers& regs, time_t& out) {
         return false;
     }
     const int year = 2000 + yy;
-    // The year had no bound at all, and it is the field where a wrong value does the most
-    // damage. TimeManager::synced() only guards the LOW side, so an implausibly HIGH year reads
-    // as "the clock is set": it lands in every log line and payload, gets written back into the
-    // chip on the next sync, and on a bridge that never reaches NTP it stays there forever.
+    // Bounds on the year: see the header for why a too-high year is as bad as a too-low one.
     if (year < kEarliestPlausibleYear || year > kLatestPlausibleYear) {
         return false;
     }
-    // Day against the actual month, not just against 31. February 31st passes every check
-    // above and silently becomes March 3rd -- a plausible date that is not the one on the chip,
-    // which is the exact class of bug this file was split out to close. Round-tripping through
-    // the civil-date conversion is the cheapest way to ask "does this date exist".
+    // Day against the actual month, not just against 31: February 31st would silently become
+    // March 3rd. Round-tripping through the civil-date conversion asks "does this date exist".
     int ry = 0, rm = 0, rd = 0;
     const int64_t days = daysFromCivil(year, mon, day);
     civilFromDays(days, ry, rm, rd);
@@ -92,10 +85,7 @@ void encodeRegisters(time_t utc, Registers& regs) {
     regs[1] = toBcd(rem / 60);
     regs[2] = toBcd(hour);
     regs[3] = toBcd(d);
-    // The weekday belongs here, not in the caller. Leaving it to the ESP32-only file put the
-    // one bit of arithmetic that is not host-tested back inside the block this unit exists to
-    // get it out of -- and deleting the caller's line as redundant would then store every write
-    // as Sunday with nothing to notice.
+    // The weekday is computed here, not in the ESP32-only caller, so it is host-tested.
     regs[4] = static_cast<uint8_t>((days + 4) % 7);  // 1970-01-01 was a Thursday
     regs[5] = toBcd(m);
     // No year guard here on purpose: past 2099 toBcd() emits a non-BCD byte, which the next

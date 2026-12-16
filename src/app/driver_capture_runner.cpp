@@ -30,8 +30,8 @@ bool DriverCaptureRunner::request(const diag::TapConfig& config, const SerialPro
         report_.status == DriverCaptureStatus::Running) {
         return false;
     }
-    // Discarded rather than appended to, same rule as the passive capture: two runs in one
-    // report would mean the counts describe two different stretches of time.
+    // Discarded rather than appended to, as in the passive capture: the counts must describe
+    // one stretch of time.
     report_             = DriverCaptureReport{};
     report_.status      = DriverCaptureStatus::Requested;
     report_.config      = config;

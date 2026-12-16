@@ -14,11 +14,10 @@
 // that cannot be curtailed over RS485. Failsafe by wiring: de-energised = DRM not
 // asserted -- a dead bridge never blocks production.
 //
-// The failsafe is MEASURED, not merely designed: with a relay energised,
-// cutting power released the contact immediately, and the board came back up with all six
-// de-energised. That second half matters as much as the first -- begin() drives every
-// relay off and no relay state is persisted anywhere on purpose, so a reboot can never
-// restore a curtailment nobody just asked for.
+// The failsafe is measured: with a relay energised, cutting power released the contact
+// immediately, and the board came back up with all six de-energised. begin() drives every
+// relay off and no relay state is persisted on purpose, so a reboot can never restore a
+// curtailment nobody just asked for.
 
 #pragma once
 
@@ -28,12 +27,9 @@ namespace heliograph::board {
 
 inline constexpr const char* kName = "Waveshare ESP32-S3-Relay-6CH";
 
-/// Stable slug identifying this board to machines, as opposed to kName which is for people.
-///
-/// Deliberately the SAME string as the PlatformIO environment suffix and the release asset
-/// name (heliograph-<version>-{id}.bin), because that is what lets the update flow ask for the
-/// image built for this board rather than guessing from a display name. Changing it renames a
-/// release asset, so it does not change.
+/// Machine slug, as opposed to kName which is for people. Equals the PlatformIO env suffix and
+/// the release asset name (heliograph-<version>-{id}.bin), which is how the update flow finds the
+/// image for this board; changing it renames a release asset.
 inline constexpr const char* kId = "relay-6ch";
 
 // --- RS485 ---------------------------------------------------------------------------------
@@ -54,9 +50,8 @@ inline constexpr int kRs485UartNum = 1;
 // --- Relays --------------------------------------------------------------------------------
 // Schematic nets CH1..CH6 -> GPIO1, GPIO2, GPIO41, GPIO42, GPIO45, GPIO46 (45/46 are
 // strapping pins; they only matter at reset, and the relays are driven afterwards).
-// Order confirmed on hardware: relay index 0..5 drives CH1..CH6 one-to-one.
-// Worth checking rather than assuming -- a shifted mapping would silently switch the
-// wrong DRM line on an inverter.
+// Order confirmed on hardware: relay index 0..5 drives CH1..CH6 one-to-one (a shifted
+// mapping would silently switch the wrong DRM line on an inverter).
 // Active-high verified on hardware, multimeter on the changeover contacts:
 // driving the GPIO high energises the coil, closing COM-NO and opening COM-NC. So a
 // de-energised relay leaves NO open and NC closed -- which is what makes the failsafe a
@@ -84,8 +79,8 @@ inline constexpr int  kBootPin       = 0;
 // WS2812 status LED on GPIO38 and a transistor-driven buzzer on GPIO21 (documentation +
 // official demo). On the RTC boards these very pins are the RTC I2C (38/39) and the RS485
 // direction line (21) -- which is exactly why this is declared per board, never family-wide.
-// LED verified lit; its red/green elements are transposed vs neopixelWrite's
-// argument order (see driveStatusLed in main.cpp), found and corrected on that first run.
+// LED verified lit; its red/green elements are transposed relative to the colour-argument
+// order (see driveStatusLed in main.cpp).
 inline constexpr bool kHasStatusLed = true;
 inline constexpr int  kStatusLedPin = 38;
 inline constexpr bool kHasBuzzer    = true;

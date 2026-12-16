@@ -40,13 +40,9 @@ const char* capabilityName(InverterCapability capability) {
 }
 
 bool EnumCapability::accepts(int value) const {
-    // Nothing declared means nothing accepted -- not "anything goes". A driver that sets the
-    // write bit and leaves its option list empty is telling us it can change a mode without
-    // telling us which modes exist, and the numeric path already learned that lesson: a declared
-    // write with no published bounds is a refusal, not an unchecked pass-through.
-    //
-    // The null check is the same on every iteration, so it belongs outside the loop rather than
-    // inside it: a null table with a nonzero count is a malformed capability, not a row to skip.
+    // Nothing declared means nothing accepted, not "anything goes" (same rule as the numeric
+    // path in the dispatcher). A null table with a nonzero count is a malformed capability,
+    // not a row to skip.
     if (options == nullptr) {
         return false;
     }

@@ -70,10 +70,6 @@ uint16_t checksum(const char* body, size_t length) {
     // the answer: the final narrowing cast reduces modulo 2^16, and truncating a sum that was
     // itself taken modulo 2^32 gives the same residue -- 2^32 is a multiple of 2^16, so even an
     // accumulator that wrapped would land on the identical value.
-    //
-    // Written down because a mask was here first and MUTATION TESTING FOUND IT DEAD: removing it
-    // left every test passing, including the one written specifically to cover it. A line that
-    // cannot fail is not a safeguard, it is a claim nobody can check.
     uint32_t sum = 0;
     for (size_t i = 0; i < length; ++i) {
         sum += static_cast<uint8_t>(body[i]);
@@ -154,8 +150,7 @@ ParseResult parseReply(const char* frame, size_t length, uint8_t expectedSender,
     if (frame[0] != kOpen) return ParseResult::NotAFrame;
     if (frame[length - 1] != kClose) return ParseResult::Incomplete;
     // '{' + 2 + ';' + 2 + ';' + 2 + "|64:" + '|' + 4 + '}' is 19 with an empty payload, and an
-    // empty payload is itself malformed. Stated exactly rather than one short: a bound that is
-    // loose by one is only harmless by accident of what the later checks happen to reject.
+    // empty payload is itself malformed.
     if (length < 19) return ParseResult::Malformed;
 
     // Header: sender;recipient;length
@@ -186,10 +181,9 @@ ParseResult parseReply(const char* frame, size_t length, uint8_t expectedSender,
     // happens to carry someone else's address should be reported as corrupt, not as somebody
     // else's traffic.
     if (sender != expectedSender) return ParseResult::WrongSender;
-    // And it has to be addressed to US. Parsing this field and discarding it meant a frame our
-    // device sent in answer to a SECOND querying host would be decoded as though it answered our
-    // request -- plausible numbers from the right inverter, belonging to somebody else's
-    // question. Found by review.
+    // And it has to be addressed to US: a frame our device sent in answer to a SECOND querying
+    // host would otherwise be decoded as though it answered our request -- plausible numbers
+    // from the right inverter, belonging to somebody else's question.
     if (recipient != kHostAddress) return ParseResult::WrongRecipient;
 
     const size_t payloadStart = markerAt + sizeof(kPayloadMarker) - 1;

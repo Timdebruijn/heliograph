@@ -25,17 +25,13 @@ struct BridgeInfo {
     /// healthy while no allocation of consequence fits anymore, which is exactly the
     /// failure mode a months-uptime device grows into.
     uint32_t maxAllocHeapBytes = 0;
-    /// External PSRAM, reported separately because the three figures above do NOT include it.
-    ///
-    /// ESP.getFreeHeap(), getMinFreeHeap() and getMaxAllocHeap() are all
-    /// heap_caps_*(MALLOC_CAP_INTERNAL) in Arduino core 3.x -- internal SRAM only. So on a
-    /// board with 8 MB of PSRAM every heap number this struct carried described about 300 KB
-    /// of it, and a board where PSRAM failed to train looked exactly like one where it worked.
-    /// The RS485-CAN and Relay-1CH have 8 MB; the Relay-6CH is an N8 with none.
+    /// External PSRAM, reported separately because the three figures above do NOT include it:
+    /// ESP.getFreeHeap(), getMinFreeHeap() and getMaxAllocHeap() are heap_caps_*(
+    /// MALLOC_CAP_INTERNAL) in Arduino core 3.x, internal SRAM only. The RS485-CAN and Relay-1CH
+    /// have 8 MB; the Relay-6CH has none (docs/hardware.md).
     ///
     /// `psramSizeBytes == 0` means this board has no PSRAM, or it did not initialise -- the two
-    /// are indistinguishable from software and both are worth seeing. Outputs report absent
-    /// rather than zero, per the house rule.
+    /// are indistinguishable from software. Outputs report absent rather than zero.
     uint32_t psramSizeBytes    = 0;
     uint32_t psramFreeBytes    = 0;
     uint16_t resetReason       = 0;
@@ -47,13 +43,9 @@ struct BridgeInfo {
     /// firmware asks for "none" and a request is not a fact -- with the radio dozing, every
     /// inbound frame waits for the next DTIM wake-up.
     std::string wifiPowerSave;
-    /// The address in use, and how it was obtained.
-    ///
-    /// Both, because they answer different questions. `ipAddress` is what the interface ended
-    /// up with; `staticIp` is what was asked for. On a bridge that was configured static and
-    /// fell back -- or whose static address was refused by the driver -- those disagree, and
-    /// that disagreement is the only visible sign of it. Reporting only the configuration would
-    /// state an intention as if it were a fact.
+    /// The address in use, and how it was obtained. `ipAddress` is what the interface ended up
+    /// with; `staticIp` is what was asked for. If a static address fell back or was refused,
+    /// the two disagree, and that disagreement is the only visible sign of it.
     std::string ipAddress;
     bool        staticIp = false;
     bool    mqttConnected  = false;
@@ -79,16 +71,12 @@ struct BridgeInfo {
     /// confirmation, then "valid"). Makes the rollback window observable in diagnostics.
     std::string otaImageState = "unknown";
 
-    /// The crash dump waiting in the `coredump` partition, read once at boot.
-    ///
-    /// Same kind of fact as otaImageState above: a one-shot read of what the bootloader left
-    /// behind, carried here so the outputs never call an ESP-IDF function themselves. Reading
-    /// it verifies a checksum over the whole stored image, so it happens once in setup(), not
-    /// per request.
+    /// The crash dump waiting in the `coredump` partition, read once at boot so the outputs
+    /// never call an ESP-IDF function themselves. Reading it verifies a checksum over the whole
+    /// stored image, so it happens once in setup(), not per request.
     ///
     /// `coredumpPresent` false is the normal state, and the state after an erase; the other
-    /// two are meaningless then and every output reports them absent rather than as task ""
-    /// at PC 0.
+    /// fields are meaningless then and every output reports them absent.
     bool        coredumpPresent = false;
     std::string coredumpTask;
     uint32_t    coredumpPc      = 0;
@@ -102,18 +90,15 @@ struct BridgeInfo {
     /// Whether the faulting address means anything for this cause. Only a load or a store has
     /// one; elsewhere the field is leftover, and 0 there looks exactly like a null dereference.
     bool coredumpFaultAddressKnown = false;
-    /// The call stack, innermost first, and whether the IDF thinks the walk stayed sane. Carried
-    /// as a vector rather than the fixed array it comes from: everything downstream iterates it,
-    /// and a size that cannot disagree with its contents is one fewer thing to get wrong.
+    /// The call stack, innermost first, and whether the IDF thinks the walk stayed sane.
     std::vector<uint32_t> coredumpBacktrace;
     bool                  coredumpBacktraceCorrupted = false;
 
     /// Reset breadcrumbs from RTC-domain SRAM (diagnostics/breadcrumbs.h): how many times
     /// this device has booted since it last lost power, and how far the previous life got.
-    /// Same kind of one-shot boot fact as the coredump block above, carried here for the
-    /// same reason. bootCount 0 means "not wired" (host tests); the target always sets >= 1.
-    /// breadcrumbsCold true on a cold start -- the previous* fields are meaningless then and
-    /// outputs report them absent, per the coredump precedent. The previous life's death
+    /// A one-shot boot fact like the coredump block above. bootCount 0 means "not wired" (host
+    /// tests); the target always sets >= 1. breadcrumbsCold true on a cold start: the previous*
+    /// fields are meaningless then and outputs report them absent. The previous life's death
     /// reason is not here: it is this boot's resetReason, already above.
     uint32_t bootCount        = 0;
     bool     breadcrumbsCold  = true;
@@ -128,10 +113,8 @@ struct BridgeInfo {
     /// The same board as a stable machine slug ("rs485-can"), from board::kId.
     ///
     /// Separate from boardName because the update flow has to ask for the image built for THIS
-    /// board, and a display name is the wrong thing to key that on: it is written for people,
-    /// it can be reworded, and matching on it would silently offer the wrong firmware the day
-    /// somebody fixes a capital letter. This one matches the PlatformIO env suffix and the
-    /// release asset name, and is therefore not free to change.
+    /// board, and a display name is written for people and can be reworded. This one matches
+    /// the PlatformIO env suffix and the release asset name, and is not free to change.
     std::string boardId = "rs485-can";
 
     /// Bridge-local relays (DRM curtailment contacts on relay boards). Count 0 = the board
@@ -153,13 +136,8 @@ struct BridgeInfo {
     std::vector<std::string> relayRoles;
 
     /// How many devices the configuration asks for, and what went wrong with the ones that are
-    /// not being polled.
-    ///
-    /// The firmware already knew both at boot and said so in one log line each. Nothing else
-    /// surfaced them, so a configured inverter that collided on an address or refused to start
-    /// was invisible on every screen: the device list showed the ones that worked, the dashboard
-    /// showed one, and the difference was a warn in a ring buffer. Every mistake the settings
-    /// page can produce lands here, which is why it is here and not only in the log.
+    /// not being polled, so a configured inverter that collided on an address or refused to
+    /// start is visible on the screens and not only in the log.
     size_t                   devicesConfigured = 0;
     /// How many of them the firmware actually managed to create at boot. Started is not
     /// answering -- a driver whose begin() succeeded counts here whether or not the inverter

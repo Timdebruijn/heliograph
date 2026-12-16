@@ -3,12 +3,8 @@
 // One rule for turning a JsonDocument into bytes: measure first, refuse if it does not fit.
 //
 // Lives at the root rather than under outputs/ or config/ because both need it and neither
-// owns it. It was duplicated byte-for-byte between outputs/json_util.h and
-// config/configuration.cpp precisely because there was no such place -- config/ writing the
-// NVS blob and outputs/ writing REST and MQTT payloads are the same problem, and a bound that
-// drifted in one copy would have gone unnoticed in the other.
-//
-// It depends on ArduinoJson and nothing else, which is what makes it placeable here at all.
+// owns it: config/ writing the NVS blob and outputs/ writing REST and MQTT payloads are the
+// same problem. It depends on ArduinoJson and nothing else.
 
 #pragma once
 

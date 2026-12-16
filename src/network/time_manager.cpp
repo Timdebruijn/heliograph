@@ -21,7 +21,7 @@
 namespace heliograph {
 namespace {
 
-// 2024-01-01 UTC. A wall clock past this can only mean SNTP set it; before sync the RTC sits
+// 2024-01-01 UTC. A clock past this was set by SNTP or restored from the RTC; unset, it sits
 // near 1970. This threshold, not sntp_get_sync_status(), decides "synced": that status flag
 // resets to RESET right after a successful update, so it is false most of the time even when
 // the clock is correct.
@@ -101,8 +101,6 @@ SlotInfo determineSyncSource() {
 void onTimeSynced(struct timeval* tv) {
     const time_t now = tv != nullptr ? tv->tv_sec : time(nullptr);
     g_lastSyncEpoch.store(static_cast<int64_t>(now));
-    // The one unmissable feedback line: the moment the clock became real. From here on
-    // every log line carries local wall-clock instead of uptime.
     char stamp[24];
     const size_t   n      = log::formatIsoLocalTime(stamp, sizeof(stamp), now);
     const SlotInfo source = determineSyncSource();

@@ -16,9 +16,9 @@ namespace heliograph {
 
 /// How many devices one bridge will poll, and the size of the state table that holds them.
 ///
-/// Lives here rather than in the config or the state store because both need it and neither
-/// should depend on the other. A bound, not a target: every device shares one half-duplex bus,
-/// so each one added stretches the poll cycle by its own transaction time.
+/// Lives here because both the config and the state store need it and neither should depend
+/// on the other. A bound, not a target: every device shares one half-duplex bus, so each one
+/// added stretches the poll cycle by its own transaction time.
 inline constexpr size_t kMaxDevices = 8;
 
 /// Thresholds for the online/stale state machine. Defaults follow docs/architecture.md.
@@ -40,23 +40,19 @@ struct DeviceState {
 
     DeviceIdentity       identity;
     /// What the operator calls this inverter ("Schuur"), from the configured device row.
-    /// Empty means unlabelled, and every surface then shows the registered id, exactly as
-    /// before the field existed.
+    /// Empty means unlabelled, and every surface then shows the registered id.
     ///
-    /// DISPLAY ONLY, and separate from `identity` on purpose. `identity` is what the device
-    /// told us and it carries deviceId(), the key behind REST paths, MQTT topics and Home
-    /// Assistant unique_ids. A label that leaked into any of those would move an operator's
-    /// whole history the moment they renamed an inverter.
+    /// DISPLAY ONLY, and separate from `identity` on purpose: `identity` carries deviceId(), the
+    /// key behind REST paths, MQTT topics and Home Assistant unique_ids. A label that leaked
+    /// into any of those would move an operator's whole history when they renamed an inverter.
     std::string          label;
     InverterCapabilities capabilities;
     MeasurementSet       measurements;
 
     uint16_t statusCode = 0;
-    /// The same rule errorCodeSupported already carried, and for the same reason: not every
-    /// driver reads a status word, and 0 is a MEANING in most protocols -- typically "waiting"
-    /// or "standby". Publishing the struct default therefore reports a device at full power as
-    /// idle, with the Modbus validity bit set to say you may believe it. When false, outputs
-    /// publish null.
+    /// Not every driver reads a status word, and 0 is a MEANING in most protocols (typically
+    /// "waiting" or "standby"): publishing the struct default would report a device at full
+    /// power as idle. When false, outputs publish null.
     bool statusCodeSupported = false;
     /// Human-readable status. A driver that cannot map its raw status code to text must say
     /// so ("Unknown (<n>)") rather than guess at a meaning.

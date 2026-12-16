@@ -4,11 +4,12 @@
 //
 // The decisions live in provisioning_policy.* and are host-tested; this drives the radio.
 //
-// This board has no confirmed reset button, so the only ways back from a wrong password are:
+// The ways back from a wrong password are:
 //   1. the portal that comes up after ProvisioningPolicy::failuresBeforePortal failures;
 //   2. POST /api/v1/actions/factory-reset from the web UI while still reachable;
-//   3. reflashing over USB.
-// That makes (1) load-bearing rather than a nicety.
+//   3. holding BOOT for ~5 s (wipes everything; docs/hardware.md);
+//   4. reflashing over USB.
+// (1) is the only one that keeps the rest of the configuration.
 
 #pragma once
 
@@ -79,10 +80,9 @@ private:
     Diagnostics*       diagnostics_ = nullptr;
 
     ProvisioningState state_ = ProvisioningState::NeedsProvisioning;
-    /// Atomic because it is genuinely read across tasks: written only by loop() (start/stop
-    /// portal) but read from the AsyncTCP task, where it decides whether /wifi/scan and the
-    /// setup-only config POST may skip authentication. Every other cross-task flag in this
-    /// firmware is an atomic for the same reason; this one was the exception.
+    /// Atomic because it is read across tasks: written only by loop() (start/stop portal)
+    /// but read from the AsyncTCP task, where it decides whether /wifi/scan and the
+    /// setup-only config POST may skip authentication.
     std::atomic<bool> portalActive_{false};
     uint32_t          consecutiveFailures_ = 0;
     uint32_t          attempt_             = 0;

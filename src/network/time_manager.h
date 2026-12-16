@@ -2,13 +2,13 @@
 //
 // Wall-clock time via SNTP, and the log-timestamp provider that hangs off it.
 //
-// Precedence, per the brief: an NTP server handed out by DHCP (option 42) wins; a configured
-// server -- defaulting to a public pool so the clock works on any network -- is the fallback.
+// Precedence: an NTP server handed out by DHCP (option 42) wins; a configured server --
+// defaulting to a public pool so the clock works on any network -- is the fallback.
 // Timezone is a POSIX TZ string so logs read in local time with DST.
 //
 // The measurement pipeline does not depend on this: canonical timestamps are monotonic uptime,
 // and MQTT/Home Assistant stamp on receive. This exists so the device's own logs (serial, and
-// diagnostics) carry a real time, which matters for an unattended Phase-3 capture over a day.
+// diagnostics) carry a real time.
 
 #pragma once
 
@@ -32,12 +32,10 @@ public:
     /// and nowhere else.
     void prepareDhcp(const Configuration& config);
 
-    /// Installs the log-timestamp provider, independent of SNTP. Call it as the first thing
-    /// in setup(): lines before a valid clock carry an uptime stamp ("+0.4s"), and from the
-    /// moment the clock is valid -- an RTC restore seconds later, or NTP much later -- every
-    /// line carries wall-clock. Without this, boot lines stayed stamp-less until WiFi came
-    /// up and begin() ran, which defeated the point of restoring the RTC before the network
-    /// (the "rtc: clock restored" line itself had no timestamp).
+    /// Installs the log-timestamp provider, independent of SNTP. Call it early in setup():
+    /// lines before a valid clock carry an uptime stamp ("+0.4s"), and from the moment the
+    /// clock is valid -- an RTC restore seconds later, or NTP much later -- every line carries
+    /// wall-clock, so the RTC restore is stamped before the network exists.
     /// Idempotent; begin() installs the same provider again.
     static void installLogTimestamps();
 
@@ -48,13 +46,13 @@ public:
     /// prepareDhcp).
     void begin(const Configuration& config);
 
-    /// True once a real wall-clock time is available (the RTC has moved past a sane epoch).
+    /// True once the system clock is past a sane epoch (2024-01-01): set by SNTP or restored
+    /// from the RTC.
     bool synced() const;
 
     /// Wall-clock moment of the most recent SNTP synchronisation, or 0 when none happened
-    /// this session. Fed by the SNTP notification callback; survives nothing (it is
-    /// session-local by design -- the RTC may keep ticking across a soft reboot, but a
-    /// fresh boot has demonstrably not synced yet).
+    /// this session. Fed by the SNTP notification callback; session-local by design (the RTC
+    /// may keep ticking across a soft reboot, but a fresh boot has not synced yet).
     time_t lastSyncEpoch() const;
 
     /// Which server the clock actually came from. `server` empty = not determinable; the

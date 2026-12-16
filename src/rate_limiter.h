@@ -2,35 +2,22 @@
 //
 // Token-bucket throttle: a burst allowance that refills after a quiet period.
 //
-// WHY THIS IS SHARED, when the two users deliberately kept their own copies for three releases.
-// The comment on RelayController's copy argued that "two small, independently testable copies
-// beat a coupling between the inverter write path and the bridge actuator" -- and then, in the
-// same paragraph, recorded that the copies had drifted: the relay copy found two bugs that the
-// dispatcher only adopted afterwards. That is the argument against duplication, written out by
-// the duplication itself.
-//
-// The coupling that comment feared does not follow from sharing. This is a value type, not a
-// base class: each user owns an instance, keeps its own policy, its own locking (the dispatcher
-// holds a mutex around its call; the relay controller does not need one), and its own decision
-// about WHICH operations are throttled at all. Nothing about the inverter write path reaches
-// the relays through it. What is shared is only the arithmetic -- and the arithmetic is where
-// both bugs were.
-//
-// THE TWO TRAPS, both found on hardware and both fixed here once:
+// Shared by the command dispatcher and the relay controller. A value type, not a base class:
+// each user owns an instance, its own policy, its own locking, and its own choice of which
+// operations are throttled. Only the arithmetic is shared, and it has two traps, both hit
+// first in the relay controller's own copy before this was shared:
 //
 //  1. "Never accepted" is an explicit flag, not a lastAcceptedMs_ == 0 sentinel. millis() at
-//     boot IS near zero, so the sentinel collides exactly during the first seconds after a
-//     restart -- the throttle would let an unlimited burst through precisely when a bridge is
-//     coming up and something is retrying.
+//     boot IS near zero, so the sentinel would let an unlimited burst through during the first
+//     seconds after a restart, exactly when something is retrying.
 //
 //  2. Elapsed time is clamped, never wrapped. On an unsigned type a clock that steps backwards
-//     turns the subtraction into an enormous number, which reads as "quiet for ages" and
-//     refills the whole allowance. The throttle would fail OPEN. Not reachable with the
-//     esp_timer-backed monotonic clock this ships with, but the clock is injectable and the
-//     failure direction is the permissive one.
+//     makes the subtraction enormous, which reads as "quiet for ages" and refills the whole
+//     allowance: the throttle fails OPEN. The esp_timer clock this ships with is monotonic,
+//     but the clock is injectable and the failure direction is the permissive one.
 //
-// Header-only: fifteen lines of arithmetic that both callers should be able to inline, and no
-// new translation unit to register in platformio.ini's build_src_filter.
+// Header-only, so no new translation unit has to be added to build_src_filter in
+// platformio.ini.
 
 #pragma once
 

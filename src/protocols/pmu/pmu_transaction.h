@@ -7,18 +7,9 @@
 // depends on Transport. Keeping them apart means the codec stays something you can reason about
 // without a bus at all, which is what makes its tests cheap.
 //
-// WHY IT EXISTS: the two PMU drivers each carried their own copy of this loop. Normalised for
-// whitespace they were 119 and 116 lines with 25 differing, and of those the only real
-// differences were the function signature, which builder made the request, and the string in the
-// log line. Everything that decides what happens on the wire -- the transaction deadline,
-// resynchronising past line noise, dropping a frame addressed to someone else, tallying a
-// checksum error, reassembling a reply split across reads -- was identical twice. A fix applied
-// to one and not the other is the failure this prevents; the deadline itself was once exactly
-// that kind of fix.
-//
-// Deliberately brand-free, comments included: layering rule 1 caught an earlier draft of this
-// header naming both drivers, and it was right to. A third PMU device should find a description
-// of the protocol here, not of whoever happened to need it first.
+// Everything that decides what happens on the wire lives here once, for every PMU driver: the
+// transaction deadline, resynchronising past line noise, dropping a frame addressed to someone
+// else, tallying a checksum error, reassembling a reply split across reads.
 //
 // Not platform code: Transport is an interface over cstdint, so this compiles and is tested on
 // the host like the codec beside it.
@@ -34,7 +25,7 @@
 
 namespace heliograph::pmu {
 
-/// Shared line timing. Identical in both drivers before this module existed, declared twice.
+/// Shared line timing.
 inline constexpr uint32_t kResponseTimeoutMs = 1000;
 /// Wall-clock ceiling on one transact() exchange. A real reply lands well inside a second
 /// (first byte within the response timeout, then ~90 bytes stream in milliseconds); 3 s leaves

@@ -38,13 +38,10 @@ void emit(LogLevel level, const char* fmt, va_list args) {
     char         ts[32];
     const size_t tn = g_timestamp != nullptr ? g_timestamp(ts, sizeof(ts)) : 0;
 
-    // Assembled once, then both printed and retained: the serial console and the REST log
-    // must show the same line, or chasing a bug over the network means chasing a different
-    // rendering of it.
-    //
-    // The explicit %s precisions keep that true under truncation too -- console and ring
-    // clip at the same point -- and let GCC prove the line fits instead of warning
-    // -Wformat-truncation on every firmware build. Budget: kLogLineChars (256) minus NUL
+    // Assembled once, then both printed and retained, so the serial console and the REST log
+    // show the same line. The explicit %s precisions keep that true under truncation too --
+    // console and ring clip at the same point -- and let GCC prove the line fits instead of
+    // warning -Wformat-truncation on every firmware build. Budget: kLogLineChars (256) minus NUL
     // and the worst-case prefix -- a 31-char timestamp, the 1-char tag() level letter and
     // 4 separator chars -- leaves 219; without a timestamp, 251. The longest real message
     // (a traceHex dump, ~210 chars) fits either way, so nothing legitimate is ever clipped.
@@ -101,8 +98,8 @@ void traceHex(const char* prefix, const uint8_t* data, size_t len) {
     const size_t     n         = std::min(len, kMaxBytes);
     // Initialised, not merely written by the loop below: at len == 0 that loop does not run and
     // an uninitialised buffer would go to trace("%s"), printing stack bytes until it happened to
-    // hit a NUL. Two of the three callers guard with `received > 0`, but Rs485Transport::write
-    // passes the number of bytes it actually wrote -- which is 0 when the UART write fails.
+    // hit a NUL. Rs485Transport::write passes the number of bytes it actually wrote, which is 0
+    // when the UART write fails.
     char   line[3 * kMaxBytes + 1] = {};
     size_t pos                     = 0;
     for (size_t i = 0; i < n; ++i) {

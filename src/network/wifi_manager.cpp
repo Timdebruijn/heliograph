@@ -63,10 +63,9 @@ void WifiManager::startPortal() {
     readFactoryMac(mac);
     apSsid_ = setupApSsid(mac);
 
-    // Open network on purpose. A generated password would have to be printed somewhere, and
-    // this AP exists only to receive credentials on a network the user is standing next to.
-    // The window is small and the alternative (a password nobody can read) is worse.
-    // Documented in docs/security.md.
+    // Open network on purpose: a generated password would have to be printed somewhere, and
+    // this AP exists only to receive credentials from someone standing next to it.
+    // See docs/security.md.
     WiFi.mode(config_.provisioned() ? WIFI_AP_STA : WIFI_AP);
     fireStackReadyHook();  // mode() brought the tcpip thread up; see the header
     WiFi.softAP(apSsid_.c_str());
@@ -105,9 +104,8 @@ void WifiManager::stopPortal() {
 }
 
 void WifiManager::startMdns() {
-    // Registers <hostname>.local. Without this, the setup page's promise -- "find it again by
-    // its hostname" -- only holds on networks whose router happens to serve the DHCP name as
-    // DNS; a plain LAN has no other resolver. mdns is that resolver, on the bridge itself.
+    // Registers <hostname>.local. Without it, finding the bridge by hostname only works on
+    // networks whose router serves the DHCP name as DNS; a plain LAN has no other resolver.
     //
     // Restart on every (re)connect: a portal AP->STA switch or a reconnect rebuilds the STA
     // netif, and the responder must re-bind to it. end() first so a second begin() does not
@@ -118,35 +116,29 @@ void WifiManager::startMdns() {
                   config_.wifi.hostname.c_str());
         return;
     }
-    // Advertise the web UI (port 80, the RestApi default) so avahi/Home Assistant discovery can
-    // list the bridge, not merely resolve its name.
+    // Advertise the web UI (the AsyncWebServer in src/outputs/rest/rest_api.cpp listens on 80) so
+    // discovery can list the bridge, not merely resolve its name.
     MDNS.addService("http", "tcp", 80);
     log::info("mdns: %s.local", config_.wifi.hostname.c_str());
 }
 
 /// Hands the addressing to the driver, before any association is attempted.
 ///
-/// ORDER MATTERS AND IS NOT OPTIONAL. WiFi.config() must run before WiFi.begin(): the static
-/// address has to be in place when the association completes, or the DHCP client the stack
-/// starts by default wins the race and the configured address is never used. This sits right
-/// after mode() for the same reason fireStackReadyHook() does -- the netif exists, DHCP has not
-/// run yet.
+/// Order matters: WiFi.config() must run before WiFi.begin(). The static address has to be in
+/// place when the association completes, or the DHCP client the stack starts by default wins
+/// and the configured address is never used.
 ///
-/// NOT INADDR_NONE, AND THIS IS A TRAP WORTH THE PARAGRAPH. Every tutorial spells "go back to
-/// DHCP" as WiFi.config(INADDR_NONE, ...), and the Arduino layer does treat INADDR_NONE as its
-/// "unset" sentinel -- but lwip defines it as 0xFFFFFFFF, while the layer that actually decides,
-/// NetworkInterface::config(), clears and restarts the DHCP client only when the address is
-/// ZERO. Handing it INADDR_NONE therefore stops the DHCP client, configures 255.255.255.255 as
-/// a static address, and never starts DHCP again -- on the default path every bridge takes.
-/// Verified against core 3.3.9's own source, not inferred. All-zeroes is the form that reaches
-/// the clearing branch.
+/// Not INADDR_NONE. The Arduino layer treats INADDR_NONE as its "unset" sentinel, but lwip
+/// defines it as 0xFFFFFFFF, while the layer that decides, NetworkInterface::config(), clears
+/// and restarts the DHCP client only when the address is ZERO. INADDR_NONE therefore stops the
+/// DHCP client, configures 255.255.255.255 as a static address and never starts DHCP again.
+/// Verified against core 3.3.9's own source, not inferred. All-zeroes reaches the clearing
+/// branch.
 ///
-/// The call is made explicitly rather than skipped so a bridge that has just been switched back
-/// from a static address behaves the same as one that never had one, without a reboot-shaped
-/// difference between them.
+/// The DHCP path calls config() too, rather than skipping it, so a bridge just switched back
+/// from a static address behaves like one that never had one, without a reboot.
 ///
-/// Nothing is validated here. validate() already refused everything that does not parse, and
-/// repeating the rules in a second place is how two answers to the same question appear.
+/// Nothing is validated here; validate() already refused whatever does not parse.
 void WifiManager::applyAddressing() {
     const auto&     w    = config_.wifi;
     const IPAddress none(0, 0, 0, 0);
@@ -191,13 +183,10 @@ void WifiManager::attemptConnect() {
     ++attempt_;
     attemptInFlight_  = true;
     attemptStartedMs_ = 0;  // set by loop() on the next tick
-    // Immediately before every begin(), not once at startup. Three paths reach an association:
-    // the first attempt, a back-off retry, and the return from the setup portal -- and that last
-    // one goes through stopPortal()'s WiFi.mode(WIFI_STA), which may rebuild the STA netif and
-    // take the addressing with it. Applying it once in begin() left that to chance, and the way
-    // it fails is a static bridge quietly coming back on DHCP at a different address. Here the
-    // invariant is simply "the addressing is in place before every begin()", with no transition
-    // to reason about. config() is idempotent, and on a reconnect there is no lease to disturb.
+    // Before every begin(), not once at startup: the return from the setup portal goes through
+    // stopPortal()'s WiFi.mode(WIFI_STA), which may rebuild the STA netif and take the
+    // addressing with it (a static bridge would come back on DHCP at another address).
+    // config() is idempotent, and on a reconnect there is no lease to disturb.
     applyAddressing();
     WiFi.begin(config_.wifi.ssid.c_str(), config_.wifi.password.c_str());
 }
@@ -250,7 +239,6 @@ void WifiManager::loop(uint64_t nowMs) {
 
     if (isConnected) {
         if (!wasConnected_) {
-            // Just (re)connected.
             consecutiveFailures_ = 0;
             attempt_             = 0;
             attemptInFlight_     = false;
@@ -263,7 +251,7 @@ void WifiManager::loop(uint64_t nowMs) {
     }
 
     if (wasConnected_) {
-        // Dropped. Count it and start over; the router may simply have rebooted.
+        // Dropped; the router may simply have rebooted.
         wasConnected_ = false;
         if (diagnostics_ != nullptr) {
             diagnostics_->recordWifiReconnect();
@@ -285,7 +273,6 @@ void WifiManager::loop(uint64_t nowMs) {
         if (nowMs - attemptStartedMs_ < policy_.attemptTimeoutMs) {
             return;  // still trying
         }
-        // Timed out.
         attemptInFlight_ = false;
         ++consecutiveFailures_;
         WiFi.disconnect();
@@ -295,14 +282,12 @@ void WifiManager::loop(uint64_t nowMs) {
     state_ = decideState(policy_, /*hasCredentials=*/true, /*connected=*/false,
                          consecutiveFailures_);
     if (state_ == ProvisioningState::PortalAfterFailures) {
-        // The credentials are wrong or the network is gone, and without a reset button this
-        // portal is the user's only way in. It goes up alongside the STA attempts rather than
-        // instead of them: a router that comes back must still reconnect us on its own.
+        // The credentials are wrong or the network is gone, and this portal is the way to fix
+        // them without wiping the configuration. It goes up alongside the STA attempts rather
+        // than instead of them: a router that comes back must still reconnect us on its own.
         startPortal();
     }
 
-    // Stored credentials keep being retried even while the portal is up: a router that comes
-    // back must reconnect the bridge without anyone touching the portal.
     if (!attemptInFlight_ && nowMs >= nextAttemptMs_) {
         attemptConnect();
     }

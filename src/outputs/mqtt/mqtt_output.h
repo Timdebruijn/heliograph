@@ -82,7 +82,7 @@ public:
     /// Static and outside the ESP32 build so the rule is testable on the host.
     static bool isLiveCommand(bool retained, size_t index, size_t len, size_t total);
 
-    /// Drives reconnects and publishing. Call regularly from the MQTT task; never blocks.
+    /// Drives reconnects and publishing. Called every cycle from rs485Task; never blocks.
     ///
     /// `devices` is every polled device, in a stable order -- the FIRST one keeps the
     /// bridge-scoped topics and unique_ids it has always had, so an existing install's Home
