@@ -32,8 +32,7 @@ bool buildStatePayload(const DeviceState& state, std::string& out, size_t maxByt
     addOptional(root, "manufacturer", state.identity.manufacturer);
     addOptional(root, "model", state.identity.model);
     addOptional(root, "serial_number", state.identity.serialNumber);
-    // Milliseconds of uptime at the last successful poll; null before the first. 0 used to mean
-    // both "never" and nothing at all, and a consumer could not tell it from a value.
+    // Milliseconds of uptime at the last successful poll; null before the first, never 0.
     if (state.lastSuccessfulPollMs != 0) {
         doc["last_successful_poll_ms"] = state.lastSuccessfulPollMs;
     } else {
@@ -47,10 +46,8 @@ bool buildStatePayload(const DeviceState& state, std::string& out, size_t maxByt
         }
         writeMeasurement(measurements[m.id].to<JsonObject>(), m);
     }
-    // Re-taken rather than reusing `root` from above: `root` was captured before the whole
-    // measurements object was built, and whether a JsonObject handle survives the document
-    // growing is an ArduinoJson internal nobody should have to be sure about to read this.
-    // Re-taking costs nothing and matches what the REST builder does.
+    // Re-taken rather than reusing `root`, which was captured before the document grew; this
+    // also matches the REST builder.
     writeDeviceStatus(doc.as<JsonObject>(), state);
 
     return finish(doc, out, maxBytes);

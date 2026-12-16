@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: MIT
 //
-// Shared JSON helpers for the output adapters: serialisation, and the one request format REST
-// and MQTT both parse. Both used to carry their own byte-for-byte copies; one definition now.
+// Shared JSON helpers for the output adapters: serialisation, and the one command request
+// format REST and MQTT both parse.
 //
-// ArduinoJson is why this lives here and not in device/command.*: device/ is the host-testable
-// core check_layering.sh holds to no Arduino-family includes (rule 2), and ArduinoJson.h trips
-// that rule's pattern even though the library itself is plain C++. The wire FORMAT of a command
-// is an output-adapter concern the same way a measurement's JSON shape is; device/command.h
-// keeps only the type itself and the name tables, same split as everywhere else in this file.
+// This lives here and not in device/command.*: device/ is the host-testable core that
+// check_layering.sh holds to no Arduino-family includes, and ArduinoJson.h trips that pattern.
+// device/command.h keeps only the command type and the name tables.
 
 #pragma once
 
@@ -79,15 +77,13 @@ inline void addClockFields(JsonObject obj, const BridgeInfo& bridge) {
 ///
 /// null, never 0, for anything not currently usable. Home Assistant maps null to "unknown" and
 /// keeps it out of the statistics; a zero is recorded as a genuine reading, so a dead inverter
-/// would drag an energy average down all night. The rule is identical in MQTT and REST because
-/// it is the same promise to the same consumer -- it lived in both files until this became one.
+/// would drag an energy average down all night.
 ///
 /// `lastKnown` (REST only) adds `last_value` while the reading is stale: what the channel held
 /// when the device went quiet. `value` stays null, so nothing that reads `value` can mistake it for
 /// a current reading; the field is for a human looking at a cumulative counter (energy today,
-/// lifetime, operating hours) that does not stop being true because the inverter went to sleep.
-/// Not in MQTT: a retained state topic is read by Home Assistant, which wants unknown here, and
-/// the payload is capped.
+/// lifetime, operating hours). Not in MQTT: a retained state topic is read by Home Assistant,
+/// which wants unknown here, and the payload is capped.
 inline void writeMeasurement(JsonObject entry, const Measurement& m, bool lastKnown = false) {
     if (m.valid && !m.stale) {
         entry["value"] = m.value;
@@ -137,23 +133,15 @@ inline void writeDeviceStatus(JsonObject obj, const DeviceState& state) {
     }
 }
 
-/// Everything both diagnostics payloads report, written once.
+/// Everything both diagnostics payloads (REST and MQTT) report, so a field cannot be added to
+/// one and missed in the other.
 ///
-/// They were a copy of each other -- same fields, same order, same null-not-zero rules, right
-/// down to a word-for-word comment. That is the failure mode this header exists to prevent: a
-/// field added to one output and silently missing from the other, with nothing failing to say
-/// so. It escaped the earlier consolidation because the two builders differ in TWO fields, and
-/// two differences were enough to make them look like separate functions.
-///
-/// Those two differences are deliberate and are preserved exactly, which is why they are
-/// parameters rather than something this function decides:
+/// The two callers differ in two fields, which is why they are parameters:
 ///   - `boardName` empty omits `board`. MQTT already carries the board as the Home Assistant
 ///     device model, so repeating it on the diagnostics topic says nothing new.
 ///   - `mqttConnected` unset omits `mqtt_connected`. On a payload that arrived over MQTT the
 ///     field can only ever say true; it is a fact worth reporting over REST and a tautology
 ///     over MQTT.
-///
-/// Field order is preserved for both callers, so no consumer sees a changed document.
 inline void writeDiagnostics(JsonObject doc, const DiagnosticsSnapshot& d,
                              const BridgeInfo& bridge, const std::string& boardName,
                              std::optional<bool> mqttConnected) {
@@ -192,17 +180,13 @@ inline void writeDiagnostics(JsonObject doc, const DiagnosticsSnapshot& d,
     } else {
         doc["coredump_pc"] = nullptr;
     }
-    // Why it faulted, and what it was reaching for. Shared with MQTT on purpose: two short
-    // fields are enough for a Home Assistant notification to say "the bridge crashed on a null
-    // dereference" rather than "the bridge crashed". The BACKTRACE is deliberately not here --
-    // sixteen addresses republished every diagnostics interval, never changing, for something
-    // nobody reads in Home Assistant. It lives on the REST payload, which is fetched on purpose.
+    // Why it faulted, and what it was reaching for. Shared with MQTT so a Home Assistant
+    // notification can say "crashed on a null dereference". The backtrace is deliberately not
+    // here: sixteen unchanging addresses republished every interval. It is on the REST payload.
     //
     // Null, not 0, when the dump carries no extra info: 0 is a real cause (IllegalInstruction)
-    // and a real address, so neither can double as "unknown".
-    // Two separate questions, and conflating them is what put "IllegalInstruction at 0x00000000"
-    // on a dump that was an abort. Whether a CAUSE was recorded, and whether that cause is one
-    // that HAS a faulting address, are not the same thing.
+    // and a real address. Whether a cause was recorded and whether that cause has a faulting
+    // address are separate questions, hence two flags.
     if (bridge.coredumpPresent && bridge.coredumpCauseKnown) {
         doc["coredump_cause"] = bridge.coredumpCause;
         // The number stays alongside the name: a cause this table does not know is still worth
@@ -237,8 +221,7 @@ inline void writeDiagnostics(JsonObject doc, const DiagnosticsSnapshot& d,
     doc["poll_success_total"]              = d.pollSuccessTotal;
     // Absent, not zero, until a poll has succeeded. The mock driver polls in 0 ms, so a zero
     // duration is a real measurement -- the count is the presence signal, not the values.
-    // Successful polls only; DiagnosticsSnapshot's field comment carries the reason. One
-    // definition here serves REST and MQTT alike, same as every other diagnostics field.
+    // Successful polls only; DiagnosticsSnapshot's field comment carries the reason.
     if (d.pollDurationCount > 0) {
         doc["poll_duration_count"]   = d.pollDurationCount;
         doc["poll_duration_last_ms"] = d.pollDurationLastMs;
@@ -256,7 +239,7 @@ inline void writeDiagnostics(JsonObject doc, const DiagnosticsSnapshot& d,
     doc["modbus_client_connections_total"] = d.modbusClientConnections;
     doc["rest_requests_total"]             = d.restRequestTotal;
     doc["mqtt_publish_failure_total"]      = d.mqttPublishFailureTotal;
-    // Null before the first successful poll; see the state payload for why not 0.
+    // Null before the first successful poll, not 0.
     if (d.lastSuccessfulPollMs != 0) {
         doc["last_successful_poll_ms"] = d.lastSuccessfulPollMs;
     } else {
@@ -274,15 +257,14 @@ inline void writeDiagnostics(JsonObject doc, const DiagnosticsSnapshot& d,
     } else {
         doc["loop_stack_free_bytes"] = nullptr;
     }
-    // Set from pollResultName() and friends only. Never carries payload bytes or config.
+    // Set from fixed result names, never from payload bytes or config.
     doc["last_error"] = d.lastError;
 }
 
 /// The capabilities document, byte-for-byte the same over MQTT and REST.
 ///
 /// `maxBytes` has no default on purpose: the two outputs cap their payloads differently
-/// (mqtt::kMaxPayloadBytes vs rest::kMaxResponseBytes) and that difference is deliberate, so
-/// each caller states its own ceiling rather than inheriting whichever one was written first.
+/// (mqtt::kMaxPayloadBytes vs rest::kMaxResponseBytes), so each caller states its own ceiling.
 inline bool buildCapabilitiesPayload(const InverterCapabilities& capabilities, std::string& out,
                                      size_t maxBytes) {
     JsonDocument doc;
@@ -332,8 +314,7 @@ struct CommandRequestError {
 /// or neither for start/stop) into an InverterCommand. An optional `"request_id"` is carried
 /// through unchanged, for a caller that wants to pick its own.
 ///
-/// Shared by REST and MQTT, which take the exact same wire shape: one parser instead of two
-/// copies of "which commands need a value vs an enum" that could disagree.
+/// Shared by REST and MQTT, which take the same wire shape.
 ///
 /// Does not set `source` or `createdAtMs` -- this function knows neither which transport is
 /// calling nor the time. Both are the caller's to fill in on the returned command.
@@ -356,9 +337,8 @@ inline bool parseCommandRequest(const std::string& json, InverterCommand& out,
 
     InverterCommand parsed;
     parsed.type = type;
-    // Which field a command needs comes from the type, same rule the dispatcher's range check
-    // uses -- see commandTakesNumericValue's own comment on why that lives on the type rather
-    // than on whatever a driver happened to declare.
+    // Which field a command needs comes from the type, the same rule the dispatcher's range
+    // check uses (commandTakesNumericValue).
     if (commandTakesNumericValue(type)) {
         if (!doc["value"].is<double>()) {
             error = {"value", "required and must be a number for this command type"};
@@ -383,8 +363,8 @@ inline bool parseCommandRequest(const std::string& json, InverterCommand& out,
             error = {"request_id", "too long"};
             return false;
         }
-        // Reserved for auto-generated ids (see kAutoRequestIdPrefix's own comment) -- refusing
-        // rather than silently accepting keeps the two id spaces from ever colliding.
+        // Reserved for auto-generated ids (kAutoRequestIdPrefix): the two id spaces must not
+        // collide.
         if (requestId.rfind(kAutoRequestIdPrefix, 0) == 0) {
             error = {"request_id", "the 'auto-' prefix is reserved"};
             return false;
@@ -396,9 +376,8 @@ inline bool parseCommandRequest(const std::string& json, InverterCommand& out,
     return true;
 }
 
-/// `{"status":"accepted","request_id":"..."}` -- the same shape the REST 202 body and the MQTT
-/// command-result ack both return, so a caller correlating the two entry points sees one
-/// contract rather than two that happen to agree today.
+/// `{"status":"accepted","request_id":"..."}` -- the REST 202 body and the MQTT command-result
+/// ack share this shape.
 inline bool buildCommandAcceptedPayload(const std::string& requestId, std::string& out) {
     JsonDocument doc;
     doc["status"]     = "accepted";
@@ -406,8 +385,8 @@ inline bool buildCommandAcceptedPayload(const std::string& requestId, std::strin
     return finish(doc, out, 128);
 }
 
-/// `{"status":"rejected","reason":"..."}` -- refused before it ever reached the queue (a
-/// command was already pending, or no write path is wired for this build).
+/// `{"status":"rejected","reason":"..."}` -- refused before it reached the queue (a command was
+/// already pending, or no write path is wired for this build).
 inline bool buildCommandRejectedPayload(const std::string& reason, std::string& out) {
     JsonDocument doc;
     doc["status"] = "rejected";
@@ -416,8 +395,7 @@ inline bool buildCommandRejectedPayload(const std::string& reason, std::string& 
 }
 
 /// `{"result":"...","reason":"..."}` -- CommandDispatcher::dispatch()'s outcome, once rs485Task
-/// has actually run it. commandResultName() is the same table every other CommandResult in
-/// these payloads already goes through.
+/// has run it.
 inline bool buildCommandOutcomePayload(const DispatchOutcome& outcome, std::string& out) {
     JsonDocument doc;
     doc["result"] = commandResultName(outcome.result);
@@ -425,9 +403,8 @@ inline bool buildCommandOutcomePayload(const DispatchOutcome& outcome, std::stri
     return finish(doc, out, 384);
 }
 
-/// Same shape plus `"request_id"` -- for a subscriber with no URL to carry the id in, unlike
-/// REST's GET route where it is already in the path. MQTT's async result republish uses this
-/// one; the REST outcome route uses the two-argument form above.
+/// Same shape plus `"request_id"`, for MQTT's async result republish: a subscriber has no URL
+/// to carry the id. The REST outcome route has the id in its path and uses the form above.
 inline bool buildCommandOutcomePayload(const std::string& requestId,
                                        const DispatchOutcome& outcome, std::string& out) {
     JsonDocument doc;

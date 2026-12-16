@@ -9,12 +9,12 @@
 // The response bodies themselves live in rest_payloads.* and are host-tested; this file is
 // routing, auth and rate limiting.
 //
-// VERIFIED ON HARDWARE: serves the API and the web UI, HTTP Basic refuses
-// unauthenticated mutations (401), and an unknown device id returns a real 404.
+// Verified on hardware: serves the API and the web UI, HTTP Basic refuses unauthenticated
+// mutations (401), and an unknown device id returns a real 404.
 //
-// Two bugs that only running found, both in the seam between tested pieces:
-//   - a bare string URI matches "^uri(/.*)?$", not exactly, so /api/v1/devices swallowed
-//     /api/v1/devices/<id>/capabilities. Hence AsyncURIMatcher::exact below.
+// Two constraints of the library that shape this file:
+//   - a bare string URI matches "^uri(/.*)?$", not exactly, so a route with sub-routes must be
+//     registered with AsyncURIMatcher::exact (see rest_api.cpp).
 //   - calling ESP.restart() straight after request->send() drops the response: the send is
 //     queued, not flushed. Reboot is deferred to loop() by main.cpp.
 
@@ -68,15 +68,13 @@ struct RestContext {
     /// Which CONFIGURED row this running device came from: 0 is the primary driver, 1..N are
     /// additional_devices[0..N-1]. -1 when the id matches no configured slot.
     ///
-    /// Only setup() knows this. It plans the rows, starts them, and watches some of them be
-    /// refused -- a driver that cannot share a bus, or a second row resolving to an id another
-    /// row already took -- so the surviving devices are NOT the configured rows minus a suffix.
-    /// The web UI guessed the mapping twice, by counting and then by driver id, and both guesses
-    /// put a Remove button on the wrong inverter. This hands over the answer instead.
+    /// Only setup() knows this: it plans the rows, starts them, and watches some of them be
+    /// refused (a driver that cannot share a bus, or a row resolving to an id another row already
+    /// took), so the surviving devices are NOT the configured rows minus a suffix.
     std::function<int(const DeviceId&)> configSlotFor;
     /// Persist the configuration. Returns false if it could not be written.
     std::function<bool(const Configuration&)> saveConfig;
-    /// Force an immediate poll. Returns false if the bus is busy.
+    /// Force an immediate poll. Returns false when no driver is running.
     std::function<bool()> requestPoll;
     std::function<void()> requestReboot;
     /// Start discovery. Returns false when one is already running.
@@ -119,8 +117,8 @@ struct RestContext {
     std::function<bool()> requestFactoryReset;
     /// Persist the configuration as a restore does: what it replaces becomes the undo copy,
     /// and a save that is refused leaves the undo copy as it was. `undoStored` is false when
-    /// there was nothing stored yet or the copy was refused -- reported to the caller rather
-    /// than aborting the restore over it.
+    /// there was nothing stored yet or the copy was refused; that is reported to the caller
+    /// rather than aborting the restore.
     std::function<bool(const Configuration&, bool& undoStored)> saveKeepingUndo;
     /// Swaps the rollback copy back in and hands over the configuration that is now live.
     /// False when there is no rollback copy, or it could not be read.
@@ -132,16 +130,15 @@ struct RestContext {
     /// Whether an undo is currently available, for the preview to say so up front.
     std::function<bool()> hasRollback;
     /// Erases a stored crash dump. Returns false when there was none, or the flash refused.
-    /// Admin-gated and rate-limited like every other action -- it destroys diagnostic evidence,
-    /// which is exactly the sort of thing an unauthenticated caller must not be able to do.
+    /// Admin-gated and rate-limited like every other action; it destroys diagnostic evidence.
     std::function<bool()> clearCoredump;
     /// True while the setup portal is up: the API then serves the setup page and /provision.
     std::function<bool()> portalActive;
     /// Scans for networks; returns a JSON body. Portal only.
     std::function<std::string()> scanNetworks;
     /// Sets a bridge relay (DRM contact). Wired by main to the RelayController behind the
-    /// same mutex the MQTT path uses. Unset (nullptr) on boards without relays -- the
-    /// endpoint then answers 404, matching the absent-not-zero rule for hardware.
+    /// same mutex the MQTT path uses. Unset (nullptr) on boards without relays; the endpoint
+    /// then answers 404.
     std::function<CommandResult(uint8_t index, bool energised)> setRelay;
     /// Applies a named DRM mode (see src/relays/drm.h): the role's relays energised,
     /// everything else released, atomically behind the relay mutex. Returns the gate
@@ -152,10 +149,9 @@ struct RestContext {
     /// when one is already pending -- the same one-in-flight rule manual poll, discovery and
     /// capture already apply.
     ///
-    /// This can only ever say "accepted for the queue", never "succeeded": a real driver's
-    /// execute() is a multi-second RS485 transaction, and running it from this handler would
-    /// repeat the exact Phase-3 bus race requestPoll's comment documents finding live. See
-    /// commandOutcome for how the caller learns what actually happened.
+    /// This can only ever say "accepted for the queue", never "succeeded": a driver's execute()
+    /// is a multi-second RS485 transaction, and running it from the web task would race the
+    /// bus task that owns the bus. See commandOutcome for how the caller learns what happened.
     std::function<std::optional<std::string>(const std::string& deviceId, InverterCommand command)>
         submitCommand;
     /// The outcome of the most recently completed command with this request id. Empty while
@@ -188,9 +184,8 @@ public:
 private:
     /// Accumulates a chunked body into bodyBuffer_. See the note on bodyBuffer_.
     ///
-    /// `maxBytes` is per route rather than global: a configuration restore is legitimately
-    /// larger than any other body this API takes, and raising the bound for every endpoint to
-    /// suit the one that needs it would loosen the heap guarantee everywhere else.
+    /// `maxBytes` is per route: a configuration restore is larger than any other body, and
+    /// raising the bound for every endpoint would loosen the heap guarantee everywhere else.
     bool collectBody(AsyncWebServerRequest* request, const uint8_t* data, size_t len, size_t index,
                      size_t total, std::string*& out, size_t maxBytes = kMaxRequestBytes);
 
@@ -198,36 +193,24 @@ private:
     ///
     /// The request handler MUST return without sending when this is true. The body handler runs
     /// first but the request handler runs anyway, and send() replaces any previously stored
-    /// response -- so the unconditional "a JSON body is required" that every one of these
-    /// handlers falls through to was overwriting the real reason. Upload a file one byte over
-    /// the limit and the API said the body was missing.
-    ///
-    /// Same lesson the OTA route learned with its _tempObject marker, arrived at from the
-    /// other direction: there it was the specific error being replaced by a generic one.
+    /// response, so a generic "body is required" would overwrite the real reason.
     bool bodyAlreadyAnswered(AsyncWebServerRequest* request);
 
     /// True when the handler must stop: either the body handler already answered, or no body
     /// arrived at all. `expected` names what was wanted, because "a JSON body" and "a backup
     /// file" are different things to whoever is reading the error.
     ///
-    /// One function because the ORDER of those two checks is the whole point and it was
-    /// written out three times. Ask "was this already answered?" first: collectBody may have
-    /// stored a 413 or a 409, and send() replaces the stored response, so testing for a
-    /// missing body first would overwrite the real reason with a generic one. Three copies of
-    /// a rule that is only correct in one order is three chances to get it wrong, and a fourth
-    /// route would have been a fourth.
+    /// The ORDER of the two checks matters: ask "was this already answered?" first. collectBody
+    /// may have stored a 413 or a 409, and send() replaces the stored response, so testing for a
+    /// missing body first would overwrite the real reason with a generic one.
     bool bodyMissing(AsyncWebServerRequest* request, const char* expected);
     void releaseBody();
 
     /// Merges the collected body into `updated`, or answers 400 and returns false.
     ///
-    /// Releases the body either way, and that is the reason this is a function rather than a
-    /// pattern: the release belongs BETWEEN the parse and the error, so each of the two copies
-    /// was a chance to leak the buffer down an error path.
-    ///
-    /// The message itself is shaped by invalidConfig() in the .cpp, not here -- a third site
-    /// reaches the same 400 from validate() on a restored backup rather than from a patch, so
-    /// the wording has one owner and the parsing has another.
+    /// Releases the body either way; the release belongs between the parse and the error
+    /// answer. The message is shaped by invalidConfig() in the .cpp, which the restore route
+    /// also uses.
     bool applyBodyTo(AsyncWebServerRequest* request, Configuration& updated,
                      const DriverLookupFn& lookupDriver = {});
 
@@ -237,9 +220,9 @@ private:
     /// The ORDER is the invariant: save first, publish second. Publishing a configuration that
     /// failed to persist leaves the device running something it will not have after a reboot.
     ///
-    /// Deliberately NOT used by the rollback route. rollbackConfig() has already swapped the
-    /// two stored blobs, so calling saveConfig() there would re-serialise the same
-    /// configuration over the copy just put in place -- it applies without saving, and says so.
+    /// Not used by the rollback route: rollbackConfig() has already swapped the two stored
+    /// blobs, so saveConfig() there would re-serialise the same configuration over the copy just
+    /// put in place.
     ///
     /// With `undoStored`, the save goes through saveKeepingUndo: the restore route, and only it.
     bool saveAndApply(AsyncWebServerRequest* request, const Configuration& updated,
@@ -257,10 +240,9 @@ private:
     // Request body accumulation.
     //
     // Deliberately NOT AsyncWebServerRequest::_tempObject: the library frees it with a raw
-    // free() (WebRequest.cpp:114), so putting a `new std::string` there skips the destructor
-    // and leaks the string's heap buffer on every request. One buffer, one owner, bounded by
-    // kMaxRequestBytes; a second concurrent body-carrying request gets 409 rather than
-    // corrupting this one.
+    // free(), so putting a `new std::string` there skips the destructor and leaks the string's
+    // heap buffer. One buffer, one owner, bounded by kMaxRequestBytes; a second concurrent
+    // body-carrying request gets 409 rather than corrupting this one.
     std::string                  bodyBuffer_;
     const void*                  bodyOwner_ = nullptr;
     /// The request collectBody has already answered with an error. Compared by pointer and
@@ -269,7 +251,7 @@ private:
     const void*                  bodyRejected_ = nullptr;
 };
 
-/// Minimum spacing between /actions/* calls, per the security model.
+/// Minimum spacing between rate-limited write routes (docs/rest-api.md: one limiter, shared).
 inline constexpr uint32_t kActionRateLimitMs = 1000;
 /// At most one log line per this interval about refused cross-site writes.
 inline constexpr uint32_t kCrossSiteLogIntervalMs = 10000;

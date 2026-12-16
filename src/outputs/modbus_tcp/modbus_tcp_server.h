@@ -6,13 +6,8 @@
 // workers read it from the AsyncTCP task. RegisterMap itself stays lock-free and pure so it
 // remains host-testable; all concurrency lives here.
 //
-// VERIFIED ON HARDWARE: serves FC3/FC4 on port 502 to pymodbus 3.14 from a
-// Waveshare ESP32-S3-RS485-CAN. The API used here was read from the eModbus sources
-// (src/ModbusServerTCPasync.h, src/ModbusServer.h, src/ModbusTypeDefs.h,
-// examples/TCPServerAsync), not from memory.
-//
-// Still untested: FC6/FC16 rejection against a real client, and behaviour under several
-// concurrent clients.
+// Verified on hardware: serves FC3/FC4 on port 502 to a pymodbus client. Still untested
+// against a real client: the FC6/FC16 rejection.
 
 #pragma once
 
@@ -32,11 +27,8 @@ struct ModbusServerConfig {
     uint16_t port              = 502;
     /// Device 1. Devices 2..N follow at inverterUnitId + 1, + 2, and so on.
     ///
-    /// One unit id per inverter is what the Modbus specification's Unit Identifier is for --
-    /// addressing a device on a serial sub-network behind a gateway -- so a client needs no
-    /// vendor-specific address arithmetic, only the unit id field it already has. The register
-    /// map is identical at every unit; it simply repeats. Device 1 stays exactly where it has
-    /// always been, so an existing client keeps working untouched.
+    /// One unit id per inverter is what the Modbus Unit Identifier is for, so a client needs no
+    /// address arithmetic. The register map is identical at every unit; it simply repeats.
     uint8_t  inverterUnitId    = 1;
     uint8_t  diagnosticsUnitId = 250;
     /// How many inverters to serve, i.e. how many consecutive unit ids to claim. Set from the
@@ -44,18 +36,14 @@ struct ModbusServerConfig {
     uint8_t  deviceCount       = 1;
     uint8_t  maxClients        = 4;
     uint32_t idleTimeoutMs     = 20000;
-    /// Never true in the MVP. Kept as config rather than as an absence of code so that the
-    /// day a writable driver exists, the switch already has a documented default of off.
+    /// Always false: the server answers writes with an exception, and validate() rejects
+    /// modbus.write_enabled = true.
     bool writeEnabled = false;
 };
 
 /// Translates stored settings into a server configuration.
 ///
-/// A free function rather than four assignments in setup() so the translation can be tested at
-/// all. It is not decoration: this class already shipped with main.cpp building a DEFAULT
-/// server and calling begin() on it, so modbus.port and modbus.unit_id did nothing, ever, and
-/// nothing failed loudly enough to notice (see setConfig below). A field that is added to the
-/// settings page and never reaches the server looks identical from the outside.
+/// A free function so the translation can be tested.
 ///
 /// `deviceCount` comes from the caller because it is not a setting: it is how many devices were
 /// configured this boot.
@@ -75,9 +63,7 @@ public:
     /// Applies configuration. Must be called before begin(); ignored afterwards.
     ///
     /// The class is non-copyable (it owns a mutex), so the port and unit ids cannot be
-    /// supplied by assigning a fresh instance -- which is how they silently stopped being
-    /// applied at all: main.cpp constructed a default server and called begin() on it, so
-    /// modbus.port and modbus.unit_id in the configuration did nothing, ever.
+    /// supplied by assigning a fresh instance.
     bool setConfig(const ModbusServerConfig& config);
 
     bool begin();
@@ -87,8 +73,8 @@ public:
     /// Re-renders the register maps, one per device, in configuration order: `devices[i]` is
     /// served at `inverterUnitId + i`. Called from the poll task; takes the map lock briefly.
     ///
-    /// Extra entries beyond servedDevices() are ignored rather than served at a unit id no
-    /// worker is registered for -- the workers are bound at begin() and cannot grow after.
+    /// Extra entries beyond servedDevices() are ignored: the workers are bound at begin() and
+    /// cannot grow after.
     void refresh(const std::vector<const DeviceState*>& devices, const BridgeInfo& bridge,
                  const DiagnosticsSnapshot& diagnostics, uint64_t nowMs);
 
@@ -106,10 +92,8 @@ public:
     /// Reads as a client would, by unit id. False when the unit has no map or the range falls
     /// outside it -- the server turns that into an exception.
     ///
-    /// Exists so the whole unit-id-to-device routing is reachable from a host test. The worker
-    /// that used to do this arithmetic is inside `#if defined(ESP32)`, which left the one thing
-    /// this feature is about -- unit `base+i` returning device `i` -- testable only by pointing
-    /// a real Modbus client at real hardware.
+    /// The eModbus worker is inside `#if defined(ESP32)`; this keeps the unit-id-to-device
+    /// routing reachable from a host test.
     bool readUnit(uint8_t unitId, uint16_t address, uint16_t count, uint16_t* out) const;
 
     /// Index into the maps for a unit id, or kNoMap. Public for the same reason as readUnit().
@@ -126,9 +110,8 @@ private:
     uint8_t serveableDevices() const;
 
     ModbusServerConfig config_;
-    /// One per served device, index i at unit id inverterUnitId + i. Allocated at begin(), when
-    /// the count is known: 900 registers is 1.8 KB apiece, and eight of those reserved up front
-    /// on a board with one inverter is 14 KB of heap for nothing.
+    /// One per served device, index i at unit id inverterUnitId + i. Sized to the served count
+    /// rather than kMaxDevices: 900 registers is 1.8 KB apiece.
     std::vector<RegisterMap> maps_;
     mutable std::mutex       mapMutex_;
     uint8_t                  servedDevices_   = 0;

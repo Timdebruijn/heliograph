@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// espMqttClient wiring. API read from the library sources (src/MqttClient.h,
-// src/MqttClientSetup.h, src/espMqttClient.h, examples/simple-esp32), not from memory.
+// espMqttClient wiring.
 
 #include "mqtt_output.h"
 
@@ -37,18 +36,13 @@ espMqttClient g_client;
 /// publish() that notices a refusal.
 ///
 /// espMqttClient returns a packet id, or 0 when it could not accept the message -- link down,
-/// or the outbox out of memory. Eleven of the twelve call sites in this file discarded that,
-/// so a message that never left looked exactly like one that did, on every output. A backed-up
-/// or wedged client reports connected the whole time, which is precisely the failure this
-/// counter makes visible.
+/// or the outbox out of memory. A backed-up or wedged client reports connected the whole time,
+/// so the refusal is counted: a message that never left must not look like one that did.
 ///
-/// Returns the same bool the one careful call site already wanted, so forgetDevice keeps its
-/// existing semantics.
-///
-/// The memory check in front of it is the library's own policy applied to the right pool --
-/// refusePublishForMemory() in the header carries the whole argument. Counted through the same
-/// path as a client refusal: to anything watching, both mean "this message never left", which
-/// is the question mqtt_publish_failure_total answers.
+/// Returns true when the message was accepted. The memory check in front of it is the
+/// library's own policy applied to the right pool (see refusePublishForMemory() in the
+/// header); a refusal for memory is counted like a client refusal, since both mean "this
+/// message never left" (mqtt_publish_failure_total).
 bool MqttOutput::publishTracked(const char* topic, uint8_t qos, bool retain, const char* payload) {
     if (!refusePublishForMemory(ESP.getMaxAllocHeap()) &&
         g_client.publish(topic, qos, retain, payload) != 0) {
@@ -76,8 +70,8 @@ bool MqttOutput::begin(const BridgeInfo& bridge) {
 
     g_client.setServer(config_.host.c_str(), config_.port);
     g_client.setClientId(clientId_.c_str());
-    // Authenticate whenever either field is set. Gating only on username meant a config with a
-    // password but no username (nothing forbids it) silently connected anonymously instead.
+    // Authenticate whenever either field is set: a password with no username is not forbidden,
+    // and must not silently connect anonymously.
     if (!config_.username.empty() || !config_.password.empty()) {
         g_client.setCredentials(config_.username.c_str(), config_.password.c_str());
     }
@@ -92,16 +86,12 @@ bool MqttOutput::begin(const BridgeInfo& bridge) {
         // resync (throttle reset + discovery republish) happens in loop(), which owns that
         // state -- same pattern as relayAckRequested_.
         resyncRequested_ = true;
-        // NOTE: the reconnect counter is NOT bumped here. espMqttClient fires onDisconnect
-        // on every failed connect *attempt* too, so counting here inflated the total with
-        // each back-off retry during an outage and, worse, never ticked on the actual
-        // successful reconnection -- a "reconnect_total" that meant the opposite of its name.
-        // The count is now taken on the connected edge
-        // in loop(). We still surface WHY here, which stays useful.
+        // The reconnect counter is NOT bumped here: espMqttClient fires onDisconnect on every
+        // failed connect *attempt* too. It is counted on the connected edge in loop().
         if (diagnostics_ != nullptr) {
-            // Without this the only symptom is mqtt_connected staying false, which tells a
-            // user nothing about whether the broker refused the credentials, rejected the
-            // client id, or simply is not there. The library's reason strings carry no secrets.
+            // Records WHY: otherwise the only symptom is mqtt_connected staying false, with no
+            // telling refused credentials from a rejected client id from no broker. The
+            // library's reason strings carry no secrets.
             diagnostics_->setLastError(
                 std::string("mqtt disconnected: ") +
                 espMqttClientTypes::disconnectReasonToString(reason));
@@ -124,8 +114,7 @@ bool MqttOutput::begin(const BridgeInfo& bridge) {
             if (!isLiveCommand(properties.retain, index, len, total)) {
                 // Named, because a retained command sits on the broker and is refused again on
                 // every reconnect: without a line nobody learns why "it does nothing". Once per
-                // delivery, not per poll -- and a delivery per subscribe, which for the bridge's
-                // relay/DRM topics happens once per device channel on each connect.
+                // delivery.
                 if (properties.retain && index == 0) {
                     log::warn("MQTT: ignored a retained message on %s -- commands act only when "
                               "published live; clear it with an empty retained publish",
@@ -136,9 +125,7 @@ bool MqttOutput::begin(const BridgeInfo& bridge) {
             const std::string t(topic);
             if (commandSubmit_ != nullptr) {
                 // Locked: channels_ can be grown (reallocated) by channelFor() on the OTHER
-                // task at any moment, and this loop both walks the vector's structure and
-                // writes a Channel's pendingCommandRequestId, which loop() also reads and
-                // clears -- see channelsMutex_'s own comment.
+                // task at any moment -- see channelsMutex_'s comment in the header.
                 std::lock_guard<std::mutex> lock(channelsMutex_);
                 // Checked against every device's own topic, not just one: commandSet() is
                 // built from a per-device MqttTopics, so a bridge polling several inverters
@@ -256,20 +243,18 @@ bool MqttOutput::connected() const { return started_ && g_client.connected(); }
 
 MqttOutput::Channel& MqttOutput::channelFor(const DeviceView& view, const BridgeInfo& bridge) {
     // Locked for the search-and-possibly-grow below: push_back can reallocate channels_'s
-    // backing storage, and onMessage's command handling walks the same vector from a different
-    // task (see channelsMutex_'s own comment). Released before returning -- the reference
-    // handed back is then only ever used from THIS task (only loop() calls channelFor(), and
-    // it does so sequentially), so nothing needs the lock held across the caller's later use
-    // of it.
+    // backing storage, and onMessage walks the same vector from a different task. Released
+    // before returning: the reference is only used from THIS task (only loop() calls
+    // channelFor()), so the lock need not span the caller's use of it.
     std::lock_guard<std::mutex> lock(channelsMutex_);
     for (auto& c : channels_) {
         if (c.id == view.id) {
             return c;
         }
     }
-    // The primary device keeps the bridge-scoped tree every install had before this became
-    // plural: same topics, same unique ids, same Home Assistant entities and history. Which
-    // device that is comes from the caller, not from arrival order -- see DeviceView::primary.
+    // The primary device keeps the bridge-scoped tree (same topics, unique ids, Home Assistant
+    // entities and history). Which device that is comes from the caller, not from arrival
+    // order -- see DeviceView::primary.
     Channel c{view.id,
               MqttTopics(config_.baseTopic, bridge.bridgeId,
                          deviceTopicKey(view.primary, view.id)),
@@ -285,25 +270,15 @@ MqttOutput::Channel& MqttOutput::channelFor(const DeviceView& view, const Bridge
 bool MqttOutput::publishDiscovery(Channel& channel, const DeviceState& state,
                                   const BridgeInfo& bridge) {
     if (!config_.discoveryEnabled) {
-        // TRUE, not false, and the difference is a million MQTT packets a day.
-        //
-        // A previous pass noticed this and deliberately left it: returning false meant
-        // discoveryPublished never became true, so loop() called onConnected() again on the
-        // very next tick -- and that was judged out of scope for the review it was found in.
-        // The scope call was fair; leaving it a second time would not be. Measured cost with
-        // discovery off: the MQTT loop runs about four times a second, and each pass re-sent
-        // three retained QoS1 publishes and a subscribe PER DEVICE. On a plain board that is
-        // roughly 1.3 million packets a day to a broker that asked for none of them; a 6CH
-        // with its relay topics is nearer four million.
-        //
-        // "Discovery is switched off" is a completed state, not a failure. Saying so lets the
-        // caller mark the channel done, which is what every other return path here means.
+        // TRUE, not false: "discovery is switched off" is a completed state, not a failure.
+        // Returning false would leave discoveryPublished unset, so loop() would call
+        // onConnected() again on every tick and re-send identity, capabilities and a subscribe
+        // for each device, forever.
         return true;
     }
-    // Every publish counted, same idiom forgetDevice() already uses below: a refusal must not
-    // read as delivered, or the caller marks this channel "discovery done" while some entities
-    // never reached Home Assistant, and nothing retries them short of a reconnect or a
-    // signature change.
+    // Every publish counted, as in forgetDevice(): a refusal must not read as delivered, or the
+    // caller marks this channel "discovery done" while some entities never reached Home
+    // Assistant, and nothing retries them short of a reconnect or a signature change.
     bool ok = true;
     // Purely derived from measurements and capabilities. Nothing in here knows which device
     // it is talking to; a driver reporting a battery gets battery entities for free.
@@ -318,11 +293,9 @@ bool MqttOutput::publishDiscovery(Channel& channel, const DeviceState& state,
                                               channel.uniqueBase)) {
         ok = publishTracked(e.configTopic.c_str(), 1, true, e.payload.c_str()) && ok;
     }
-    // The bridge's own entities (diagnostics, relays, DRM) are not here: announceBridge() owns
-    // them, so they no longer depend on the primary device having started.
+    // The bridge's own entities (diagnostics, relays, DRM) are announceBridge()'s.
     // discoveryPublished/discoveredSignature are the CALLER's to commit, and only when this
-    // returns true -- one seam decides "did discovery really land", instead of this function
-    // asserting it unconditionally the way it used to.
+    // returns true.
     return ok;
 }
 
@@ -345,9 +318,8 @@ bool MqttOutput::announceBridge(const BridgeInfo& bridge) {
 }
 
 bool MqttOutput::subscribeBridge() {
-    // Once per connection, from here. They were subscribed from every device channel's
-    // onConnected(), so a bridge with no started device never subscribed at all, and one with N
-    // devices subscribed N times (and had a retained message replayed N times).
+    // Once per connection, not per device channel: every SUBSCRIBE makes the broker replay what
+    // is retained on the topic, and a bridge with no started device must still subscribe.
     if (relayCount_ == 0) {
         return true;
     }
@@ -359,10 +331,9 @@ bool MqttOutput::subscribeBridge() {
 
 bool MqttOutput::onConnected(Channel& channel, const DeviceState& state,
                              const BridgeInfo& bridge) {
-    // Identity/capabilities are not gated by discoveryPublished and never were -- republishing
-    // retained state on a tick that only re-tries discovery is harmless. Only discovery's own
-    // success is reported up; see publishDiscovery and the caller in loop(). Availability is the
-    // bridge's, published by announceBridge().
+    // Identity/capabilities are not gated by discoveryPublished: republishing retained state
+    // on a tick that only re-tries discovery is harmless. Only discovery's own success is
+    // reported up. Availability is the bridge's, published by announceBridge().
     std::string payload;
     if (buildIdentityPayload(state.identity, payload)) {
         publishTracked(channel.topics.identity().c_str(), 1, true, payload.c_str());
@@ -395,10 +366,7 @@ void MqttOutput::loop(const std::vector<DeviceView>& devices, const BridgeInfo& 
             return;
         }
         // connect() is NON-BLOCKING: it returns true when the attempt was *started*, not when
-        // it succeeded. Treating that as success meant the back-off never armed and this
-        // loop hammered the broker at the caller's tick rate -- measured at ~3.5 attempts per
-        // second against a real broker. Always arm the back-off; only a genuine connection
-        // clears it.
+        // it succeeded. Always arm the back-off; only a genuine connection clears it.
         g_client.connect();
         nextReconnectMs_  = nowMs + reconnectDelayMs_;
         reconnectDelayMs_ = reconnectDelayMs_ * 2 > kMaxReconnectDelayMs
@@ -410,9 +378,8 @@ void MqttOutput::loop(const std::vector<DeviceView>& devices, const BridgeInfo& 
     // Connected: reset the back-off so a later blip starts from 1 s again.
     reconnectDelayMs_ = 1000;
 
-    // Count the disconnected→connected edge, once. The very first connect after boot is not
-    // a reconnect, so it is skipped; every later re-establishment (what the user watches
-    // during an outage) increments mqtt_reconnect_total by exactly one.
+    // Count the disconnected→connected edge once. The first connect after boot is not a
+    // reconnect, so it is skipped.
     if (!wasConnected_) {
         wasConnected_ = true;
         if (everConnected_ && diagnostics_ != nullptr) {
@@ -422,9 +389,8 @@ void MqttOutput::loop(const std::vector<DeviceView>& devices, const BridgeInfo& 
     }
 
     // Retained messages may not have survived the broker outage; force a full republish.
-    // Consumed here rather than done in onDisconnect: nothing publishes while disconnected
-    // anyway, and this way throttle_ and discoveryPublished_ are only ever touched on the
-    // task that runs loop().
+    // Consumed here rather than in onDisconnect so the throttle and discovery state are only
+    // touched on the task that runs loop().
     if (resyncRequested_.exchange(false)) {
         for (auto& c : channels_) {
             c.throttle.reset();
@@ -446,10 +412,8 @@ void MqttOutput::loop(const std::vector<DeviceView>& devices, const BridgeInfo& 
 
     // Per device: its own discovery announcement, its own throttle. Re-announce when the
     // measurement model has grown since the last publish -- discovery is derived from
-    // measurements, and against a real inverter the first MQTT connect regularly wins the race
-    // against the first successful poll. Publishing once and never again left Home Assistant
-    // with only the status entities. Retained config topics make
-    // republishing idempotent.
+    // measurements, and the first MQTT connect regularly wins the race against the first
+    // successful poll. Retained config topics make republishing idempotent.
     for (const auto& view : devices) {
         if (view.state == nullptr) {
             continue;
@@ -457,18 +421,14 @@ void MqttOutput::loop(const std::vector<DeviceView>& devices, const BridgeInfo& 
         const DeviceState& state   = *view.state;
         Channel&           channel = channelFor(view, bridge);
 
-        // The real outcome of a command THIS channel submitted, once rs485Task has actually
-        // run it -- accepted/rejected (published from onMessage, immediately) only ever says
-        // "queued", never "succeeded". Polled rather than pushed: nothing calls back into
-        // MqttOutput when CommandQueue::recordOutcome() runs on rs485Task, so this loop is
-        // what notices. Cleared either way once published, so a lookup that stays unresolved
-        // forever (it should not -- rs485Task always records SOMETHING for a taken request)
-        // cannot wedge this channel out of ever checking again.
+        // The real outcome of a command THIS channel submitted, once rs485Task has run it --
+        // the accept/reject ack published from onMessage only says "queued". Polled rather than
+        // pushed: nothing calls back into MqttOutput when CommandQueue::recordOutcome() runs on
+        // rs485Task.
         if (commandOutcomeProvider_) {
-            // Locked: pendingCommandRequestId is the same field onMessage writes on the other
-            // task (see channelsMutex_'s own comment). Copied out and cleared under the lock;
-            // the outcome lookup and publish themselves need no lock (a different mutex guards
-            // CommandQueue, and publishTracked is non-blocking), so they run outside it.
+            // Locked: pendingCommandRequestId is the field onMessage writes on the other task.
+            // Copied out under the lock; the outcome lookup and publish need no lock (a
+            // different mutex guards CommandQueue, and publishTracked is non-blocking).
             std::string pending;
             {
                 std::lock_guard<std::mutex> lock(channelsMutex_);
@@ -481,18 +441,14 @@ void MqttOutput::loop(const std::vector<DeviceView>& devices, const BridgeInfo& 
                         publishTracked(channel.topics.commandResult().c_str(), 0, false,
                                        ack.c_str());
                     } else {
-                        // Nothing about retrying next tick would change the outcome's own
-                        // reason string, so this is logged and dropped rather than left
-                        // pending forever for a serialisation that can only fail the same
-                        // way again.
+                        // Retrying cannot change the outcome's reason string, so this is
+                        // logged and dropped rather than left pending forever.
                         log::warn("command outcome for %s: payload too large",
                                   channel.id.c_str());
                     }
                     std::lock_guard<std::mutex> lock(channelsMutex_);
                     // Only clear if it still matches: onMessage may have started a NEW
-                    // request on this channel while the lookup/publish above ran unlocked,
-                    // and that request must not have its own pending id wiped out from under
-                    // it by this now-stale copy.
+                    // request on this channel while the lookup/publish above ran unlocked.
                     if (channel.pendingCommandRequestId == pending) {
                         channel.pendingCommandRequestId.clear();
                     }
@@ -502,12 +458,8 @@ void MqttOutput::loop(const std::vector<DeviceView>& devices, const BridgeInfo& 
 
         const auto signature = discoverySignature(state, bridge.inverterWritesOpen());
         if (!channel.discoveryPublished || signature != channel.discoveredSignature) {
-            // Commit only on success: a refused publish must not look delivered here either --
-            // the same rule forgetDevice() already applies below. Leaving both fields untouched
-            // on failure means the NEXT tick retries the whole announcement, not just whatever
-            // changed since. Before this the commit was unconditional, so
-            // a refusal from the memory guard could drop a Home Assistant entity until the next
-            // reconnect or capability change -- which might be a long wait, or never.
+            // Commit only on success: leaving both fields untouched on failure means the NEXT
+            // tick retries the whole announcement, not just whatever changed since.
             if (onConnected(channel, state, bridge)) {
                 channel.discoveryPublished  = true;
                 channel.discoveredSignature = signature;
@@ -522,12 +474,9 @@ void MqttOutput::loop(const std::vector<DeviceView>& devices, const BridgeInfo& 
                 channel.throttle.recordPublished(state, nowMs);
                 channel.stateRefusalLogged = false;
             } else {
-                // Too large: dropped rather than truncated. It used to be dropped silently and
-                // the throttle left untouched, so the whole document was rebuilt and refused
-                // again on every 250 ms tick -- forever, on a fragmenting heap, with nothing in
-                // the log. Named once, and the throttle advanced as if it had gone out: the next
-                // attempt comes with the next real change or the forced refresh, when the
-                // measurement set may have shrunk, not four times a second.
+                // Too large: dropped rather than truncated. Named once, and the throttle
+                // advanced as if it had gone out, so the next attempt comes with the next real
+                // change or forced refresh rather than on every tick.
                 if (!channel.stateRefusalLogged) {
                     log::warn("MQTT: state for %s exceeds %u bytes and was not published",
                               channel.id.c_str(), static_cast<unsigned>(kMaxStatePayloadBytes));
@@ -553,12 +502,9 @@ void MqttOutput::loop(const std::vector<DeviceView>& devices, const BridgeInfo& 
         }
         if (relayStateForced_ || relayAckRequested_.exchange(false) ||
             bridge.relayMask != lastRelayMask_) {
-            // Accumulated like forgetDevice()'s `ok` below: a refused ack must not be recorded
-            // as delivered, or a switch whose command could not actually reach the broker
-            // stays stuck mid-toggle in Home Assistant until something else happens to
-            // retrigger this block. Before this the commit at the bottom
-            // was unconditional -- reachable on every variant once the memory guard existed,
-            // not only the one board with no PSRAM where the library's own guard could fire.
+            // Accumulated like forgetDevice()'s `ok`: a refused ack must not be recorded as
+            // delivered, or a switch stays stuck mid-toggle in Home Assistant until something
+            // else retriggers this block.
             bool ok = true;
             for (uint8_t i = 0; i < bridge.relayCount; ++i) {
                 const bool on = (bridge.relayMask >> i) & 1;
@@ -575,9 +521,8 @@ void MqttOutput::loop(const std::vector<DeviceView>& devices, const BridgeInfo& 
                 ok = publishTracked(topics_.drmState().c_str(), 1, true, mode.c_str()) && ok;
             }
             // Committed only on success. relayAckRequested_ was already consumed by the
-            // exchange() above regardless of what happens next -- that is fine: on failure,
-            // bridge.relayMask stays != lastRelayMask_ (or relayStateForced_ stays true), so
-            // this block re-enters on the very next tick without needing the flag again.
+            // exchange() above; on failure, bridge.relayMask stays != lastRelayMask_ (or
+            // relayStateForced_ stays true), so this block re-enters on the next tick.
             if (ok) {
                 lastRelayMask_    = bridge.relayMask;
                 relayStateForced_ = false;
@@ -632,12 +577,9 @@ bool MqttOutput::forgetDevice(const DeviceId& id, const BridgeInfo& bridge) {
 
 void MqttOutput::stop() {
     if (started_) {
-        // Say goodbye properly so subscribers do not have to wait for the will -- but only if
-        // there is a link to say it on. Unguarded, stopping while the broker is already gone
-        // (a config change during an outage is the realistic case, and stop() is not only the
-        // reboot path) charges the publish-failure counter for a message that was never going
-        // to be accepted. One spurious count is enough to send somebody looking for a fault
-        // that is not there, which defeats a counter whose whole value is that it stays at 0.
+        // Say goodbye so subscribers do not have to wait for the will -- but only if there is a
+        // link to say it on; otherwise stopping during an outage charges the publish-failure
+        // counter for a message that was never going to be accepted.
         if (g_client.connected()) {
             publishTracked(topics_.availability().c_str(), 1, true, kPayloadOffline);
         }

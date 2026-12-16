@@ -12,11 +12,9 @@ namespace {
 
 /// A numeric parameter, or its default when absent.
 ///
-/// strtol with no errno check, deliberately and unchanged from the handler this came out of:
-/// every unparseable form it accepts ("", "abc", "-5") yields a value that the range check
-/// below rejects anyway, so adding a second error path would produce a different message for
-/// the same outcome. "30abc" reads as 30, which is the one lenient case and has been the
-/// endpoint's behaviour since it existed.
+/// strtol with no errno check, deliberately: every unparseable form ("", "abc", "-5") yields a
+/// value that the caller's range check rejects anyway, so a second error path would only add a
+/// different message for the same outcome. "30abc" reads as 30, the one lenient case.
 long number(const QueryParam& param, const char* name, long fallback) {
     const char* raw = param(name);
     return raw == nullptr ? fallback : std::strtol(raw, nullptr, 10);
@@ -26,10 +24,10 @@ ApiError invalid(std::string message) {
     return ApiError{400, "invalid_parameter", std::move(message)};
 }
 
-/// Decimal digits only, so "5oo" or "" is an error rather than 5 or 0. Someone typing register
-/// numbers by hand is exactly who makes that typo, and a read of the wrong register that looks
-/// like an answer is worse than a refusal. Anything that is not digits comes back as -1; a
-/// digit string too long for a long comes back as LONG_MAX. Both fail every caller's range check.
+/// Decimal digits only, so "5oo" or "" is an error rather than 5 or 0: a read of the wrong
+/// register that looks like an answer is worse than a refusal. Anything that is not digits comes
+/// back as -1; a digit string too long for a long comes back as LONG_MAX. Both fail every
+/// caller's range check.
 long strictNumber(const char* raw) {
     // The first character is checked by hand because strtol skips leading whitespace (any of
     // it, tabs and newlines too) and accepts a sign.
@@ -107,8 +105,7 @@ std::optional<ApiError> parseDriverQueryRequest(const QueryParam& param,
 std::optional<ApiError> parseCaptureRequest(const QueryParam& param, CaptureRequest& out) {
     out = CaptureRequest{};
 
-    // Which conversation to record. Absent means passive, so every caller written before the
-    // second mode existed keeps its meaning.
+    // Absent means passive.
     const char* mode = param("mode");
     if (mode != nullptr) {
         if (std::strcmp(mode, "driver") == 0) {
@@ -119,9 +116,8 @@ std::optional<ApiError> parseCaptureRequest(const QueryParam& param, CaptureRequ
     }
 
     if (out.driverMode) {
-        // Refused, not ignored. There is a working driver, so the line is a fact about the
-        // bridge; accepting a baud rate and then recording at a different one would put a
-        // number in the report that the capture never ran at.
+        // Refused, not ignored: the line is the driver's, and accepting a baud rate and then
+        // recording at a different one would put a number in the report the capture never ran at.
         for (const char* name : {"baud", "parity", "data_bits", "stop_bits"}) {
             if (param(name) != nullptr) {
                 return invalid(std::string("mode=driver records the line the driver is already "
@@ -137,10 +133,9 @@ std::optional<ApiError> parseCaptureRequest(const QueryParam& param, CaptureRequ
         out.tap.durationMs = static_cast<uint32_t>(seconds) * 1000u;
 
         const long frames = number(param, "frames", 64);
-        // Lower than the passive mode's ceiling, and refused rather than clamped: this report
-        // carries a direction and a cut reason per record, and past ~160 records it no longer
-        // fits the response bound. A capture that completes and can only answer 500 has spent
-        // real bus time for a report nobody can fetch.
+        // Lower than the passive ceiling and refused rather than clamped: each record also
+        // carries a direction and a cut reason, and a larger report would not fit the response
+        // bound (see kMaxDriverCaptureFrames).
         if (frames < 1 || frames > kMaxDriverCaptureFrames) {
             return invalid("frames must be between 1 and " +
                            std::to_string(kMaxDriverCaptureFrames) + " in mode=driver");
@@ -151,8 +146,8 @@ std::optional<ApiError> parseCaptureRequest(const QueryParam& param, CaptureRequ
 
     const long seconds = number(param, "seconds", 30);
     if (seconds < 1 || seconds > static_cast<long>(kMaxCaptureSeconds)) {
-        // Bounded because a passive capture holds the bus for its whole window: this is also the
-        // longest one authenticated request can stop the inverter being polled.
+        // A passive capture holds the bus for its whole window, so this is also the longest one
+        // authenticated request can stop the inverter being polled.
         return invalid("seconds must be between 1 and " + std::to_string(kMaxCaptureSeconds));
     }
     out.config.durationMs = static_cast<uint32_t>(seconds) * 1000u;
@@ -163,9 +158,8 @@ std::optional<ApiError> parseCaptureRequest(const QueryParam& param, CaptureRequ
     }
     out.config.maxFrames = static_cast<size_t>(frames);
 
-    // The line to listen at. There is no driver to ask -- that is the whole situation this mode
-    // exists for -- so the operator supplies it, and a wrong guess shows up in the report as
-    // bytes with no valid checksums rather than as silence.
+    // The line to listen at. There is no driver to ask, so the operator supplies it; a wrong
+    // guess shows up in the report as bytes with no valid checksums rather than as silence.
     const long baud = number(param, "baud", 9600);
     if (baud < kMinBaudRate || baud > kMaxBaudRate) {
         return invalid("baud must be between " + std::to_string(kMinBaudRate) + " and " +

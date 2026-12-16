@@ -91,14 +91,10 @@ inline constexpr uint16_t kBatteryDischargePower = 306; // float32
 // --- grid meter (400-499) ---
 inline constexpr uint16_t kGridImportPower = 400;  // float32
 inline constexpr uint16_t kGridExportPower = 402;  // float32
-/// House load. In this region rather than a new one: it is a house-level flow like the two
-/// above, and 400-499 has room. Appended at the end of the used range so nothing moves.
+/// House load. Appended at the end of the used range so no existing address moves.
 inline constexpr uint16_t kLoadPower       = 404;  // float32
-/// Net grid flow, signed (positive = import). Appended for the same reason kLoadPower was: a
-/// client reading 400-405 today keeps reading exactly what it read before.
-///
-/// float32 carries the sign for free, which is why this region can take a signed value at all --
-/// the uint16 registers elsewhere in the map could not have without picking an offset encoding.
+/// Net grid flow, signed (positive = import). Appended like kLoadPower. float32 carries the
+/// sign; the uint16 registers elsewhere in the map could not without an offset encoding.
 inline constexpr uint16_t kGridPower       = 406;  // float32
 
 // --- status (500-599) ---
@@ -111,8 +107,7 @@ inline constexpr uint16_t kStatusText         = 510;  // 16 regs / 32 chars
 inline constexpr uint16_t kCapabilitiesRead  = 600;  // 4 regs, 64 bits
 inline constexpr uint16_t kCapabilitiesWrite = 604;  // 4 regs, 64 bits
 inline constexpr uint16_t kValidityBitmap    = 610;  // 8 regs, 128 bits
-/// Length of that bitmap, as a constant rather than a number in a comment: the map's
-/// constructor has to clear exactly this range, and a mismatch there silently republishes
+/// Length of that bitmap. The constructor clears exactly this range; a mismatch would publish
 /// "everything is valid" over a map full of NaN.
 inline constexpr uint16_t kValidityBitmapRegisters = 8;
 inline constexpr uint16_t kPhaseCount        = 620;  // uint16
@@ -193,9 +188,8 @@ enum class ValidityBit : uint8_t {
     BatteryDischargePower = 27,
     GridImportPower = 28,
     GridExportPower = 29,
-    // Appended, per the append-only rule above: strings 3-5 arrived after this ordering was
-    // published, so they take the next free bits rather than sitting next to Mppt2 where they
-    // would read better. The bitmap has 128 bits, so there is room to keep doing this.
+    // Appended per the append-only rule above, so MPPT 3-5 sit after the grid bits rather
+    // than next to MPPT 2. The bitmap has 128 bits.
     DcMppt3Voltage = 30,
     DcMppt3Current = 31,
     DcMppt3Power   = 32,

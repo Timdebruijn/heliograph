@@ -194,6 +194,12 @@ Two remarks:
   more than it delivers, since virtually every consumer expects DC power.
 - **Register 7 (error code)** stays `0xFFFF`. The EverSolar protocol has no readable
   error code field (see `docs/eversolar-protocol.md`). A zero here would suggest "no error".
+  For a driver that does report one, a code above `0xFFFD` does not fit 16 bits and reads
+  `0xFFFE`: a fault is present, read the full code over REST or MQTT. The register is never
+  truncated, because that would turn one fault code into another. Register 501 mirrors it.
+- **Registers 60 and 807 (Wifi RSSI)** read all-ones while wifi is down, never 0, which would
+  read as a perfect signal. All-ones is bit-identical to a signed -1 dBm, a reading no real
+  connection produces, so test for the sentinel rather than the sign.
 
 ## AC phases (100-199)
 
@@ -276,19 +282,20 @@ grid, or by any mix.
 | Raw | Regs | Type | Meaning |
 |---|---|---|---|
 | 600 | 4 | bitmap64 | `InverterCapability` read bits |
-| 604 | 4 | bitmap64 | `InverterCapability` write bits (MVP: all 0) |
+| 604 | 4 | bitmap64 | `InverterCapability` write bits (all 0 for a read-only driver) |
 | 610 | 8 | bitmap128 | **Validity bitmap** of the core measurements |
 | 620 | 1 | uint16 | Number of AC phases (EverSolar: 1) |
 | 621 | 1 | uint16 | Number of MPPTs (EverSolar: 1 or 2, from frame length) |
 | 622 | 1 | uint16 | Battery present (0/1) |
-| 623 | 1 | uint16 | Driver read-only (MVP: 1) |
+| 623 | 1 | uint16 | Driver read-only: 1 when the driver declares no write capability |
 
 The bit indices are listed in the table further down and are fixed in `ValidityBit` in
 `src/outputs/modbus_tcp/register_map.h`. That order is part of the schema version and must not
 change within version 1.
 
-Register 623 = 1 tells a client up front that writing is pointless. That is more useful than
-just an exception on FC6.
+Register 623 = 1 tells a client up front that the driver cannot write at all. Writes to this
+Modbus TCP server are refused either way (FC6/FC16 answer an exception); inverter control goes
+through REST or MQTT.
 
 ## Identity strings (700-799)
 

@@ -352,7 +352,8 @@ This is what makes curtailment reviewable after the fact. Graphing
 closing and the production dropping in the same picture — which is the evidence you want when
 deciding whether a curtailment rule is behaving.
 
-The three heap gauges are **internal SRAM only**. Arduino's `ESP.getFreeHeap()` and friends are
+The two heap gauges (`heliograph_free_heap_bytes`, `heliograph_max_alloc_heap_bytes`) are
+**internal SRAM only**. Arduino's `ESP.getFreeHeap()` and friends are
 `heap_caps_*(MALLOC_CAP_INTERNAL)`, so on the RS485-CAN and Relay-1CH — which carry 8 MB of
 external PSRAM — they describe roughly 300 KB of the RAM that exists. `heliograph_psram_*`
 covers the rest, and is **omitted entirely** on the Relay-6CH, which has none. Omitted rather
