@@ -121,8 +121,9 @@ unscaled, and a factor outside the documented −10..10 range is refused for the
 signed ones. Those are reported **absent**, never as zero. The distinction is not academic:
 `0xFFFF` sitting in a signed point is simply −1, a perfectly valid reading.
 
-Lifetime energy is the one exception where zero is real — a new inverter genuinely has
-produced nothing yet — so a zero accumulator is published as a reading.
+An accumulator (lifetime energy) has its own sentinel: a raw 0 is the specification's "not
+implemented" value, so it stays absent. One watt-hour is the first reading a new inverter
+publishes.
 
 ## Settings
 

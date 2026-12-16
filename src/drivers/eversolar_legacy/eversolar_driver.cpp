@@ -11,14 +11,12 @@
 namespace heliograph::eversolar {
 namespace {
 
-/// The reference sends the re-register broadcast 8 times, its own comment says the spec
-/// calls for 3. We follow the comment: it is the only statement about the spec we have, and
-/// 8 was never justified.
+/// The reference sends the re-register broadcast 8 times although its own comment says the
+/// spec calls for 3. We follow the comment: it is the only statement about the spec we have.
 constexpr int kReRegisterRepeats = 3;
 /// Consecutive QUERY_NORMAL_INFO timeouts before poll() runs a recovery probe. One is a
 /// dropped frame; a run of them means the inverter dropped out. The probe is a NON-disruptive
-/// offline query -- it never broadcasts RE_REGISTER, and it never drops the registration, so a
-/// working inverter that merely went quiet for a moment is left alone. See poll().
+/// offline query: it never broadcasts RE_REGISTER and never drops the registration. See poll().
 constexpr uint8_t kTimeoutsBeforeRecoveryProbe = 3;
 /// Minimum silence between two of our frames. A Zeversolar ignores a request that follows the
 /// previous frame too closely: an offline query 12 ms after the RE_REGISTER burst, and an
@@ -43,16 +41,15 @@ EversolarOptions optionsFrom(const heliograph::DriverOptions& values) {
     } else {
         out.layout = LayoutSelection::Auto;
     }
-    // An install that predates this option has no "address" key stored, and that case is
-    // handled by the TRUE branch, not the false one: numericOption falls back to the option's
-    // DECLARED default when the key is absent (optionOr in driver_descriptor.h), and that
-    // default is "16" -- kFirstInverterAddress. So a single-inverter bridge upgrading from an
-    // older firmware keeps handing out 0x10 exactly as before, and keeps sending the
-    // RE_REGISTER that only the holder of that address sends.
+    // A config without an "address" key is handled by the TRUE branch: numericOption falls back
+    // to the option's DECLARED default (optionOr in driver_descriptor.h), which is "16" =
+    // kFirstInverterAddress. So a single-inverter bridge upgrading from older firmware keeps
+    // handing out 0x10 and keeps sending the RE_REGISTER that only the holder of that address
+    // sends.
     //
-    // The else below is therefore reached only when the descriptor and this code disagree --
-    // no such option, not numeric, or a stored value outside the declared range. Restating the
-    // same default there is deliberate: this driver must never end up with address 0.
+    // The else is reached only when the descriptor and this code disagree (no such option, not
+    // numeric, or a stored value outside the declared range). Restating the default there is
+    // deliberate: this driver must never end up with address 0.
     long addr = 0;
     if (eversolar::descriptor().numericOption(values, "address", addr)) {
         out.assignedAddress = static_cast<uint8_t>(addr);
@@ -82,12 +79,12 @@ bool EversolarDriver::begin(Transport& transport) {
         return false;
     }
 
-    // Shared with the other PMU-family driver; see pmu_pv_capabilities.h. mpptCount starts at 1
-    // and is revised upward if a dual-string payload arrives.
+    // Shared with the other PMU-family driver; see pmu_pv_capabilities.h. poll() raises
+    // mpptCount and phaseCount when a layout carries more.
     //
     // Deliberately NOT added here: ReadErrors. This variant of the protocol carries no error
     // code field, so declaring it would advertise a channel that can never produce a value.
-    // Battery and multi-phase are absent for the same reason, and write stays empty.
+    // Battery is absent for the same reason, and write stays empty.
     capabilities_ = pmuPvCapabilities();
 
     identity_               = DeviceIdentity{};
@@ -96,17 +93,13 @@ bool EversolarDriver::begin(Transport& transport) {
     identity_.driverId      = eversolar::descriptor().id;
     identity_.instanceKey   = std::to_string(options_.assignedAddress);
 
-    // Only the holder of the first address broadcasts it.
+    // Only the holder of the first address broadcasts RE_REGISTER. It tells EVERY inverter on
+    // the line to forget its address, so a broadcast from a second instance would de-register
+    // the first, already-polling one. It is a BUS operation, not a device one -- the reference
+    // implementation calls it once from inverter_connect() (eversolar.pl:822).
     //
-    // RE_REGISTER tells EVERY inverter on the line to forget its address, so an unconditional
-    // broadcast here made a second instance's startup de-register the first, already-polling
-    // one. It is a BUS operation, not a device one -- the reference implementation calls
-    // it once from inverter_connect() and never again (eversolar.pl:822).
-    //
-    // Derived from the address rather than configured, so there is no extra knob to get wrong
-    // and no ordering contract between instances to honour. It also keeps a single-inverter
-    // bridge byte-identical: its address is the default 0x10, so it still broadcasts exactly as
-    // it always has.
+    // Derived from the address rather than configured: no extra knob, and a single-inverter
+    // bridge (default address 0x10) broadcasts exactly as it always has.
     if (options_.assignedAddress == kFirstInverterAddress) {
         reRegisterAll();
     }
@@ -154,16 +147,16 @@ void EversolarDriver::waitForInterFrameGap() {
     }
     const uint64_t due = lastFrameMs_ + kInterFrameGapMs;
     // Waiting by reading: the transport has no sleep, and a read with a timeout is one. Stray
-    // bytes are dropped here, as flushInput() would drop them before the next request anyway.
+    // bytes are dropped here, as flushInput() would before the next request anyway.
     uint8_t discard[32];
     for (uint64_t now = transport_->nowMs(); now < due;) {
         const size_t   got   = transport_->read(discard, sizeof(discard),
                                                 static_cast<uint32_t>(due - now));
         const uint64_t later = transport_->nowMs();
-        // A read that drained buffered bytes returns within the same millisecond, so a
-        // still clock alone does not mean the clock cannot move: only a still clock on an
-        // empty read does (simulated transport). Breaking on the first would send early on
-        // any bus with stray traffic.
+        // A read that drained buffered bytes returns within the same millisecond, so a still
+        // clock alone proves nothing: only a still clock on an empty read means the clock
+        // cannot move (simulated transport). Breaking on the first would send early on any bus
+        // with stray traffic.
         if (later == now && got == 0) {
             break;
         }
@@ -199,8 +192,8 @@ bool EversolarDriver::registerDevice(ProbeResult* probeOut, bool allowReRegister
     size_t  payloadLen = 0;
 
     // 1. Ask any unregistered inverter to announce its serial number. A real TL3000-20
-    // answers from 00 00 (it has no address yet; hardware); 00 <assigned> stays
-    // accepted in case other firmware follows the old fixture hypothesis.
+    // answers from 00 00 (it has no address yet; hardware); 00 <assigned> stays accepted in
+    // case other firmware answers that way, as the constructed fixtures assumed.
     const Address assigned = inverterAddress(address_);
     auto r = transact(cmd::kOfflineQuery, kBroadcastAddress, nullptr, 0,
                       kBroadcastAddress, payload, sizeof(payload), payloadLen, &assigned);
@@ -208,9 +201,7 @@ bool EversolarDriver::registerDevice(ProbeResult* probeOut, bool allowReRegister
         // Silence can mean the inverter is REGISTERED (it ignores offline queries by design)
         // or simply absent. On a COLD start the first case needs breaking: the inverter kept
         // an address across our reboot and would ignore offline queries forever, so broadcast
-        // "forget your address" once and retry. During normal polling we must NOT do this --
-        // it knocks a working inverter out, and a returned address-less inverter answers the
-        // plain query above anyway. See the header note.
+        // "forget your address" once and retry. See the header note on allowReRegister.
         if (!allowReRegister) {
             return false;
         }
@@ -242,17 +233,17 @@ bool EversolarDriver::registerDevice(ProbeResult* probeOut, bool allowReRegister
     }
 
     // 2. Hand it an address. The announcement echoed back VERBATIM plus the address we allocate.
-    // Not the decoded serial: a Zeversolar answers with 18 bytes, "SX00086011740017" + 00 02,
-    // and the trimmed string drops the tail, so the inverter never recognises its own serial and
-    // never ACKs (hardware, 2026-10-20). The reference does the same: unpack("C*") of the raw
-    // response, not the cleaned string (eversolar.pl:609-610).
+    // Not the decoded serial: a Zeversolar TLC8000 answers with 18 bytes, "SX00086011740017"
+    // + 00 02, and the trimmed string drops the tail, so the inverter never recognises its own
+    // serial and never ACKs (hardware, 2026-10-20). The reference does the same: unpack("C*")
+    // of the raw response, not the cleaned string (eversolar.pl:609-610).
     uint8_t assign[kMaxDataLength];
     const size_t serialLen = payloadLen < sizeof(assign) - 1 ? payloadLen : sizeof(assign) - 1;
     std::memcpy(assign, payload, serialLen);
     assign[serialLen] = address_;
 
-    // Which source acknowledges is unproven on hardware: the inverter may still say 00 00 or
-    // already use its fresh address. Accept both; the TRACE capture will pin it down.
+    // The TLC8000 acknowledges from its fresh address (capture 2026-10-20 in
+    // docs/eversolar-protocol.md); the broadcast source is accepted too.
     r = transact(cmd::kSendAddress, kBroadcastAddress, assign, serialLen + 1,
                  inverterAddress(address_), payload, sizeof(payload), payloadLen,
                  &kBroadcastAddress);
@@ -269,16 +260,15 @@ bool EversolarDriver::registerDevice(ProbeResult* probeOut, bool allowReRegister
 
     // 3. Read the identification string.
     std::string idString;
-    // The id string is a composite (phases, firmware, model, manufacturer, serial) and using
-    // it verbatim as the model made every Home Assistant name unreadable. Extract the bare
-    // model where the manufacturer anchor allows it; keep the raw string otherwise.
+    // The id string is a composite (phases, firmware, model, manufacturer, serial); extract the
+    // bare model where the manufacturer anchor allows it (see modelFromIdString), keep the raw
+    // string otherwise.
     r = transact(cmd::kQueryInverterId, inverterAddress(address_), nullptr, 0,
                  inverterAddress(address_), payload, sizeof(payload), payloadLen);
     if (r == TransactResult::Ok && parseInverterId(payload, payloadLen, idString)) {
         // The anchor is the brand as the id string spells it. A TL3000-20 says "Ever-Solar";
-        // a Zeversolar TLC8000 says "ZEVERSolar" (captured 2026-10-22, see
-        // test_a_zeversolar_id_string_yields_the_bare_model for the whole string), and without its
-        // own anchor the whole composite became the model, and every HA entity id with it.
+        // a TLC8000 says "ZEVERSolar" (captured 2026-10-22, whole string in
+        // test_a_zeversolar_id_string_yields_the_bare_model).
         struct Brand {
             const char* anchor;
             const char* manufacturer;
@@ -357,13 +347,12 @@ PollResult EversolarDriver::poll(DeviceState& state) {
     if (transport_ == nullptr) {
         return PollResult::TransportError;
     }
-    // Registration is established once and then KEPT. The morning failure mode was
-    // the opposite: a run of timeouts dropped the registration, the next poll re-registered
-    // with a RE_REGISTER broadcast, and the measurement query fired in the same breath -- so
-    // every query landed right after a fresh registration and the inverter, which flickers on
-    // and off at the dawn sun threshold, ignored it. Overnight this looped forever. The
-    // reference logger instead registers once, keeps polling the address patiently, and only
-    // broadcasts at connect time. That is what this does.
+    // Registration is established once and then KEPT. Dropping it on a run of timeouts, as an
+    // earlier version did, re-registered with a RE_REGISTER broadcast and fired the
+    // measurement query in the same breath, so every query landed right after a fresh
+    // registration and was ignored by the inverter, which flickers on and off at the dawn sun
+    // threshold; overnight this looped forever. The reference logger likewise registers once,
+    // keeps polling the address, and only broadcasts at connect time.
     if (!registered_) {
         if (!registerDevice(nullptr, /*allowReRegister=*/coldStartPending_)) {
             return PollResult::NotRegistered;
@@ -475,9 +464,8 @@ PollResult EversolarDriver::poll(DeviceState& state) {
 
     state.statusCode          = info.statusCode;
     state.statusCodeSupported = true;
-    // Observed meanings only (see opModeText for the per-code evidence); anything never
-    // seen on hardware stays "Unknown (n)" until the day/night captures grow
-    // the map further.
+    // See opModeText for which codes are observed and which only documented; any other code
+    // stays "Unknown (n)".
     const char* mode = opModeText(info.statusCode);
     state.statusText = mode[0] != '\0'
                            ? std::string(mode)
@@ -547,15 +535,15 @@ void EversolarDriver::trackFaultState(const NormalInfo& info) {
         faultRecords_.push_back(std::move(rec));
     };
 
-    // The mode moved (or this is the first poll we ever saw) into something other than a normal
-    // state. 2 and 3 are the documented faults; an unknown mode is recorded too, because an
-    // unknown frame is exactly the one worth having later.
-    // The way back out is a status event as well. The log keeps a change of the error words only
-    // once per state, and the words a unit returns to are usually ones it already holds, so as a
+    // A status record is kept when the mode moved (or this is the first poll) into something
+    // other than 0 or 1, and when it moves back out of such a mode. 2 and 3 are the documented
+    // faults; an unknown mode is recorded too, because an unknown frame is the one worth having
+    // later. The way out is a status event because the log keeps an error-words record only
+    // once per state, and the words a unit returns to are usually ones it already holds: as a
     // change record the recovery would be dropped and the fault would have no end.
     // When the mode and the words move in the same reply, the status record already holds that
-    // frame, and the log has only a few slots: one record, not two. The baseline below is the
-    // exception, and a rare one -- at most once per boot, and the log keeps only one copy of it.
+    // frame and the log has few slots, so one record, not two. The baseline below is the
+    // exception: at most once per boot, and the log keeps only one copy of it.
     const auto normal    = [](uint16_t m) { return m == 0 || m == 1; };
     const bool modeMoved = !havePrevious_ || previousMode_ != mode;
     if (modeMoved && (!normal(mode) || (havePrevious_ && !normal(previousMode_)))) {

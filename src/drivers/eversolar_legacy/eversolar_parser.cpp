@@ -125,11 +125,11 @@ DecodeResult decodeNormalInfo(const uint8_t* data, size_t len, NormalInfo& out,
     NormalInfoLayout layout;
     switch (selection) {
         case LayoutSelection::Auto:
-            // Known payload lengths only; anything else is rejected outright rather than
-            // guessed at: the two layouts order their fields differently, so a wrong guess
-            // yields believable numbers that are silently wrong. 44 is hardware truth, not
-            // hypothesis: a real single-string TL3000-20 sends the 14 single-string words
-            // plus an 8-word tail (captured 2026-07-19, kRespNormalInfoCaptured).
+            // Known payload lengths only; anything else is rejected rather than guessed at:
+            // the layouts order their fields differently, so a wrong guess yields believable
+            // numbers that are silently wrong. 44 is observed: a real single-string TL3000-20
+            // sends the 14 single-string words plus an 8-word tail (captured 2026-07-19,
+            // kRespNormalInfoCaptured).
             if (len == kNormalInfoSingleStringBytes ||
                 len == kNormalInfoSingleStringExtendedBytes) {
                 layout = NormalInfoLayout::SingleString;
@@ -261,8 +261,7 @@ const char* opModeText(uint16_t code) {
     switch (code) {
         case 0: return "Standby (not feeding)";
         case 1: return "Grid-connected (normal)";
-        // Documented in the vendor's operating-mode table, never observed. Do not read these
-        // as proof that a unit has been seen faulting.
+        // Documented in the vendor's operating-mode table, never observed.
         case 2: return "Fault";
         case 3: return "Permanent fault";
         default: break;  // neither observed nor documented: the caller reports "Unknown (n)"

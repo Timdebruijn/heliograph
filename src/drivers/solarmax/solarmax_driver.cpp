@@ -23,21 +23,20 @@ constexpr uint32_t kReplyTimeoutMs = 1500;
 /// What each query code carries, and what to divide it by.
 ///
 /// THE DIVISORS ARE THE WEAK PART OF THIS DRIVER. Frame shape, checksum, addressing and line
-/// settings are agreed by two independent sources; of the entries below only PAC, KDY, UL1 and
-/// IL1 are. The rest come from one implementation and have never met a device.
+/// settings are agreed by two independent sources; of the entries below only PAC, UL1, IL1, KDY
+/// and KT0 are. The rest come from one implementation and have never met a device.
 ///
 /// Two codes are deliberately ABSENT:
 ///
 ///   UDC -- the two sources disagree outright: one scales it like AC voltage (divide by ten), the
-///          other leaves it raw. Picking a winner is exactly what the two-source rule exists to
-///          prevent, and a DC voltage wrong by a factor of ten is the kind of number an operator
-///          would believe. It stays unmapped until a device settles it.
+///          other leaves it raw. A DC voltage wrong by a factor of ten is a number an operator
+///          would believe, so it stays unmapped until a device settles it.
 ///   IDC -- omitted with it. Alone it would be a DC current with no voltage beside it, and it may
 ///          simply be another name for ID01 on a single-string unit; nothing in the sources says.
 ///
-/// The per-string codes below cover the same ground without the ambiguity, so a device with
-/// string readings loses nothing. A device that reports only the totals will show no DC channels
-/// at all, rather than a plausible wrong value.
+/// The per-string codes below cover the same ground, so a device with string readings loses
+/// nothing. A device that reports only the totals will show no DC channels at all, rather than
+/// a plausible wrong value.
 struct CodeMapping {
     const char*     code;
     const char*     measurementId;
@@ -121,9 +120,8 @@ SolarmaxDriver::SolarmaxDriver(Transport& transport, SolarmaxOptions options)
     capabilities_.addRead(InverterCapability::ReadOperatingHours);
     capabilities_.addRead(InverterCapability::ReadStatus);
     capabilities_.addRead(InverterCapability::ReadErrors);
-    // Declared optimistically and corrected by what the device actually answers: the family
-    // spans single- and three-phase units, and asking a single-phase inverter for UL2 simply
-    // gets no UL2 back rather than an error.
+    // Corrected by poll() from what the device answers: the family spans single- and
+    // three-phase units, and a single-phase inverter asked for UL2 simply returns no UL2.
     capabilities_.phaseCount = 1;
     capabilities_.mpptCount  = 1;
 }
@@ -133,8 +131,7 @@ const DriverDescriptor& SolarmaxDriver::descriptor() const { return solarmax::de
 bool SolarmaxDriver::begin(Transport& transport) {
     transport_ = &transport;
     // No handshake, no registration, nothing written to the device: the address was set by its
-    // operator and the driver simply starts asking. That is why probe() is genuinely read-only
-    // for this family, unlike the AA55 drivers beside it.
+    // operator and the driver simply starts asking, so probe() is read-only for this family.
     return transport_->configure(kLine);
 }
 
@@ -165,14 +162,10 @@ maxtalk::ParseResult SolarmaxDriver::readCodes(const char* const* codes, size_t 
 
     // Read until a closing brace, the deadline, or too many empty reads.
     //
-    // TWO bounds, not one, and the second is not belt-and-braces. A loop bounded only by the
-    // clock spins forever against a transport whose read() returns 0 without consuming time --
-    // which is legal (the contract says read returns 0 on timeout, not that it blocks first) and
-    // is exactly what the host mock does. That spin holds the BUS LOCK, so it would not merely
-    // hang this driver, it would stop every other user of the bus.
-    //
-    // Found by the tests hanging rather than failing, which is the useful kind of discovery: on
-    // real hardware the clock does advance and this would have shipped looking fine.
+    // TWO bounds, not one: a loop bounded only by the clock spins forever against a transport
+    // whose read() returns 0 without consuming time, which is legal (read returns 0 on timeout,
+    // it need not block first) and is what the host mock does. The spin would hold the BUS LOCK
+    // and stop every other user of the bus.
     constexpr size_t kMaxEmptyReads = 64;
     char             buffer[maxtalk::kMaxFrame];
     size_t           have       = 0;
@@ -254,15 +247,13 @@ ProbeResult SolarmaxDriver::probe() {
     out.checksumValid = true;
     out.sawTraffic    = true;
     // A brace-delimited frame with a correct sum, from the address we asked, answering the codes
-    // we asked. That is a strong fingerprint -- but the protocol carries no vendor marker, so it
-    // cannot be a certainty the way a "SunS" identifier is.
+    // we asked: a strong fingerprint, but with no vendor marker it is not certain the way a
+    // "SunS" identifier is.
     out.confidenceScore       = 70;
     out.detectedManufacturer  = "SolarMax";
 
     if (const auto* typ = maxtalk::find(readings, count, kCodeType)) {
-        // Hex, and rendered as hex: the code arrives as hex on the wire and the sources quote it
-        // that way, so a decimal rendering behind an "0x" prefix would be a number that matches
-        // nothing anybody can look up. (It said 0x500 for 0x1F4 until review caught it.)
+        // Rendered as hex: the code arrives as hex on the wire and the sources quote it that way.
         char buf[16];
         std::snprintf(buf, sizeof(buf), "type 0x%X", static_cast<unsigned>(typ->value));
         out.detectedModel = buf;
@@ -300,11 +291,9 @@ PollResult SolarmaxDriver::poll(DeviceState& state) {
             return PollResult::InvalidFrame;
     }
 
-    // Decide the verdict BEFORE touching state. The contract is that `state` is modified only
-    // when returning Ok, and an earlier version broke it: it declared channels, wrote status and
-    // capabilities, and only then discovered it had nothing to fill and returned InvalidFrame --
-    // leaving an empty set and a stale capability shape behind in the caller's retained state.
-    // Found by review.
+    // Decide the verdict BEFORE touching state: `state` is modified only when returning Ok, or
+    // an InvalidFrame would leave an empty measurement set and a stale capability shape in the
+    // caller's retained state.
     size_t usable = 0;
     for (size_t i = 0; i < kMappingCount; ++i) {
         if (maxtalk::find(readings, count, kMappings[i].code) != nullptr) ++usable;
@@ -319,8 +308,8 @@ PollResult SolarmaxDriver::poll(DeviceState& state) {
     for (size_t i = 0; i < kMappingCount; ++i) {
         const auto* r = maxtalk::find(readings, count, kMappings[i].code);
         if (r == nullptr) {
-            // A code this unit does not implement. Left invalid rather than zeroed -- absent and
-            // zero are different claims, and a single-phase inverter genuinely has no L2.
+            // A code this unit does not implement. Left invalid rather than zeroed: a
+            // single-phase inverter has no L2.
             continue;
         }
         state.measurements.set(kMappings[i].measurementId,
@@ -332,7 +321,7 @@ PollResult SolarmaxDriver::poll(DeviceState& state) {
         state.statusCode          = static_cast<uint16_t>(sys->value);
         state.statusCodeSupported = true;
         // Neither source enumerates the status table, so the raw value is reported without a
-        // meaning attached. Inventing text here would be a guess wearing a label.
+        // meaning attached.
         state.statusText = "Status " + std::to_string(sys->value);
     }
     if (const auto* sal = maxtalk::find(readings, count, kCodeAlarm)) {
@@ -340,8 +329,7 @@ PollResult SolarmaxDriver::poll(DeviceState& state) {
         state.errorCodeSupported = true;
     }
 
-    // Correct the declared shape from what actually came back, rather than trusting the optimistic
-    // defaults set in the constructor.
+    // Correct the declared shape from what actually came back, not the constructor's defaults.
     uint8_t phases = 1;
     if (maxtalk::find(readings, count, "UL3") != nullptr) {
         phases = 3;

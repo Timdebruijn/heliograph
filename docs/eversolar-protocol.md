@@ -562,7 +562,7 @@ never been seen:
 | Code | Meaning | Label | Evidence |
 |---|---|---|---|
 | 1 | Grid-connected (normal) | observed | Full production days show code 1; independently confirmed by the calibrated Zeversolar 2000s capture (ha-zeversolar-modbus) |
-| 0 | Standby (not feeding) | observed | Five independent events: dusk on July 19/20/21 (last minutes before shutdown show code 0) and two dawns — July 22 at 06:01 (four minutes of code 0, then code 1 at first production) and July 26 at 06:20:42 (≈5 minutes of code 0, then code 1 at 06:25:46, AC power 0 W→7 W then ramping). The July 26 dawn is a clean self-recovery on firmware 0.12.0: `unknown` straight to code 0 the moment the inverter re-registered, no stuck `poll: timeout` in between — the failure the sunrise-registration fix targets (see `eversolar_driver.h`, the 2026-07-21 note). |
+| 0 | Standby (not feeding) | observed | Five independent events: dusk on July 19/20/21 (last minutes before shutdown show code 0) and two dawns — July 22 at 06:01 (four minutes of code 0, then code 1 at first production) and July 26 at 06:20:42 (≈5 minutes of code 0, then code 1 at 06:25:46, AC power 0 W→7 W then ramping). The July 26 dawn is a clean self-recovery on firmware 0.12.0: `unknown` straight to code 0 the moment the inverter re-registered, no stuck `poll: timeout` in between — the failure the sunrise-registration fix targets (see the registration note in `poll()`, `eversolar_driver.cpp`). |
 | 2 | Fault | **documented, not yet observed** | The vendor protocol's operating-mode table. No frame from a faulted unit has been captured. |
 | 3 | Permanent fault | **documented, not yet observed** | Same table. |
 
@@ -720,9 +720,9 @@ collision above is real.
 | Unknown | Impact | Approach |
 |---|---|---|
 | Does 2-string firmware really send 32 bytes? | Auto-detection could guess wrong | Not validatable on this hardware; `LayoutSelection` as escape hatch |
-| Meaning of `OP_MODE` codes | `status_text` remains "Unknown (n)" | Log over a full day, Phase 3 |
+| Meaning of `OP_MODE` codes other than 0–3 | `status_text` remains "Unknown (n)" for those | Codes 0 and 1 observed, 2 and 3 documented (see the table above); log more days |
 | Meaning of `IMPEDANCE`, `NA_0`, `NA_2` | Not published | TRACE log, Phase 3 |
-| Format of `QUERY_DESCRIPTION` (`11 00`) | Model info possibly derivable from this | Try it out in Phase 3 (read-only, safe) |
+| Meaning of the `QUERY_DESCRIPTION` (`11 00`) data codes | The reply is observed (22 codes, see above); their meaning is not | Open |
 | Format of `QUERY_INVERTER_ID` (`11 03`) | ASCII, structure unknown | Log raw first, then parse |
 | Confirmation of uint32 `energy.total` | 0.1 kWh precision | Compare with display |
 | Behavior at night | Timeouts vs. error frames | Phase 9 |

@@ -17,15 +17,11 @@
 
 namespace heliograph {
 
-/// A driver-specific setting, declared by the driver rather than baked into the config model.
+/// A driver-specific setting, declared by the driver rather than baked into the config model,
+/// so that no manufacturer-specific field ever appears in Configuration.
 ///
-/// This exists so that no manufacturer-specific field ever appears in Configuration. The
-/// moment one does ("eversolar_layout"), adding a second driver means editing the config
-/// struct, the validator, the serialiser and the web form -- which is exactly the coupling
-/// the architecture is supposed to prevent.
-///
-/// It is also self-describing: the web UI renders these generically, so a new driver's
-/// options appear in the interface without a line of frontend work.
+/// Self-describing: the web UI renders these generically, so a new driver's options appear in
+/// the interface without frontend work.
 struct DriverOption {
     std::string key;          ///< stable, snake_case, e.g. "layout"
     std::string displayName;
@@ -37,15 +33,12 @@ struct DriverOption {
     /// Inclusive bounds for a numeric option. Both zero means "not numeric", which is the
     /// default and leaves the value free-form.
     ///
-    /// Exists because a driver's own parser is too late to be the only check. An address
-    /// outside the protocol's range was accepted by the config layer -- which only length-checks
-    /// option strings -- stored, and then fell back to the driver's default at boot with one
-    /// warn line. On a bus of identical inverters that default is the address the FIRST one
-    /// already uses, so a typo'd unit id became an id collision, and the diagnosis pointed at a
-    /// duplicate address the configuration does not contain.
-    ///
-    /// Declared here rather than checked in each driver so the REST gate refuses it at PATCH
-    /// time, before a reboot, and so the settings page can render a bounded number field.
+    /// Declared here rather than checked only in each driver's parser, because the config layer
+    /// only length-checks option strings and a driver falls back to its default for an invalid
+    /// value. On a bus of identical inverters that default is the address the first one already
+    /// uses, so a typo'd unit id would become an id collision. Declared bounds let the REST gate
+    /// refuse the value at PATCH time, before a reboot, and let the settings page render a
+    /// bounded number field.
     long minValue = 0;
     long maxValue = 0;
 
@@ -54,18 +47,12 @@ struct DriverOption {
     /// would let labels slide against their values, so the REST layer emits it only when the
     /// lengths agree.
     ///
-    /// Exists because `profile` stores an id like "huawei_sun2000", while the choice being made
-    /// is which vendor's register map to trust and how far it has been proven. Neither is
-    /// legible in the id, and the driver's support level cannot supply it: one driver serves
-    /// every profile here, so its badge describes the least-proven map in the build and says
-    /// nothing about the one being picked.
+    /// For an option whose stored value is an id while the choice being made is which register
+    /// map to trust and how far it has been proven. The driver's support level cannot say that:
+    /// one driver serves every map, so its badge describes the least-proven one in the build.
     ///
-    /// Declared last, and given an explicit default, so the hand-written aggregate initialisers
-    /// in every other driver's descriptor stay valid AND stay quiet. The `= {}` is not
-    /// decoration: without a default member initialiser, -Wextra reports every aggregate
-    /// initialiser that stops before this field, which was twenty warnings across five drivers
-    /// and three test files the moment this field was added. A field that genuinely defaults to
-    /// empty should say so here rather than at each of those twenty sites.
+    /// Declared last, with an explicit default: without a default member initialiser, -Wextra
+    /// warns on every aggregate initialiser that stops before this field.
     std::vector<std::string> allowedLabels = {};
 
     bool isNumeric() const { return minValue != 0 || maxValue != 0; }
@@ -96,7 +83,7 @@ struct DriverDescriptor {
 
     std::vector<TransportType> supportedTransports;
     /// Profiles that are actually plausible for this protocol. Discovery tries these and
-    /// nothing else -- guessing baud rates on a live bus is not a read-only operation in any
+    /// nothing else: guessing baud rates on a live bus is not a read-only operation in any
     /// meaningful sense.
     std::vector<SerialProfile> recommendedSerialProfiles;
 
@@ -117,8 +104,8 @@ struct DriverDescriptor {
     /// The option naming an address the device ALREADY answers at, which a probe can therefore
     /// select: "unit_id" for Modbus.
     ///
-    /// Named rather than inferred, because there is no safe convention to infer from. Two
-    /// distinctions matter and neither is visible from an option's name or type:
+    /// Named rather than inferred, because two distinctions matter and neither is visible from
+    /// an option's name or type:
     ///   - a driver may have several numeric options (SunSpec has a base register too), and
     ///     probing the wrong one at eight values is eight pointless transactions on a live bus;
     ///   - an option may be an address the bridge HANDS OUT rather than one the device has.
@@ -126,22 +113,21 @@ struct DriverDescriptor {
     ///     nine addresses in a row rather than discover anything.
     ///
     /// Empty means there is nothing to sweep, and that is the safe default for a new driver.
-    /// Two readers. Extended discovery sweeps this option, and the register reader takes
+    /// Two places read it: extended discovery sweeps this option, and the register reader takes
     /// "unit_id" here to mean the driver speaks Modbus (registerReadFitsBus). So a non-Modbus
     /// driver must not borrow "unit_id" as the name of its address, and a Modbus driver that
     /// leaves this empty gets its register reads refused.
     std::string addressOptionKey;
 
-    /// The option declared under this key, or nullptr. Every other lookup below goes through
-    /// here; four separate hand-rolled searches over the same vector is three too many.
+    /// The option declared under this key, or nullptr.
     const DriverOption* findOption(const std::string& key) const {
         const auto it = std::find_if(options.begin(), options.end(),
                                      [&](const DriverOption& o) { return o.key == key; });
         return it == options.end() ? nullptr : &*it;
     }
 
-    /// True when addressOptionKey names a declared, numeric option -- the only shape a sweep can
-    /// use. A key naming nothing, or naming an enum, would otherwise be swept over values the
+    /// True when addressOptionKey names a declared, numeric option with a default -- the only
+    /// shape a sweep can use. A key naming nothing, or an enum, would be swept over values the
     /// driver never accepts.
     bool hasSweepableAddress() const {
         const DriverOption* o = addressOptionKey.empty() ? nullptr : findOption(addressOptionKey);
@@ -168,12 +154,8 @@ struct DriverDescriptor {
 
     /// Reads a numeric option and checks it against the bounds the option ITSELF declares.
     ///
-    /// This is the whole point: every driver factory used to re-state its own option's range as
-    /// a literal (`parsed >= 1 && parsed <= 247` beside a DriverOption{…, 1, 247}), so each
-    /// bound lived in two places and three of the four pairs had already drifted -- SunSpec's
-    /// base_address accepted 65535 that the descriptor refused, and the mock's day length had
-    /// no upper bound at all despite declaring one. A driver now writes its range once, in the
-    /// descriptor, where the REST gate and the settings page read it too.
+    /// A driver states its range once, in the descriptor, where the REST gate and the settings
+    /// page read it too, instead of repeating it as a literal in its factory.
     ///
     /// True with `out` filled when the stored value -- or, absent that, the declared default --
     /// is a whole decimal number inside the declared range. False with `out` untouched when the
@@ -181,9 +163,8 @@ struct DriverDescriptor {
     ///
     /// Deliberately NOT the stricter parse validateDriverOptions applies: that one also refuses
     /// " 7", "+7" and "007" so a typed value is never silently rewritten. That is a rule about
-    /// what a user may SUBMIT. This is a rule about what the firmware may READ back out of a
-    /// config written by an older build, and refusing to boot a driver over a leading zero
-    /// would be the wrong trade.
+    /// what a user may SUBMIT. This is about what the firmware may READ back out of a stored
+    /// config, where refusing to boot a driver over a leading zero would be the wrong trade.
     bool numericOption(const DriverOptions& values, const std::string& key, long& out) const {
         const DriverOption* option = findOption(key);
         if (option == nullptr || !option->isNumeric()) {
@@ -208,11 +189,11 @@ struct DriverDescriptor {
 
 /// Per-device opt-in to write rows nobody has yet confirmed on real hardware.
 ///
-/// A write row goes live by default only once it is marked verified. Until then, the only way
-/// to verify one was an external Modbus tool; this lets the bench check run through the bridge
-/// itself, on one device, by somebody who has said so. It does not bypass any dispatcher gate:
-/// read-only mode and control.inverter_writes_enabled still have to be open. Shared by every
-/// driver with a write path, so the key and its wording are the same wherever it appears.
+/// A write row goes live by default only once it is marked verified. This lets the bench check
+/// that verifies one run through the bridge itself, on one device, by somebody who has said so.
+/// It does not bypass any dispatcher gate: read-only mode and control.inverter_writes_enabled
+/// still have to be open. Shared by every driver with a write path, so the key and its wording
+/// are the same wherever it appears.
 inline constexpr const char* kAllowUnverifiedWritesKey = "allow_unverified_writes";
 
 inline DriverOption allowUnverifiedWritesOption() {

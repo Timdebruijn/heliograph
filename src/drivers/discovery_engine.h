@@ -7,10 +7,10 @@
 // power limits, clock setting, factory reset, firmware updates, brute-force scanning -- is
 // therefore unreachable from here by construction, not by discipline.
 //
-// One exception, and it predates the address sweep: a driver for a protocol that
-// REGISTERS devices (the AA55/PMU family) hands the inverter a bus address as part of probing
-// it at all -- there is no read-only way to discover such a device. That is why those drivers
-// name no addressOptionKey: the sweep must not turn one address assignment into nine.
+// One exception: a driver for a protocol that REGISTERS devices (the AA55/PMU family) hands the
+// inverter a bus address as part of probing it at all -- there is no read-only way to discover
+// such a device. That is why those drivers name no addressOptionKey: the sweep must not turn
+// one address assignment into nine.
 
 #pragma once
 
@@ -43,26 +43,23 @@ struct DiscoveryConfig {
     /// ignores this entirely.
     ///
     /// 1..8 rather than the protocol's full range: Modbus allows 1-247, and probing 247
-    /// addresses across every driver and profile is hours of traffic on someone's live bus for
-    /// a bridge that will poll at most kMaxDevices of them anyway. Eight is the number the
-    /// firmware can actually use. An inverter parked at 30 is still configurable by hand -- the
-    /// wizard just does not promise to find it, and reports which addresses it tried so that
-    /// silence at 1-8 is not read as silence everywhere. See docs/rest-api.md.
+    /// addresses across every driver and profile is hours of traffic on a live bus for a bridge
+    /// that polls at most kMaxDevices (8) of them anyway. An inverter parked at 30 is still
+    /// configurable by hand -- the wizard just does not promise to find it, and reports which
+    /// addresses it tried so that silence at 1-8 is not read as silence everywhere. See
+    /// docs/rest-api.md.
     std::vector<int> sweepAddresses{1, 2, 3, 4, 5, 6, 7, 8};
 };
 
 struct DiscoveryCandidate {
     DriverDescriptor descriptor;
     ProbeResult      probe;
-    /// The line settings this candidate actually answered at -- not the driver's first
-    /// recommendation. Those were the same thing only because begin() used to undo the sweep,
-    /// so every probe really did happen at the driver default. Now that the sweep works, the
-    /// two can differ, and reporting the recommendation would be an active lie in the wizard.
+    /// The line settings this candidate actually answered at, which in Extended mode can differ
+    /// from the driver's first recommendation.
     SerialProfile matchedProfile{};
     /// The options this candidate answered at -- in practice the bus address, when the driver
     /// has one. Empty means the driver's own defaults, which is every candidate Quick mode can
-    /// produce. Handed to the wizard as-is, so what gets configured is what answered rather
-    /// than a default that happened to be right the first time.
+    /// produce. Handed to the wizard as-is, so what gets configured is what answered.
     DriverOptions matchedOptions;
     /// False when a repeat probe contradicted the first; the score is halved in that case.
     bool consistent = true;
@@ -76,10 +73,9 @@ struct DiscoveryCandidate {
 
 /// An address where bytes came back that identified nothing.
 ///
-/// The reason the sweep is worth having at all: two inverters left on one unit id answer
-/// together, their replies collide, and the result is a failed checksum -- not silence. Reported
-/// separately from the candidates because it is not a device, and thrown away before this
-/// existed, so the wizard blamed the wiring for the one fault it could actually name.
+/// Two inverters left on one unit id answer together, their replies collide, and the result is
+/// a failed checksum, not silence. Reported separately from the candidates because it is not a
+/// device; it lets the wizard name the duplicate address instead of blaming the wiring.
 struct UnidentifiedAddress {
     std::string driverId;
     std::string address;

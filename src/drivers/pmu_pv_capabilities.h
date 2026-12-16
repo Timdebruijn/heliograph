@@ -2,23 +2,18 @@
 //
 // The read channels a single-phase PV inverter on the PMU protocol family reports.
 //
-// Two drivers declared this list independently, line for line identical, twelve calls each.
-// That is not a coincidence worth preserving by hand: both speak the same framing and their
-// parsers emit the SAME fifteen measurement ids, because the channels come from the payload
-// layout rather than from the manufacturer. Adding a channel to one and forgetting the other
-// would have been silent -- the capability list is what /api/v1/devices/<id>/capabilities
-// publishes and what the dashboard uses to decide which rows exist, so a driver that stops
-// declaring a channel it still delivers simply stops showing it.
+// Both PMU-family drivers speak the same framing and their parsers emit the same measurement
+// ids, because the channels come from the payload layout rather than from the manufacturer, so
+// they share one capability list. The list is what /api/v1/devices/<id>/capabilities publishes
+// and what the dashboard uses to decide which rows exist: a driver that stops declaring a
+// channel it still delivers simply stops showing it.
 //
-// It lives in the drivers layer, not in src/protocols/pmu/. That directory is a pure codec
-// which includes <cstddef> and <cstdint> and nothing else; teaching it about the canonical
-// device model would be the more expensive kind of tidying.
+// It lives in the drivers layer, not in src/protocols/pmu/, which is framing only and knows
+// nothing of the device model.
 //
-// WHAT THIS DELIBERATELY DOES NOT COVER: anything a specific device adds or lacks. The two
-// payload variants are not identical -- one carries a fault bitmask and the other has no error
-// field at all -- so each driver states its own difference next to the call, where the reason
-// for it can be read. A helper that tried to cover both would need a flag per difference, and
-// a list of flags is the same duplication with more indirection.
+// It deliberately does not cover anything a specific device adds or lacks. The two payload
+// variants differ (one carries a fault bitmask, the other has no error field), so each driver
+// states its own difference next to the call, where the reason can be read.
 
 #pragma once
 

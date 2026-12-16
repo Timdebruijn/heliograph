@@ -47,10 +47,10 @@ inline constexpr uint16_t kModelInverterThreePhase  = 103;
 
 bool isInverterModel(uint16_t modelId);
 
-/// Immediate controls. The one writable model this driver implements, and the reason it can be
-/// implemented at all: it is published and vendor-neutral, so the addresses come from the
-/// standard and from the device's own chain rather than from a transcribed vendor table. A
-/// wrong address in a power-limit map does not cost yield, it lands in grid protection.
+/// Immediate controls. The one writable model this driver implements: it is published and
+/// vendor-neutral, so the addresses come from the standard and from the device's own chain
+/// rather than from a transcribed vendor table. A wrong address in a power-limit map does not
+/// cost yield, it lands in grid protection.
 inline constexpr uint16_t kModelControls = 123;
 
 /// Not-implemented sentinels, straight from the specification.
@@ -71,9 +71,8 @@ ScaleFactor decodeScaleFactor(uint16_t raw);
 /// is the not-implemented sentinel for its type, or the scale factor is unusable.
 bool applyScale(uint16_t raw, bool isSigned, const ScaleFactor& sf, double& out);
 
-/// 32-bit accumulator (two registers, high word first). SunSpec defines 0 as "not accumulated
-/// yet" for these, which is a real reading of zero on a brand-new device -- so it is passed
-/// through, and only the scale factor can make it absent.
+/// 32-bit accumulator (two registers, high word first). A raw 0 is treated as not implemented
+/// (absent), as is an unusable scale factor; see the definition for why.
 bool applyScaleAcc32(uint16_t high, uint16_t low, const ScaleFactor& sf, double& out);
 
 /// Reads a SunSpec string point: big-endian register pairs, NUL padded. Trailing spaces and
@@ -108,7 +107,7 @@ inline constexpr size_t kMinRegisters = 39;
 /// timing window, 6/7/8 the limit's window, revert and ramp times, and 10-22 the power-factor
 /// and reactive-power controls. All of them are writable, and writing one by accident changes
 /// how the inverter behaves under a control it was never asked about -- which is why the write
-/// path below writes single registers by name and never a span.
+/// path in sunspec_driver.cpp writes single registers by name and never a span.
 ///
 /// Note the spelling: the enable point is `WMaxLim_Ena`, NOT `WMaxLimPct_Ena`. The neighbouring
 /// points all carry the `Pct` infix, so the obvious guess is one register off -- and one
@@ -119,7 +118,8 @@ inline constexpr size_t kConn          = 4;   ///< enum16: 0 disconnect, 1 conne
 inline constexpr size_t kWMaxLimPct    = 5;   ///< uint16, scaled by kWMaxLimPct_SF
 inline constexpr size_t kWMaxLim_Ena   = 9;   ///< enum16: 0 disabled, 1 enabled
 inline constexpr size_t kWMaxLimPct_SF = 23;  ///< sunssf
-/// Every point above must exist before the block can be decoded.
+/// Every point above must exist before the block can be decoded; the offsets run to 23, and a
+/// block shorter than this is not accepted as model 123.
 inline constexpr size_t kMinRegisters = 26;
 inline constexpr uint16_t kDisconnect = 0;
 inline constexpr uint16_t kConnect    = 1;
@@ -163,9 +163,8 @@ bool decodeInverter(const uint16_t* regs, size_t count, InverterReadings& out);
 
 /// What one model 123 block yielded.
 ///
-/// The scale factor is carried out rather than consumed, because a WRITE needs it too: the
-/// percentage has to be encoded with the device's own exponent, and re-deriving it at the write
-/// site is how the read and the write end up disagreeing about what "50%" means.
+/// The scale factor is carried out rather than consumed, because a write has to encode the
+/// percentage with the device's own exponent too.
 struct ControlsReadings {
     ScaleFactor limitScale;      ///< invalid when the device published no usable WMaxLimPct_SF
     bool   hasPowerLimit  = false;
@@ -186,10 +185,9 @@ bool decodeControls(const uint16_t* regs, size_t count, ControlsReadings& out);
 /// Smallest and largest percentage the device can be asked for, given its scale factor.
 ///
 /// The ceiling is SunSpec's own (100% of nameplate), not the widest number the register could
-/// hold: WMaxLimPct is a percentage of WMax, and asking for 300% is not a bigger limit, it is a
-/// value the standard does not define. The floor is 0. `step` is the resolution the exponent
-/// buys -- a device with sf = -1 accepts 12.3%, one with sf = 0 rounds it, and telling a
-/// control surface otherwise invites a setpoint that silently does not arrive.
+/// hold: WMaxLimPct is a percentage of WMax, and the standard defines nothing above that. The
+/// floor is 0. `step` is the resolution the exponent buys -- a device with sf = -1 accepts
+/// 12.3%, one with sf = 0 rounds it.
 struct LimitBounds {
     bool   usable  = false;
     double minimum = 0.0;
@@ -200,9 +198,9 @@ LimitBounds limitBounds(const ScaleFactor& sf);
 
 /// Encodes a percentage into the raw register value, using the DEVICE's scale factor.
 ///
-/// Refuses rather than clamps when the value is out of range or cannot be represented. A
-/// silently clamped setpoint is the failure mode that matters here: the caller believes it
-/// asked for one thing, the inverter is doing another, and nothing anywhere says so.
+/// Refuses rather than clamps when the value is out of range or cannot be represented: a
+/// clamped setpoint leaves the caller believing it asked for one thing while the inverter does
+/// another.
 bool encodePowerLimitPct(double percent, const ScaleFactor& sf, uint16_t& raw);
 
 struct CommonIdentity {

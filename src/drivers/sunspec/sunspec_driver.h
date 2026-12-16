@@ -7,11 +7,9 @@
 // blocks ending in 0xFFFF. The driver walks that chain, records everything it finds, and reads
 // the models it understands. What each standard model contains is in sunspec_parser.
 //
-// The WHOLE chain is mapped, not just the first model this driver can use. Two reasons: a
-// device that turns out to be unsupported can then be reported precisely ("it offers models
-// 1, 103, 160, 802" rather than "it did not work"), and that list is what tells us which
-// models are worth implementing next. It is the difference between a bug report we can act on
-// and one we cannot.
+// The WHOLE chain is mapped, not just the first model this driver can use: a device that turns
+// out to be unsupported can then be reported precisely ("it offers models 1, 103, 160, 802"),
+// and that list tells us which models are worth implementing next.
 //
 // Defensive by design, because vendors implement SunSpec with quirks: the base address is
 // configurable, a chain that never terminates is bounded rather than followed forever, and a
@@ -33,8 +31,7 @@
 namespace heliograph::sunspec {
 
 /// The conventional SunSpec base. Configurable because 50000 is also in use, and some devices
-/// sit elsewhere entirely -- guessing costs a discovery round trip per guess, so the owner
-/// says where to look rather than the driver trying everything.
+/// sit elsewhere; each guess would cost a discovery round trip, so the owner says where to look.
 inline constexpr uint16_t kDefaultBaseAddress = 40000;
 
 /// A device offering more blocks than this is not a device we understand; the ceiling stops a
@@ -46,7 +43,8 @@ struct SunspecOptions {
     uint16_t baseAddress = kDefaultBaseAddress;
     /// Model 123 controls are offered only with this set. SunSpec has no per-row `verified`
     /// flag, and a standard model is still one vendor's implementation of it, so until a device
-    /// has been confirmed on the bench every SunSpec write is an unverified one.
+    /// has been confirmed on the bench every SunSpec write is an unverified one. The
+    /// dispatcher's gates (security.read_only_mode, control.inverter_writes_enabled) still apply.
     bool allowUnverifiedWrites = false;
 };
 
@@ -74,10 +72,9 @@ public:
     const std::vector<ChainEntry>& chain() const { return chain_; }
 
 private:
-    /// Reads the marker and walks the chain. Fills chain_, inverterEntry_ and commonEntry_.
-    /// Maps the model chain. On failure `outFailure` says WHY, so poll() can report a corrupt
-    /// wire differently from a silent one -- collapsing both into Timeout hid CRC errors from
-    /// the one counter the alerting rules watch.
+    /// Reads the marker and walks the chain. Fills chain_, inverterEntry_, commonEntry_ and
+    /// controlsEntry_. On failure `outFailure` says WHY, so poll() can report a corrupt wire
+    /// differently from a silent one.
     bool walkChain(PollResult& outFailure);
     /// Reads one model's payload into `out`, chunked to respect the Modbus read ceiling.
     bool readModel(const ChainEntry& entry, std::vector<uint16_t>& out, PollResult& outFailure);
@@ -104,11 +101,9 @@ private:
 
     /// Last read of model 123, and whether it has ever been read.
     ///
-    /// Cached because capabilities() is const and is asked what this device can do before any
-    /// caller would think to poll -- and the answer is not a property of the driver, it is a
-    /// property of the device in front of it. The bounds of the power limit come from the
-    /// device's own scale factor, so until the block has been read there is nothing valid to
-    /// advertise and the capability stays absent.
+    /// Cached because capabilities() is const and may be asked before the first poll. The
+    /// bounds of the power limit come from the device's own scale factor, so until the block
+    /// has been read there is nothing valid to advertise and the capability stays absent.
     ControlsReadings controls_{};
     bool             controlsRead_ = false;
 };

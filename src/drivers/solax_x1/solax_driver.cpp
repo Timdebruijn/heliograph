@@ -103,8 +103,8 @@ bool SolaxDriver::registerDevice(ProbeResult* probeOut) {
     size_t  payloadLen = 0;
 
     // 1. Ask any unregistered inverter to announce itself. An unregistered X1 answers from
-    // 00 00 (it has no address yet); accept the assigned address too in case a firmware
-    // answers with the address it still holds.
+    // 00 00 per the reference (it has no address yet); accept the assigned address too in
+    // case a firmware answers with the address it still holds.
     const Address assigned = inverterAddress(options_.assignedAddress);
     auto r = transact(kPmuAddress, cmd::kOfflineQuery, kBroadcastAddress, nullptr, 0,
                       kBroadcastAddress, payload, sizeof(payload), payloadLen, &assigned);
@@ -122,9 +122,9 @@ bool SolaxDriver::registerDevice(ProbeResult* probeOut) {
                 probeOut->evidence.push_back(
                     "inverter still registered from a previous session answered a status query");
             }
-            // This is the COMMON restart path (the ESP reboots far more often than the
-            // inverter loses power), and registration is sticky afterwards -- skipping the
-            // identity read here left model/serial empty for the whole session.
+            // The COMMON restart path (the ESP reboots far more often than the inverter loses
+            // power), and registration is sticky afterwards, so skipping the identity read
+            // here would leave model/serial empty for the whole session.
             readDeviceInfo(probeOut);
             return true;
         }
@@ -243,8 +243,8 @@ PollResult SolaxDriver::poll(DeviceState& state) {
     if (transport_ == nullptr) {
         return PollResult::TransportError;
     }
-    // Registration discipline inherited from the sunrise incident: establish
-    // once, KEEP it through timeouts, recover with non-disruptive probes only.
+    // As in the EverSolar driver: establish once, KEEP the registration through timeouts,
+    // recover with non-disruptive probes only.
     if (!registered_) {
         if (!registerDevice(nullptr)) {
             return PollResult::NotRegistered;

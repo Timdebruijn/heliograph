@@ -13,12 +13,9 @@
 namespace heliograph::mock {
 namespace {
 
-/// A clock for drivers built by the factory.
-///
-/// The factories used to pass nullptr, which made MockDriver fall back to now = 0 and freeze
-/// the simulated day at midnight forever: the firmware reported 0 W and nothing else, on
-/// hardware, permanently. Every test injects its own clock, so the path the firmware actually
-/// uses was the one path never exercised. steady_clock works on the host and on ESP32 alike.
+/// A clock for drivers built by the factory. Without one MockDriver falls back to now = 0,
+/// which freezes the simulated day at midnight. steady_clock works on the host and on ESP32
+/// alike.
 uint64_t defaultClock() {
     using namespace std::chrono;
     return static_cast<uint64_t>(
@@ -27,10 +24,9 @@ uint64_t defaultClock() {
 
 constexpr double kPi          = 3.14159265358979323846;
 constexpr double kPeakDcWatts = 6000.0;
-/// One simulated day's yield, and where the lifetime counter starts. Named rather than written
-/// out at the point of use because three channels have to agree on them: today integrates to
-/// exactly kDailyYieldKwh by sunset, and the lifetime total is that yield times the days behind
-/// us plus whatever today has produced so far.
+/// One simulated day's yield, and where the lifetime counter starts. Three channels have to
+/// agree on them: today integrates to exactly kDailyYieldKwh by sunset, and the lifetime total
+/// is that yield times the days behind us plus whatever today has produced so far.
 constexpr double kDailyYieldKwh   = 12.5;
 constexpr double kInitialTotalKwh = 24680.0;
 
@@ -44,41 +40,28 @@ struct SimDay {
 };
 
 /// The one place the simulated clock is turned into a position in the day. The curve and both
-/// energy counters read it, so they cannot drift apart -- the counters have to roll over at
-/// exactly the moment the curve calls it midnight, or the lifetime total jumps at the seam.
+/// energy counters read it, so they roll over at exactly the moment the curve calls it
+/// midnight, and the lifetime total does not jump at the seam.
 ///
-/// The cycle starts at midday rather than midnight. The phase origin is arbitrary in a
-/// simulation, and starting at midnight means a freshly booted bridge reports 0 W until a
-/// quarter of the day has passed -- which looks broken and is the opposite of what a
-/// demonstration driver is for. Booting into peak output shows the stack working immediately,
-/// and the night still arrives a few minutes later.
+/// The cycle starts at midday rather than midnight, so a freshly booted bridge shows peak
+/// output immediately instead of 0 W for a quarter of the day.
 ///
-/// `instance` staggers the curve so that several simulated inverters do not move in lockstep.
-/// What needs testing is several devices reporting DIFFERENT non-zero values at once: a fleet
-/// reporting one identical number makes a shared store, a mislabelled Prometheus series or a
-/// Modbus unit off by one look exactly like correct output.
+/// `instance` staggers the curve so that several simulated inverters report DIFFERENT non-zero
+/// values at once, by a THIRTY-SECOND of a day each. The cycle starts at midday and daylight
+/// runs a quarter-day either side, so the whole run of kMaxDevices spans 7/32 of a day and every
+/// instance is in daylight at boot (1.0 down to 0.195 of peak). As the day advances they set
+/// one by one, last instance first, so a running fleet mixes producing and dark devices. That
+/// exercises the rule that a total is null when no device reported the channel rather than 0,
+/// and the per-device online/stale handling.
 ///
-/// A THIRTY-SECOND of a day apart, not a sixteenth. The cycle starts at midday and daylight
-/// runs a quarter-day either side, so at a sixteenth the eighth instance would already be dark
-/// the moment the bridge boots -- and a fleet whose last members report nothing from the outset
-/// is not the demonstration this is for. At 1/32 the whole run of kMaxDevices spans 7/32 of a
-/// day, which puts every one of them in daylight AT BOOT (1.0 down to 0.195 of peak).
-///
-/// They do NOT all stay there, and that is the second thing this buys. As the day advances they
-/// set one by one, last instance first, so a running fleet is a mix of producing and dark
-/// devices -- which is what exercises the rule that a total is null when no device reported the
-/// channel rather than 0, and the per-device online/stale handling underneath it. A fleet that
-/// rose and set in unison would never reach that state at all.
-///
-/// Instance 1 gets no offset, so the single-mock case is bit-for-bit what it always was.
+/// Instance 1 gets no offset.
 SimDay simulatedDay(uint64_t nowMs, uint64_t dayLengthMs, uint8_t instance) {
     if (dayLengthMs == 0) {
         return {};  // midnight forever: no curve, no yield, lifetime total left at its start
     }
     const uint64_t offset = (instance > 0 ? instance - 1u : 0u) * (dayLengthMs / 32ULL);
-    // Half a cycle forward, rather than folding the phase afterwards. Both express the same
-    // midday origin, but shifting the input is what lets the day count and the phase fall out
-    // of one division and therefore agree at the rollover.
+    // Half a cycle forward, rather than folding the phase afterwards, so the day count and the
+    // phase fall out of one division and agree at the rollover.
     const uint64_t t = nowMs + offset + dayLengthMs / 2;
     return {t / dayLengthMs, static_cast<double>(t % dayLengthMs) / static_cast<double>(dayLengthMs)};
 }
@@ -93,13 +76,10 @@ double solarFraction(double phase) {
 }
 
 /// Energy generated since the simulated midnight -- the INTEGRAL of the curve above, not a
-/// scaled copy of it.
-///
-/// This used to be `12.5 * fraction`, which meant "today" climbed until midday and then fell
-/// back to zero by sunset. A daily counter that decreases is not merely a wrong number, it is a
-/// different kind of number: every consumer downstream treats a drop as a meter reset, Home
-/// Assistant's `total_increasing` classes included. Because it is the integral, its slope is
-/// the instantaneous power -- so the two channels now describe the same inverter.
+/// scaled copy of it. A daily counter must never decrease: every consumer downstream treats a
+/// drop as a meter reset, Home Assistant's `total_increasing` classes included. Being the
+/// integral, its slope is the instantaneous power, so the two channels describe the same
+/// inverter.
 double energyToday(double phase) {
     if (phase <= 0.25) {
         return 0.0;  // between midnight and sunrise the new day has produced nothing yet
@@ -114,9 +94,8 @@ double energyToday(double phase) {
 /// Lifetime yield: a fixed starting point plus every day behind us plus today's progress.
 ///
 /// Continuous across midnight by construction -- `completed` gains the day at the same instant
-/// `energyToday` drops it -- which is the property that makes it safe to hand to a counter that
-/// may never go backwards. It was a hardcoded 24680 that never moved at all, so nothing
-/// downstream that accumulates or rate-limits on this channel was ever exercised.
+/// `energyToday` drops it -- which makes it safe to hand to a counter that may never go
+/// backwards.
 double energyTotal(const SimDay& day) {
     return kInitialTotalKwh + static_cast<double>(day.completed) * kDailyYieldKwh
            + energyToday(day.phase);
@@ -145,12 +124,6 @@ DriverDescriptor makeDescriptor(bool writable) {
                               "How long one simulated sunrise-to-sunset cycle takes. Short by "
                               "default so a full curve is visible within minutes of booting.",
                               "10", {},
-                              // Bounded like every other numeric option. Its parser has the
-                              // same silent fallback the others had -- a non-positive or
-                              // garbage value keeps the default with no log line at all -- and
-                              // leaving the one driver everybody has compiled in unbounded
-                              // would make "the numeric driver options" a claim about most of
-                              // them.
                               1, 1440},
                  DriverOption{"unit_id", "Simulated unit",
                               "Which simulated inverter this is. Give each mock under Extra "
@@ -158,13 +131,9 @@ DriverDescriptor makeDescriptor(bool writable) {
                               "staggers their solar curves so they do not all report the same "
                               "value at the same moment.",
                               "1", {}, 1, static_cast<long>(kMaxDevices)}};
-    // Named like the real drivers' address option, which buys two things: the settings page
-    // already warns when two devices share a `unit_id`, and DiscoveryCandidate::address() has
-    // something to report.
-    //
-    // Safe despite the note in discovery_engine.h about a sweep turning one address assignment
-    // into nine: the engine skips every driver with supportsAutoDetection false, and this is
-    // the driver that comment names. The sweep can never reach it.
+    // Named like the real drivers' address option, so the settings page warns when two devices
+    // share a `unit_id`. The discovery sweep never reaches it: the engine skips every driver
+    // with supportsAutoDetection false.
     x.addressOptionKey = "unit_id";
     return x;
 }
@@ -172,10 +141,9 @@ DriverDescriptor makeDescriptor(bool writable) {
 }  // namespace
 
 std::string mockSerialNumber(uint8_t instance) {
-    // Ten digits, zero-padded: instance 1 comes out as "MOCK-0000000001", exactly the constant
-    // every mock reported before it could be told apart. An existing single-mock install
-    // therefore keeps its device id -- and with it its REST path, its MQTT topic subtree and
-    // its Home Assistant entities -- across this change, with no retained topics orphaned.
+    // Ten digits, zero-padded: instance 1 comes out as "MOCK-0000000001", the serial a lone
+    // mock has always had, so its device id, REST path, MQTT topic subtree and Home Assistant
+    // entities stay the same.
     char buf[32];
     std::snprintf(buf, sizeof(buf), "MOCK-%010u", static_cast<unsigned>(instance));
     return buf;
@@ -194,9 +162,7 @@ const DriverDescriptor& writableDescriptor() {
 MockOptions optionsFrom(const heliograph::DriverOptions& values, bool writable) {
     MockOptions out;
     out.writable = writable;
-    // The 1-1440 range comes from the descriptor row, which is where it was declared and never
-    // enforced: this parser only checked `> 0`, so the one driver everybody has compiled in was
-    // the one whose declared bound meant nothing.
+    // The 1-1440 range is the one declared in the descriptor row.
     const DriverDescriptor& d = writable ? writableDescriptor() : readOnlyDescriptor();
     long minutes = 0;
     if (d.numericOption(values, "day_length_minutes", minutes)) {
@@ -212,8 +178,7 @@ MockOptions optionsFrom(const heliograph::DriverOptions& values, bool writable) 
     } else {
         // Warned about rather than silently defaulted: this option decides the device's
         // IDENTITY, so falling back to 1 on a typo hands the second mock the first one's id
-        // and it disappears at boot as a duplicate -- which is the exact failure this option
-        // was added to remove.
+        // and it disappears at boot as a duplicate.
         log::warn("MOCK unit_id '%s' invalid, using %u",
                   d.optionOr(values, "unit_id").c_str(), static_cast<unsigned>(out.instance));
     }
@@ -228,10 +193,8 @@ MockDriver::MockDriver(ClockFn clock, MockOptions options)
     identity_.firmwareVersion = "1.0.0";
     identity_.protocolName    = "none (simulated)";
     identity_.driverId        = options.writable ? "mock_inverter_writable" : "mock_inverter";
-    // Set as well as the serial, not instead of it. deviceId() prefers the serial, so this
-    // changes nothing today -- but instanceKey is what identifies a device before its first
-    // poll, and leaving it empty here would make the mock the one driver that behaves
-    // differently at exactly the moment the store keys are minted.
+    // Set as well as the serial: deviceId() prefers the serial, but instanceKey is what
+    // identifies a device before its first poll, when the store keys are minted.
     identity_.instanceKey     = std::to_string(static_cast<unsigned>(options.instance));
 
     capabilities_.addRead(InverterCapability::ReadAcPower);
@@ -301,9 +264,8 @@ PollResult MockDriver::poll(DeviceState& state) {
     m.declare(measurement_id::kEnergyTotal, MeasurementType::Energy, Unit::KilowattHour, "Total Energy");
     m.declare(measurement_id::kTemperature, MeasurementType::Temperature, Unit::Celsius, "Temperature");
 
-    // Static tables, not per-poll `"..." + std::to_string(i)`: the ids and names are fixed, so
-    // building them fresh every poll only churned the heap. The phase
-    // number stays in the display name -- Home Assistant builds the entity id from it, and
+    // Static tables rather than strings built per poll, to keep the heap out of the poll. The
+    // phase number stays in the display name -- Home Assistant builds the entity id from it, and
     // three entities called "Phase Voltage" would collide into _2/_3.
     static const char* kPhaseVoltage[] = {measurement_id::kAcL1Voltage,
                                           measurement_id::kAcL2Voltage,
@@ -352,9 +314,6 @@ PollResult MockDriver::poll(DeviceState& state) {
         m.set(kMpptP[i], power, ts);
     }
 
-    // Constants, not string literals -- same channels as before. An id written out by hand is
-    // invisible to anything that enumerates the vocabulary, which is how these four ended up
-    // announceable but not clearable.
     m.declare(measurement_id::kBatterySoc, MeasurementType::Ratio, Unit::Percent, "Battery SoC");
     m.declare(measurement_id::kBatteryVoltage, MeasurementType::Voltage, Unit::Volt,
               "Battery Voltage");
@@ -362,20 +321,13 @@ PollResult MockDriver::poll(DeviceState& state) {
               "Battery Charge Power");
     m.declare(measurement_id::kBatteryDischargePower, MeasurementType::Power, Unit::Watt,
               "Battery Discharge Power");
-    // The combined channel as well as the two rails. measurement.h asks a driver that reads
-    // them separately to publish this one too, and the only driver that reads them separately
-    // was the one ignoring that -- so the sign convention itself went untested, and everything
-    // keyed on battery.power (the dashboard's charge/discharge column, the Home Assistant
-    // entity, the MQTT topic) had nothing to show on the one device anybody can run without
-    // hardware. Modbus TCP is the exception: its map carries the two rails at 304/306 and has
-    // no register for the combined value, so that output is unchanged by this.
+    // The combined channel as well as the two rails: measurement.h asks a driver that reads
+    // them separately to publish this one too, and it is what the dashboard, the Home Assistant
+    // entity and the MQTT topic key on. Modbus TCP carries only the two rails (304/306).
     m.declare(measurement_id::kBatteryPower, MeasurementType::Power, Unit::Watt, "Battery Power");
     const double soc = 40.0 + 40.0 * fraction;
-    // `<= 0.0` rather than `== 0.0` only to avoid resting on an exact float compare; it does
-    // NOT change which samples count as night, since both forms are true at exactly zero.
-    // Sunrise, where the sine is a genuine zero in daylight, therefore still reads as night for
-    // the one sample that lands on it -- harmless in a simulation, and cheaper to say than to
-    // carry a phase check down here for.
+    // A sample landing exactly on sunrise, where the sine is zero, reads as night: harmless in
+    // a simulation.
     const double chargeW    = fraction > 0.3 ? 1000.0 : 0.0;
     const double dischargeW = fraction <= 0.0 ? 400.0 : 0.0;
     m.set(measurement_id::kBatterySoc, soc, ts);

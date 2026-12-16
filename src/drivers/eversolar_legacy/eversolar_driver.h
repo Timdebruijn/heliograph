@@ -18,9 +18,8 @@
 
 namespace heliograph::eversolar {
 
-// The AA55 framing this driver was born with now lives in protocols/pmu (hoisted
-// when SolaX X1 turned out to speak the same family protocol). EverSolar is the founding
-// member, so its code keeps using the names unqualified.
+// The AA55 framing lives in protocols/pmu, shared with the SolaX X1 driver; this driver uses
+// the names unqualified.
 using namespace ::heliograph::pmu;
 
 const DriverDescriptor& descriptor();
@@ -50,10 +49,10 @@ public:
     DeviceIdentity          identity() const override;
     InverterCapabilities    capabilities() const override;
 
-    /// Always Unsupported: not implemented, see the control plan named in
-    /// docs/eversolar-protocol.md. Control codes 0x12 (WRITE) and 0x13 (EXECUTE) exist in the
-    /// protocol -- the vendor document lists write functions, only the community reference
-    /// leaves them empty -- so this is a choice, not a property of the protocol.
+    /// Always Unsupported: not implemented, see docs/eversolar-control-plan-2026-11-17.md.
+    /// Control codes 0x12 (WRITE) and 0x13 (EXECUTE) exist in the protocol -- the vendor
+    /// document lists write functions, only the community reference leaves them empty -- so
+    /// this is a choice, not a property of the protocol.
     CommandResult execute(const InverterCommand& command) override;
 
     /// Four READ queries (11 00, 11 01, 11 04, 11 42), raw bytes only. The payload formats are
@@ -62,8 +61,9 @@ public:
     std::vector<DiagnosticQuery> diagnosticQueries() const override;
     DiagnosticQueryResult        runDiagnosticQuery(const std::string& name) override;
 
-    /// Raw frames kept because the unit's fault state moved: the status word entering anything
-    /// but a normal mode, the error words changing, and the baseline they are compared with.
+    /// Raw frames kept because the unit's fault state moved: the status word entering or
+    /// leaving a mode other than 0 and 1, the error words changing, and the baseline they are
+    /// compared with.
     /// Produced by normal-info polls only. See trackFaultState() for the exact rules.
     std::vector<FaultRecord> takeFaultRecords() override;
 
@@ -83,9 +83,9 @@ private:
     /// and any echo of our own transmission.
     ///
     /// `altSource`: a second source address to accept. The registration broadcasts need it: a
-    /// real TL3000-20 answers the offline query from 00 00 -- it has no address yet, which is
-    /// the whole point of the exchange -- while the constructed fixtures assumed 00 <assigned>.
-    /// Verified on hardware. Addressed queries pass nullptr and stay strict.
+    /// real TL3000-20 answers the offline query from 00 00 -- it has no address yet -- while the
+    /// constructed fixtures assumed 00 <assigned>. Verified on hardware. Addressed queries pass
+    /// nullptr and stay strict.
     TransactResult transact(CommandCode command, Address destination, const uint8_t* data,
                             size_t dataLen, Address expectedSource, uint8_t* payloadOut,
                             size_t payloadCapacity, size_t& payloadLen,
@@ -110,8 +110,7 @@ private:
     /// retry. Only true on a COLD start (bridge boot / discovery), where the inverter may still
     /// hold an address from before and would ignore an offline query forever. During normal
     /// polling it is false: RE_REGISTER knocks a working inverter out of registration, and
-    /// sending it every recovery cycle is what left the bridge stuck through sunrise.
-    /// A returned, address-less inverter answers the plain offline query anyway.
+    /// a returned, address-less inverter answers the plain offline query anyway.
     bool registerDevice(ProbeResult* probeOut, bool allowReRegister);
 
     void declareChannels(bool dualString);
@@ -159,15 +158,14 @@ private:
     std::vector<FaultRecord> faultRecords_;
     static constexpr size_t  kMaxPendingFaultRecords = 4;
 
-    /// Bumped by pmu::transact, which does the counting because it is where the failures are
-    /// seen -- a single exchange can meet several bad frames.
+    /// Counted by pmu::transact, where the failures are seen (a single exchange can meet
+    /// several bad frames); poll() adds a payload it cannot decode.
     pmu::Tally tally_;
 
 public:
     BusErrorCounts busErrors() const override {
-        // Field by field, not brace-init. Tally and BusErrorCounts happen to agree on order
-        // today; a positional copy would swap two counters silently the day one of them gains
-        // a field, and nothing that reads these numbers would look wrong -- only be wrong.
+        // Field by field, not brace-init: Tally and BusErrorCounts declare their fields in a
+        // different order, so a positional copy would swap two counters silently.
         BusErrorCounts out;
         out.checksumErrors = tally_.checksumErrors;
         out.timeouts       = tally_.timeouts;

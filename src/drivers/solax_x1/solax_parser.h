@@ -6,9 +6,9 @@
 // Protocol knowledge is derived from syssi/esphome-solax-x1-mini (Apache-2.0, hardware-
 // tested against X1 Mini G1/G2/G3) and the official "SolaxPower Single Phase External
 // Communication Protocol X1 Series V1.2" document. No code was copied; the decoding was
-// re-implemented. STATUS: transcribed, NOT yet confirmed against a real X1 Mini by this
-// project -- an X1-1.1-S-D bring-up session is planned. Endianness of the two 32-bit
-// fields is the least certain part (see the notes at each field).
+// re-implemented. STATUS: transcribed, NOT confirmed against a real X1 Mini by this project
+// (the one attempt, an X1-1.1-S-D on 2026-07-23, received no bytes). Endianness of the two
+// 32-bit fields is the least certain part (see the notes at each field).
 
 #pragma once
 
@@ -20,8 +20,7 @@
 
 namespace heliograph::solax {
 
-// Framing is shared PMU; the names are used unqualified here just as the other family
-// driver does.
+// Framing is shared PMU; the names are used unqualified, as in the EverSolar driver.
 using namespace ::heliograph::pmu;
 
 /// Status report payload lengths seen per hardware generation (reference implementation):
@@ -41,7 +40,7 @@ inline constexpr size_t kDeviceInfoBytes = 58;
 ///
 /// The grid/PV fault-threshold words (offsets 32-44) are deliberately not exposed: they
 /// describe protection limits, not measurements, and their meaning per generation is
-/// unverified. They stay visible in the TRACE payload dump for the bring-up session.
+/// unverified. They stay visible in the TRACE payload dump.
 struct StatusReport {
     double temperatureC   = 0.0;  ///< offset 0, int16, 1 °C
     double energyTodayKwh = 0.0;  ///< offset 2, u16, /10

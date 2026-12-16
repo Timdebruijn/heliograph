@@ -13,19 +13,18 @@
 
 namespace heliograph::eversolar {
 
-// Framing hoisted to protocols/pmu; see the note in eversolar_driver.h.
+// Framing lives in protocols/pmu.
 using namespace ::heliograph::pmu;
 
 /// Payload layout of QUERY_NORMAL_INFO (0x11 0x82).
 ///
 /// The reference implementation makes the user choose this in a config file. We derive it
-/// from the payload length instead: the two layouts differ in field *order*, so a wrong
-/// choice yields plausible-looking nonsense rather than an obvious failure.
+/// from the payload length instead: the layouts differ in field *order*, so a wrong choice
+/// yields plausible-looking nonsense rather than an obvious failure.
 ///
-/// UNPROVEN HYPOTHESIS: that single-string firmware sends 28 bytes and dual-string firmware
-/// sends 32. It follows from the reference's two 14- and 16-entry index maps, but the
-/// reference itself makes the layout a config option, which is weak evidence against the
-/// length being decisive. Use LayoutSelection to override if a real device disagrees.
+/// The 28- and 32-byte lengths follow from the reference's 14- and 16-entry index maps and
+/// were never seen on a device; the lengths real units send are below. Use LayoutSelection to
+/// override if a device contradicts the length.
 enum class NormalInfoLayout {
     SingleString,  ///< 14 words / 28 bytes
     DualString,    ///< 16 words / 32 bytes
@@ -33,8 +32,8 @@ enum class NormalInfoLayout {
 };
 
 /// How to pick the layout. Auto is correct for every device seen so far; the forced values
-/// exist so that a device contradicting the hypothesis above can still be read without a
-/// firmware change.
+/// exist so that a device contradicting the length rule can still be read without a firmware
+/// change.
 enum class LayoutSelection {
     Auto,
     ForceSingleString,
@@ -45,9 +44,9 @@ enum class LayoutSelection {
 inline constexpr size_t kNormalInfoSingleStringBytes = 28;
 inline constexpr size_t kNormalInfoDualStringBytes   = 32;
 /// A real TL3000-20 (single string) sends 44 bytes: the 14 single-string words followed by an
-/// 8-word tail. Captured 2026-07-19; this is what finally explains the reference making
-/// `strings` a config option -- it indexes words and ignores everything after, so payload
-/// length never was decisive. The tail of a healthy unit reads 0000 0000 FFFF 0000 0000 0000
+/// 8-word tail. Captured 2026-07-19. This explains why the reference makes `strings` a config
+/// option: it indexes words and ignores everything after, so payload length is not decisive
+/// for it. The tail of a healthy unit reads 0000 0000 FFFF 0000 0000 0000
 /// FF00 0000 (observed); NormalInfoTail below says what its words are believed to be.
 inline constexpr size_t kNormalInfoSingleStringExtendedBytes = 44;
 /// A Zeversolar 2000s sends 50 bytes in the dual-string word order (calibrated capture in the
@@ -78,9 +77,8 @@ struct NormalInfoTail {
 
 /// Decoded measurements, already scaled to their physical units.
 ///
-/// Fields the protocol does not carry are absent rather than zero. `impedanceRaw` and the
-/// NA_* words are deliberately not exposed as measurements: their unit and scale are unknown
-/// (see docs/eversolar-protocol.md), and publishing them as zero would be wrong.
+/// `impedanceRaw` and the NA_* words are deliberately not exposed as measurements: their unit
+/// and scale are unknown (see docs/eversolar-protocol.md).
 struct NormalInfo {
     NormalInfoLayout layout = NormalInfoLayout::SingleString;
 
@@ -166,28 +164,28 @@ bool parseInverterId(const uint8_t* data, size_t len, std::string& out);
 /// OP_MODE code -> meaning, or "" for a code with neither an observation nor a vendor
 /// documentation behind it (the caller then presents "Unknown (n)").
 ///
-/// 2 and 3 are DOCUMENTED, NOT YET OBSERVED: the vendor protocol's operating-mode table lists
-/// them as Fault and Permanent fault, and no frame from a faulted unit has been captured. The
-/// first one that is will move them to observed. 0 and 1 are observed; each entry here is one
-/// or the other, and the evidence for the observed ones is:
+/// 0 and 1 are observed:
 ///   1 = grid-connected/producing. Two independent sources: our own capture (2026-07-19,
 ///       code 1 throughout grid-tied production on a TL3000-20) and the calibrated
 ///       Zeversolar 2000s capture in ha-zeversolar-modbus.
-///   0 = standby, answering but not feeding. Four independent events in the HA history:
+///   0 = standby, answering but not feeding. Five independent events in the HA history:
 ///       dusk 2026-07-19 22:20, 2026-07-20 22:30, 2026-07-21 22:27 (each: code 0 for the
-///       last minute(s) before the inverter powers off), and dawn 2026-07-22 06:01 (code 0
-///       for four minutes, then code 1 as production started).
+///       last minute(s) before the inverter powers off), dawn 2026-07-22 06:01 (code 0
+///       for four minutes, then code 1 as production started) and dawn 2026-07-26 06:20
+///       (about five minutes of code 0, then code 1).
+/// 2 and 3 are DOCUMENTED, NOT YET OBSERVED: the vendor protocol's operating-mode table lists
+/// them as Fault and Permanent fault, and no frame from a faulted unit has been captured.
 const char* opModeText(uint16_t code);
 
 /// Picks the bare model out of a raw inverter-id string, or "" when it cannot.
 ///
 /// A real TL3000-20 sends (captured 2026-07-19, space-padded fields):
 ///   "1  3000E1.00   TL3000-20    Ever-Solar      XH300060115506193600V610-01023-06"
-/// Using that whole string as the model made every Home Assistant name unreadable. The field
-/// ORDER is a single-sample observation, so this does not parse by position: it splits on runs
-/// of two or more spaces and anchors on the one field we know independently -- the
-/// manufacturer name -- taking the field directly before it as the model. No anchor match, no
-/// claim: the caller keeps the raw string.
+/// The whole string is unusable as a model name (it made every Home Assistant entity id
+/// unreadable). The field ORDER is a single-sample observation, so this does not parse by
+/// position: it splits on runs of two or more spaces and anchors on the one field we know
+/// independently -- the manufacturer name -- taking the field directly before it as the model.
+/// No anchor match, no claim: the caller keeps the raw string.
 std::string modelFromIdString(const std::string& idString, const std::string& manufacturer);
 
 }  // namespace heliograph::eversolar

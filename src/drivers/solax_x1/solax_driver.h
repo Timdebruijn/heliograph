@@ -5,16 +5,16 @@
 // through the separate meter-emulation mode of the inverter, never through this driver.
 //
 // Modeled on the EverSolar driver -- same framing (protocols/pmu), same registration
-// discipline hardened by the EverSolar sunrise incident: register once, keep the
-// registration through timeouts, recover with non-disruptive probes. One deliberate
-// difference: no RE_REGISTER broadcast, ever. The reference implementation
-// (syssi/esphome-solax-x1-mini) never sends it, and we do not need it either -- the address
-// WE assign is deterministic, so a cold start against an inverter that kept its address is
-// resolved by simply querying that address directly.
+// discipline: register once, keep the registration through timeouts, recover with
+// non-disruptive probes. One deliberate difference: no RE_REGISTER broadcast, ever. The
+// reference implementation (syssi/esphome-solax-x1-mini) never sends it, and the address WE
+// assign is deterministic, so a cold start against an inverter that kept its address is
+// resolved by querying that address directly.
 //
 // STATUS: Experimental, transcribed from the reference implementation and the official X1
-// protocol document; NOT yet confirmed against a real X1 Mini. First hardware target:
-// an X1-1.1-S-D. See solax_parser.h for the payload provenance.
+// protocol document; NOT confirmed against a real X1 Mini. The one hardware attempt (an
+// X1-1.1-S-D, 2026-07-23) received no bytes; see docs/solax-x1-protocol.md. See solax_parser.h
+// for the payload provenance.
 
 #pragma once
 
@@ -65,7 +65,8 @@ private:
                             uint8_t* payloadOut, size_t payloadCapacity, size_t& payloadLen,
                             const Address* altSource = nullptr);
 
-    /// Offline query -> assign 0x0A -> ACK (or verify by query) -> read device info.
+    /// Offline query -> assign the configured address -> ACK (or verify by query) -> read
+    /// device info.
     /// Non-disruptive: no broadcast exists in this driver at all.
     bool registerDevice(ProbeResult* probeOut);
 
@@ -93,13 +94,13 @@ private:
     /// has one; the payload carries two). See poll().
     bool pv2Declared_ = false;
 
-    /// Bumped by pmu::transact. See the note on the sibling driver's copy.
+    /// Counted by pmu::transact; poll() adds a payload it cannot decode.
     pmu::Tally tally_;
 
 public:
     BusErrorCounts busErrors() const override {
-        // Field by field, not brace-init: Tally and BusErrorCounts agree on order today, and
-        // a positional copy would swap two counters silently if either ever gained a field.
+        // Field by field, not brace-init: Tally and BusErrorCounts declare their fields in a
+        // different order, so a positional copy would swap two counters silently.
         BusErrorCounts out;
         out.checksumErrors = tally_.checksumErrors;
         out.timeouts       = tally_.timeouts;

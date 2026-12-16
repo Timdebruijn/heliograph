@@ -29,10 +29,9 @@ size_t formatRegisterLine(char* out, size_t outSize, uint8_t unitId, RegSpace sp
     size_t pos = static_cast<size_t>(prefix);
 
     for (size_t i = 0; i < count; ++i) {
-        // snprintf returns what it WOULD have written, not what it did, so `pos` can run past
-        // the buffer -- and then `outSize - pos` underflows to a huge size_t and becomes the
-        // next call's buffer size. Stopping while pos is still inside the buffer makes that
-        // subtraction unconditionally safe.
+        // snprintf returns what it WOULD have written, so `pos` can run past the buffer and
+        // `outSize - pos` would underflow. Stopping while pos is inside the buffer keeps that
+        // subtraction safe.
         if (pos >= outSize) {
             return i;
         }
@@ -42,9 +41,8 @@ size_t formatRegisterLine(char* out, size_t outSize, uint8_t unitId, RegSpace sp
             return i;  // keep pos non-negative; the registers before this one are intact
         }
         if (static_cast<size_t>(written) >= outSize - pos) {
-            // Truncated: snprintf NUL-terminated what fitted, but a half-written register is a
-            // lie in a dump that gets read against a device. Cut the line back to the last whole
-            // one and report how many that was.
+            // Truncated: cut the line back to the last whole register, because a half-written
+            // one is misleading in a dump that gets read against a device.
             out[pos] = '\0';
             return i;
         }
