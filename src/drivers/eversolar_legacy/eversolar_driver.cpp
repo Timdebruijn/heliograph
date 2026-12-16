@@ -100,7 +100,7 @@ bool EversolarDriver::begin(Transport& transport) {
     //
     // RE_REGISTER tells EVERY inverter on the line to forget its address, so an unconditional
     // broadcast here made a second instance's startup de-register the first, already-polling
-    // one (#63). It is a BUS operation, not a device one -- the reference implementation calls
+    // one. It is a BUS operation, not a device one -- the reference implementation calls
     // it once from inverter_connect() and never again (eversolar.pl:822).
     //
     // Derived from the address rather than configured, so there is no extra knob to get wrong
@@ -199,7 +199,7 @@ bool EversolarDriver::registerDevice(ProbeResult* probeOut, bool allowReRegister
     size_t  payloadLen = 0;
 
     // 1. Ask any unregistered inverter to announce its serial number. A real TL3000-20
-    // answers from 00 00 (it has no address yet; hardware, 2026-07-19); 00 <assigned> stays
+    // answers from 00 00 (it has no address yet; hardware); 00 <assigned> stays
     // accepted in case other firmware follows the old fixture hypothesis.
     const Address assigned = inverterAddress(address_);
     auto r = transact(cmd::kOfflineQuery, kBroadcastAddress, nullptr, 0,
@@ -210,7 +210,7 @@ bool EversolarDriver::registerDevice(ProbeResult* probeOut, bool allowReRegister
         // an address across our reboot and would ignore offline queries forever, so broadcast
         // "forget your address" once and retry. During normal polling we must NOT do this --
         // it knocks a working inverter out, and a returned address-less inverter answers the
-        // plain query above anyway. See the header note and 2026-07-21.
+        // plain query above anyway. See the header note.
         if (!allowReRegister) {
             return false;
         }
@@ -357,7 +357,7 @@ PollResult EversolarDriver::poll(DeviceState& state) {
     if (transport_ == nullptr) {
         return PollResult::TransportError;
     }
-    // Registration is established once and then KEPT. The morning failure mode (2026-07-21) was
+    // Registration is established once and then KEPT. The morning failure mode was
     // the opposite: a run of timeouts dropped the registration, the next poll re-registered
     // with a RE_REGISTER broadcast, and the measurement query fired in the same breath -- so
     // every query landed right after a fresh registration and the inverter, which flickers on

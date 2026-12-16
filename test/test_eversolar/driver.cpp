@@ -133,7 +133,7 @@ static void test_begin_broadcasts_re_register() {
     }
 }
 
-/// The property that makes a second inverter possible at all (#63, #82).
+/// The property that makes a second inverter possible at all.
 ///
 /// RE_REGISTER tells EVERY inverter on the line to forget its address. It is a bus operation,
 /// not a device one, so only the instance holding the first address may send it -- otherwise
@@ -283,8 +283,8 @@ static void test_a_zeversolar_id_string_yields_the_bare_model() {
 }
 
 static void test_frames_after_the_re_register_burst_keep_a_second_apart() {
-    // A Zeversolar ignores a request that follows our previous frame too closely (hardware,
-    // 2026-10-20). Only the RE_REGISTER repeats themselves go out back to back.
+    // A Zeversolar ignores a request that follows our previous frame too closely. Only the
+    // RE_REGISTER repeats themselves go out back to back.
     Rig r;
     r.transport.msPerRead = 50;
     std::vector<uint64_t> sentAt;
@@ -397,7 +397,7 @@ static void test_the_phase_count_follows_the_payload_back_down() {
 }
 
 static void test_one_missed_reply_does_not_drop_the_registration() {
-    // Seen live (2026-07-19 12:48): one lost QUERY_NORMAL_INFO reply made the driver forget
+    // Seen live: one lost QUERY_NORMAL_INFO reply made the driver forget
     // its registration and fall back to the offline query -- which a still-registered
     // inverter ignores by design. One dropped frame on a real bus must cost one poll,
     // not the whole session.
@@ -537,7 +537,7 @@ static void test_status_text_does_not_invent_a_meaning() {
     DeviceState state;
     r.poll(state);
 
-    // Code 1 is the exception with a *measured* meaning (our 2026-07-19 capture during
+    // Code 1 is the exception with a *measured* meaning (our capture during
     // grid-tied production + the ha-zeversolar-modbus calibration agree). The rest of the
     // OP_MODE space stays undocumented, and naming any other code would be a fabrication --
     // covered by test_unknown_status_codes_stay_unknown below.
@@ -547,8 +547,8 @@ static void test_status_text_does_not_invent_a_meaning() {
 }
 
 static void test_op_mode_zero_is_standby() {
-    // OP_MODE 0's meaning is now OBSERVED, four independent events in the HA history
-    // (2026-07-19/20/21 dusk, 2026-07-22 dawn): the inverter answers with code 0 for a few
+    // OP_MODE 0's meaning is now OBSERVED, four independent events in the HA history:
+    // the inverter answers with code 0 for a few
     // minutes around shutdown and startup, while producing nothing, then flips to/from
     // code 1. That is standby, not an unknown.
     Rig r;
@@ -953,8 +953,8 @@ static void test_reply_of_wrong_length_is_an_invalid_frame() {
 
 static void test_a_run_of_timeouts_keeps_the_registration_and_never_broadcasts() {
     // Superseded contract: the driver used to drop the registration after three timeouts and
-    // re-register with a RE_REGISTER broadcast. On real hardware that looped through sunrise
-    // (2026-07-21): the inverter flickers on and off at its start threshold, and every
+    // re-register with a RE_REGISTER broadcast. On real hardware that looped through sunrise:
+    // the inverter flickers on and off at its start threshold, and every
     // measurement query then landed right after a fresh registration, which it ignored. The
     // reference logger keeps the registration and polls patiently; so do we now.
     Rig r;
@@ -981,7 +981,7 @@ static void test_a_run_of_timeouts_keeps_the_registration_and_never_broadcasts()
 
 static void test_a_sustained_noise_trickle_hits_the_transaction_deadline() {
     // A line that never falls silent and never forms a valid frame must not hold the bus
-    // forever. Without the deadline this loops until the watchdog reboots (review, 2026-07-20).
+    // forever. Without the deadline this loops until the watchdog reboots.
     MockTransport transport;
     transport.infiniteNoise = true;   // read() always returns a byte, never a frame
     transport.msPerRead     = 100;    // each read advances the sim clock 100 ms

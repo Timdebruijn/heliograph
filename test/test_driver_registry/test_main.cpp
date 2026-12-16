@@ -130,7 +130,7 @@ static void test_eversolar_descriptor_states_the_truth() {
     TEST_ASSERT_FALSE(d->supportsWrite);  // the protocol defines no write operation
     TEST_ASSERT_TRUE(d->supportsRead);
     TEST_ASSERT_TRUE(d->supportsAutoDetection);
-    // Stable since 2026-07-29: eight clean unassisted sunrises on the production bridge, which
+    // Stable: eight clean unassisted sunrises on the production bridge, which
     // is the only way the recovery path can be observed -- see the descriptor for the count and
     // what the level still does not claim.
     TEST_ASSERT_EQUAL(DriverSupportLevel::Stable, d->supportLevel);
@@ -251,7 +251,7 @@ static void test_driver_ids_are_stable_strings() {
 }
 
 // The config stores driver options (unit_id, profile, layout) and the API validates them --
-// but until the 2026-07-21 discovery review they never reached the driver: create() called
+// but they used to never reach the driver: create() called
 // the factory with the transport only, so every driver ran on factory defaults and a
 // configured unit_id was silently ignored. This pins the wiring end to end: an option set
 // on create() must change what goes onto the bus.

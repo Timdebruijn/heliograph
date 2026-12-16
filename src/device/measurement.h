@@ -104,7 +104,7 @@ inline constexpr const char* kAcL1Current    = "ac.phase_l1.current";
 inline constexpr const char* kAcL1Power      = "ac.phase_l1.power";
 // L2/L3 exist as constants because three-phase drivers already publish them: a canonical id
 // that only lives as a string literal inside a driver cannot be enumerated, and so cannot be
-// cleared when the device that published it goes away (review, 2026-07-26).
+// cleared when the device that published it goes away.
 inline constexpr const char* kAcL2Voltage    = "ac.phase_l2.voltage";
 inline constexpr const char* kAcL2Current    = "ac.phase_l2.current";
 inline constexpr const char* kAcL2Power      = "ac.phase_l2.power";
@@ -155,7 +155,7 @@ inline constexpr const char* kBatteryEnergyDischarged = "battery.energy_discharg
 /// The raw rails, for a device that reads them separately and a consumer that wants them apart:
 /// the Modbus TCP register map has held registers for both since it was written. They exist as
 /// constants because ids that live only as string literals cannot be enumerated -- and an id
-/// that cannot be enumerated is an entity that can never be cleared (review, 2026-07-26).
+/// that cannot be enumerated is an entity that can never be cleared.
 inline constexpr const char* kBatteryChargePower    = "battery.charge_power";
 inline constexpr const char* kBatteryDischargePower = "battery.discharge_power";
 /// One battery input of an inverter that has more than one (#242). Some three-phase hybrids

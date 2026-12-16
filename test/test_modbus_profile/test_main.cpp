@@ -565,7 +565,7 @@ static void test_a_refused_block_outranks_a_timeout_in_the_outcome() {
 // built on those would drown. Until this was fixed the codec folded CRC into a generic protocol
 // error and the driver reported InvalidFrame, making PollResult::ChecksumError structurally
 // unreachable on a Modbus bus: the counter existed, the metric existed, the alert existed, and
-// nothing could ever raise it (review, 2026-07-25).
+// nothing could ever raise it.
 static void test_a_corrupt_reply_is_reported_as_a_checksum_error() {
     MockTransport transport;
     transport.setResponder([](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
@@ -727,7 +727,7 @@ static void test_an_intact_reply_from_another_unit_is_not_a_checksum_error() {
 
 static void test_a_sustained_noise_trickle_hits_the_transaction_deadline() {
     // Same bound as the eversolar driver: a line that never completes a frame must not hold
-    // the bus indefinitely (review, 2026-07-20).
+    // the bus indefinitely.
     MockTransport transport;
     transport.infiniteNoise = true;
     transport.msPerRead     = 100;
@@ -758,7 +758,7 @@ static void test_execute_is_unsupported_read_only() {
 // begin() must configure the UART for this driver's protocol, exactly as the EverSolar
 // driver does. Without it, a boot that goes straight into this driver (no discovery
 // run first, which is every reboot after the driver is selected) polls an unconfigured
-// UART and hears silence forever. Found in the 2026-07-21 discovery review.
+// UART and hears silence forever.
 static void test_begin_configures_the_serial_line() {
     MockTransport transport;
     ModbusProfileDriver driver(transport);
@@ -2207,7 +2207,7 @@ static void test_an_unverified_row_is_neither_advertised_nor_executed() {
     // leaves it dangling the moment the full expression ends -- the assertion below then read
     // freed stack, which happens to still hold the right answer often enough to pass. Caught by
     // -Wdangling-gsl in the native build, where a second incremental `pio test` had been hiding
-    // it (audit, 2026-07-29).
+    // it.
     const InverterCapabilities caps = driver.capabilities();
     TEST_ASSERT_FALSE(caps.canWrite(InverterCapability::SetActivePowerLimit));
     TEST_ASSERT_FALSE(

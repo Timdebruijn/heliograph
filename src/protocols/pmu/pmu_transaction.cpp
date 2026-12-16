@@ -30,7 +30,7 @@ TransactStatus transact(Transport& transport, const Exchange& exchange, uint8_t*
     if (transport.write(exchange.request, exchange.requestLen) != exchange.requestLen) {
         // The one terminal state before the traceOutcome scaffolding exists. Left silent it
         // would be the only failure without a trace -- the exact blind spot this logging is
-        // for (review, 2026-07-20).
+        // for.
         log::trace("RS485 tx failed: %u byte(s) not fully written",
                    static_cast<unsigned>(exchange.requestLen));
         return TransactStatus::TransportError;
@@ -42,7 +42,7 @@ TransactStatus transact(Transport& transport, const Exchange& exchange, uint8_t*
 
     // Tracing used to happen per read() in the transport, and a single reply arrives in ~40
     // one-byte chunks: one frame filled the entire log ring, so a captured failure showed a
-    // byte and a half of context (2026-07-20). One line per transaction instead -- and it
+    // byte and a half of context. One line per transaction instead -- and it
     // reports a REJECTED frame, which previously vanished into the "timeout" bucket and made
     // a talking inverter indistinguishable from a dead bus.
     size_t  received  = 0;  ///< bytes ever read in this transaction, before any are consumed
@@ -76,7 +76,7 @@ TransactStatus transact(Transport& transport, const Exchange& exchange, uint8_t*
         // Overall wall-clock bound on the whole exchange. Each read() renews its own 1 s
         // timeout, so a sustained trickle of bytes never trips the n==0 branch below and the
         // loop -- holding the bus lock -- could otherwise run unbounded until the watchdog
-        // reboots (review, 2026-07-20).
+        // reboots.
         if (transport.nowMs() >= deadline) {
             ++tally.timeouts;
             traceOutcome("transaction deadline exceeded");

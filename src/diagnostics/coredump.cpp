@@ -108,7 +108,7 @@ CoredumpSummary readCoredumpSummary() {
     //
     // Found on a real dump from a production bridge: cause 0, vaddr 0, and a fault PC inside
     // the chip's own ROM. An illegal instruction in Espressif's ROM is not a thing that
-    // happens; an abort walking out through the panic handler is (2026-07-28).
+    // happens; an abort walking out through the panic handler is.
     out.causeKnown = summary.ex_info.exc_cause != 0;
 
     // The faulting address only means something for a fault that HAS one. exc_vaddr is the

@@ -53,7 +53,7 @@ static void test_turning_modbus_off_leaves_mqtt_running_after_a_restart() {
         "modbus":{"enabled":false,"port":502,"unit_id":1},
         "polling":{"interval_seconds":30},
         "driver":{"id":"eversolar_legacy","options":{}},
-        "rs485":{"baud_rate":9600,"parity":"none"},)"  // section removed 0.4.14; an old
+        "rs485":{"baud_rate":9600,"parity":"none"},)"  // section no longer exists; an old
         // client still sending it must not break the PATCH
         R"(
         "security":{"admin_username":"admin"},
@@ -685,7 +685,7 @@ static void test_a_newer_version_is_refused_not_guessed_at() {
     TEST_ASSERT_EQUAL_STRING("untouched", c.bridgeName.c_str());
 }
 
-// The rollback-safety complement (review 2026-07-21): a FutureVersion config must not cost
+// The rollback-safety complement: a FutureVersion config must not cost
 // the device its network identity. After a rollback the OLDER binary reads a NEWER config;
 // refusing the whole document put the device in the setup AP at exactly the moment the
 // rollback safety net fired -- worse off than before the update. Credentials (WiFi + admin)
@@ -770,7 +770,7 @@ static void test_the_stored_blob_fits_nvs_comfortably() {
 
     // The property that actually matters: even everything-at-maximum leaves most of the entry
     // free, so the next field to be added is not a cliff. Measured 1822 of 3900 when static
-    // addressing was added (0.16.0); the assertion was half the cap, so it had room to drift and
+    // addressing was added; the assertion was half the cap, so it had room to drift and
     // still failed before anything was at risk. It tripped at 1972 when
     // control.inverter_writes_enabled was added (1928 before it, +44, most of it the JSON
     // nesting): raised to 2100, deliberately and with the numbers written down, like the
@@ -792,7 +792,7 @@ static void test_the_stored_blob_fits_nvs_comfortably() {
 /// Every save goes through serializeConfigForStorage first, so a configuration that reaches
 /// GET /api/v1/config or the answer to a PATCH measured at most kMaxStoredConfigBytes there.
 /// The two documents share config_sections::writeCommon and differ only in credentials against
-/// *_set flags. Measured 2026-11-23: the API view is 1 byte larger than the blob, 25 with
+/// *_set flags. Measured: the API view is 1 byte larger than the blob, 25 with
 /// reboot_required, when every credential is at its shortest. That is the case built here: a
 /// longer credential grows the blob and not the API view.
 ///
@@ -1582,7 +1582,7 @@ static void test_boot_is_confirmed_only_when_networked_and_settled() {
     TEST_ASSERT_TRUE(shouldConfirmHealthyBoot(true, kHealthyBootThresholdMs + 120000, false, false));
 }
 
-// The bounded offline fallback (review 2026-07-21): a healthy image behind a long router
+// The bounded offline fallback: a healthy image behind a long router
 // outage must not be silently rolled back by the next power blip. It confirms without WiFi
 // once it has BOTH been up for the long threshold AND proven it does its actual job (a
 // successful inverter poll). Either alone is not enough.

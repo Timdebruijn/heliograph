@@ -106,7 +106,7 @@ static void test_a_corrupt_frame_is_crc_not_timeout_and_not_protocol() {
     //
     // Crc used to be folded into Protocol, and the drivers mapped Protocol to InvalidFrame, so
     // PollResult::ChecksumError was structurally unreachable on a Modbus bus and the alert rule
-    // built on that counter could never fire (review, 2026-07-25).
+    // built on that counter could never fire.
     TEST_ASSERT_EQUAL(ReadStatus::Crc, r.status);
 }
 
@@ -166,7 +166,7 @@ static void test_a_request_larger_than_the_buffer_is_refused_before_the_bus() {
 // full count. Growatt's scratch is a member array (indeterminate on the first poll before it
 // was value-initialised) and SunSpec zero-fills, where a zero scale factor is legal; either
 // way the untouched tail would be decoded and published as genuine readings on a poll that
-// reports Ok. Found in review 2026-07-25.
+// reports Ok.
 static void test_a_reply_with_too_few_registers_is_refused() {
     MockTransport t;
     t.replyWith(goodReply(kUnit, kReadHoldingRegisters, {0x1111, 0x2222}));  // 2, not 4

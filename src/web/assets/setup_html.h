@@ -178,7 +178,7 @@ const esc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&a
 // btoa() silently emits LATIN-1 for exactly the range that matters here -- é, ë, ü, ö, ç. The
 // firmware compares against the bytes it stored from the setup POST, which are UTF-8, so those
 // passwords would never match and the owner would be locked out of their own recovery with
-// "password not accepted" (review, 2026-07-25).
+// "password not accepted".
 // Trimmed: Basic auth compares bytes, and this page is most often opened in a phone's
 // captive-portal browser, where a stray autocorrect space is easy and invisible.
 function basicAuthHeader(){

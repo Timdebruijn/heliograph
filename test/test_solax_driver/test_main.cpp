@@ -201,7 +201,7 @@ static void test_a_cold_boot_against_a_still_registered_inverter_needs_no_broadc
     TEST_ASSERT_EQUAL(static_cast<int>(PollResult::Ok), static_cast<int>(driver.poll(state)));
     TEST_ASSERT_TRUE(driver.registered());
     // This is the COMMON restart path and registration is sticky afterwards: the identity
-    // must be read here too, not only on a fresh registration (review, 2026-07-21).
+    // must be read here too, not only on a fresh registration.
     TEST_ASSERT_EQUAL_STRING("X1-1.1-S-D", state.identity.model.c_str());
     TEST_ASSERT_EQUAL_STRING("XM3B11ABCDEF", state.identity.serialNumber.c_str());
 }

@@ -116,8 +116,7 @@ static void test_rate_limit_throttles_on_but_never_off() {
 // A clock that jumps backwards must not refill the allowance. On unsigned types the naive
 // subtraction wraps into an enormous value that reads as "ages ago", so the throttle fails OPEN
 // -- and this controller is the one that already drives real contacts on hardware. No relay test
-// moved the clock at all before this one, which is how a half-applied clamp went unnoticed
-// (found in review, 2026-07-25).
+// moved the clock at all before this one, which is how a half-applied clamp went unnoticed.
 static void test_a_backwards_clock_does_not_refill_the_allowance() {
     RateLimitPolicy policy;
     policy.minIntervalMs = 1000;

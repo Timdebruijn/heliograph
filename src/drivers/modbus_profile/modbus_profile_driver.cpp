@@ -82,8 +82,8 @@ bool ModbusProfileDriver::begin(Transport& transport) {
     // Configure the line for this protocol, exactly as the EverSolar driver does. Without
     // this, a boot that goes straight into this driver -- every reboot once it is the
     // selected driver -- polls an unconfigured UART and hears silence forever; it only
-    // worked after a discovery run because probing happens to configure the transport
-    // (2026-07-21 discovery review). The profile's declared [serial] settings win when
+    // worked after a discovery run because probing happens to configure the transport.
+    // The profile's declared [serial] settings win when
     // present; the descriptor's first recommended profile is the fallback.
     if (options_.profile->hasSerial) {
         return transport.configure(options_.profile->serial);

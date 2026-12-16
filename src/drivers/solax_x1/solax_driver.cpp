@@ -124,8 +124,7 @@ bool SolaxDriver::registerDevice(ProbeResult* probeOut) {
             }
             // This is the COMMON restart path (the ESP reboots far more often than the
             // inverter loses power), and registration is sticky afterwards -- skipping the
-            // identity read here left model/serial empty for the whole session (review,
-            // 2026-07-21).
+            // identity read here left model/serial empty for the whole session.
             readDeviceInfo(probeOut);
             return true;
         }
@@ -244,7 +243,7 @@ PollResult SolaxDriver::poll(DeviceState& state) {
     if (transport_ == nullptr) {
         return PollResult::TransportError;
     }
-    // Registration discipline inherited from the sunrise incident (2026-07-21): establish
+    // Registration discipline inherited from the sunrise incident: establish
     // once, KEEP it through timeouts, recover with non-disruptive probes only.
     if (!registered_) {
         if (!registerDevice(nullptr)) {

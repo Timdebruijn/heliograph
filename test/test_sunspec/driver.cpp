@@ -319,7 +319,7 @@ static void test_a_device_without_the_marker_is_not_reported_as_a_timeout() {
 
 // The one symptom that indicts the cable. Everything used to collapse into Timeout, so a bus
 // with a bad ground was invisible in the counter the alerting rules key on -- and pointed the
-// field diagnosis at "the inverter is asleep" instead (review, 2026-07-25).
+// field diagnosis at "the inverter is asleep" instead.
 static void test_a_corrupt_reply_is_reported_as_a_checksum_error() {
     Rig r;
     buildTypical(r.device);
@@ -353,7 +353,7 @@ static void test_corruption_that_starts_mid_chain_is_still_a_checksum_error() {
 // The marker is there, so something SunSpec-shaped is on the bus, but the very first model
 // header is refused. Nothing gets mapped. The reason the walk stopped used to be discarded
 // here, so the caller's default won and this reported Timeout -- accusing the wiring of a
-// fault on a device that is demonstrably answering (review, 2026-07-25).
+// fault on a device that is demonstrably answering.
 static void test_a_marker_with_no_readable_models_is_not_reported_as_a_timeout() {
     Rig r;
     r.device.placeMarker();  // marker only; every later register earns an exception

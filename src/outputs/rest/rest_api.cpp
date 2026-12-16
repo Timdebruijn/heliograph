@@ -345,8 +345,8 @@ bool RestApi::begin() {
         const bool portal = context_.portalActive && context_.portalActive();
         // Stream straight from flash. The plain beginResponse(code, type, const char*) form
         // copies the whole page into a heap String on every load, competing with the
-        // MQTT/JSON/RS485 buffers under memory pressure -- 46 KB of it when that was found
-        // (review, 2026-07-21). The chunked filler serves it in place, no copy. Gzip has since
+        // MQTT/JSON/RS485 buffers under memory pressure -- 46 KB of it when that was found.
+        // The chunked filler serves it in place, no copy. Gzip has since
         // cut the page to 31 KB, which is still not a copy worth making on this heap.
         //
         // What ships is the gzipped page built by tools/build_web.py, not the authored header:
@@ -362,7 +362,7 @@ bool RestApi::begin() {
         // happens to hard-refresh (seen live: the freshly added update card stayed invisible).
         // no-cache means "revalidate", and the ETag is what makes revalidating cheap: without
         // one every reload pulled the whole 39 KB again over WiFi, measured at 1.7 s in a
-        // browser on the prod bridge (2026-11-05). The tag is a hash of these exact bytes, so
+        // browser on the prod bridge. The tag is a hash of these exact bytes, so
         // it moves with any change to the page and with the portal/dashboard switch.
         if (request->header("If-None-Match") == etag) {
             auto* notModified = request->beginResponse(304);
@@ -387,7 +387,7 @@ bool RestApi::begin() {
 
     // During setup: unauthenticated by necessity (no password exists yet on first boot).
     // Outside the portal: admin-only, so the settings page can offer the same network
-    // picker as the wizard (asked for on 2026-07-22) without exposing the neighbourhood's
+    // picker as the wizard without exposing the neighbourhood's
     // SSIDs to anyone on the LAN. Note the scan itself blocks the web task for a couple of
     // seconds and briefly takes the radio off-channel -- fine for a deliberate button press.
     g_server->on("/api/v1/wifi/scan", HTTP_GET,
@@ -426,7 +426,7 @@ bool RestApi::begin() {
             //
             // So the gate is "does a credential exist yet", not "is the portal up". On first boot
             // the password is empty and setup proceeds unauthenticated as before; afterwards the
-            // user knows the password they set (review, 2026-07-25).
+            // user knows the password they set.
             if (!context_.config->security.adminPassword.empty() && !authorised(request)) {
                 releaseBody();
                 return;  // authorised() stored the 401
@@ -493,7 +493,7 @@ bool RestApi::begin() {
             // A bridge with nothing polling is exactly when someone needs this payload: it is
             // the only place that says how many devices were CONFIGURED and why each one is
             // missing. Refusing it with 503 meant the whole UI fell back to "cannot reach the
-            // bridge" in the one case the diagnosis was already sitting in memory (review).
+            // bridge" in the one case the diagnosis was already sitting in memory.
             //
             // An empty DeviceState, not a fabricated one: every measurement is absent, online
             // and data_valid are false, and the bridge half of the payload is what carries the
@@ -518,7 +518,7 @@ bool RestApi::begin() {
         // `device` and `devices[0]` cannot contradict each other inside one response.
         //
         // The Dashboard and the header indicator are built from this and never from the first
-        // device alone (#38); walking the per-device routes instead would be 1+N requests a
+        // device alone; walking the per-device routes instead would be 1+N requests a
         // second on the board that is also driving the bus.
         std::vector<rest::DeviceSummary> fleet;
         fleet.reserve(ids.size());
@@ -775,7 +775,7 @@ bool RestApi::begin() {
                 // which the mock env does to every real driver -- and refusing on the stored value
                 // would make every unrelated setting unsaveable, recoverable only by a factory
                 // reset. That is the same lockout this batch exists to remove; found reviewing
-                // my own fix (2026-07-25).
+                // my own fix.
                 sendError(request, {400, "invalid_config",
                                     "driver.id: unknown driver '" + updated.driver.id + "'"});
                 return;
@@ -794,7 +794,7 @@ bool RestApi::begin() {
             // test asserting exactly that. So validating the merged list unconditionally meant a
             // stored value the firmware stopped accepting -- a numeric option that only gained
             // bounds this release -- refused every later PATCH, including ones touching nothing
-            // driver-related. Same rule as driver.id below, for the same reason (review).
+            // driver-related. Same rule as driver.id below, for the same reason.
             const bool extraDevicesChanged = updated.additionalDevices != before.additionalDevices;
             for (size_t i = 0; extraDevicesChanged && i < updated.additionalDevices.size(); ++i) {
                 const auto&             dev   = updated.additionalDevices[i];
@@ -1452,12 +1452,9 @@ bool RestApi::begin() {
         request->send(202, kJson, "{\"status\":\"accepted\"}");
     });
 
-    // AsyncURIMatcher::exact, for the third time in this file and for the third time after it
-    // went wrong: a bare string URI matches ^uri(/.*)?$, so this route answered /api/v1/capture,
-    // /api/v1/capture/driver and /api/v1/capture/anything-at-all -- always with the PASSIVE
-    // report. 0.26.0 shipped a driver capture that recorded correctly on the bus and could never
-    // be read back: the log said "6 frames (3 sent, 3 received), 198 bytes" while the endpoint
-    // said status "idle", no frames, and no sent/received fields at all.
+    // AsyncURIMatcher::exact: a bare string URI matches ^uri(/.*)?$, so without it this route
+    // would also answer /api/v1/capture/driver -- always with the PASSIVE report, hiding the
+    // driver capture behind it.
     //
     // The note above /api/v1/devices already told this story about a different route. Adding a
     // subpath under a bare-string route is the trap; making the parent exact is the fix.
@@ -1540,7 +1537,7 @@ bool RestApi::begin() {
             // with an empty or non-multipart body never runs the upload callback -- and therefore
             // never ran authorised() -- yet still lands here. Unguarded, that let anyone on the
             // LAN call end() on an admin's in-flight image: a failed verify destroys the update,
-            // and a complete one flips the boot partition and reboots (review, 2026-07-25).
+            // and a complete one flips the boot partition and reboots.
             if (!authorised(request)) {
                 return;  // authorised() stored the 401
             }
@@ -1610,7 +1607,7 @@ bool RestApi::begin() {
                 // A client that vanishes mid-upload (WiFi drop, phone sleep, closed tab)
                 // never delivers a final chunk; without this the update stayed `running`
                 // forever and every later OTA attempt got 409 until a manual reboot --
-                // silently defeating remote recovery (review, 2026-07-21). After a normal
+                // silently defeating remote recovery. After a normal
                 // completion the disconnect still fires, but running() is false by then
                 // and abort() is a no-op.
                 request->onDisconnect([] {

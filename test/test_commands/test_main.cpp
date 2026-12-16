@@ -946,7 +946,7 @@ static void test_parse_command_request_leaves_request_id_empty_when_omitted() {
 // kAutoRequestIdPrefix is reserved for submitCommand()'s own auto-generated ids (main.cpp) --
 // a caller that supplies one anyway must be refused, not silently accepted, or the two id
 // spaces could collide and CommandQueue::outcomeFor() would hand back the wrong request's
-// outcome (review, 2026-07-30).
+// outcome.
 static void test_parse_command_request_rejects_a_caller_id_using_the_reserved_prefix() {
     InverterCommand     out;
     CommandRequestError error;

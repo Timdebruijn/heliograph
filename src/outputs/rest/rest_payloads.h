@@ -84,7 +84,7 @@ struct DeviceSummary {
     /// The Modbus TCP unit id this device is served at, or 0 when Modbus is off or this device
     /// is past the end of the served run. Reported because otherwise the only way to learn it
     /// is to read modbus.unit_id, fetch the device list and count positions -- and on a bus of
-    /// identical inverters that is exactly the sum nobody wants to do twice (review).
+    /// identical inverters that is exactly the sum nobody wants to do twice.
     uint8_t     modbusUnitId = 0;
     bool        online    = false;
     bool        dataValid = false;
@@ -147,7 +147,7 @@ struct FleetTotals {
 
 /// Sums a fleet. Pure, so the status payload and the log heartbeat can agree by construction
 /// rather than by two people remembering the same rule -- the heartbeat used to describe the
-/// first device only, and there was no shared definition of "answering" for it to use (#74).
+/// first device only, and there was no shared definition of "answering" for it to use.
 FleetTotals totalsFor(const std::vector<DeviceSummary>& fleet);
 
 /// What to CALL this device in a line meant for a human: the label when there is one, the
@@ -171,7 +171,7 @@ DeviceSummary summariseDevice(const DeviceState& state, const std::string& devic
 /// `deviceId` is the id the device is REGISTERED under -- the key in /api/v1/devices and the
 /// per-device routes. Not identity.deviceId(): that one changes when a late-arriving serial
 /// number completes the identity (the store key was minted at begin(), before registration on
-/// the bus), and reporting it sent clients to a path that 404s. Seen live 2026-07-19.
+/// the bus), and reporting it sent clients to a path that 404s.
 ///
 /// `fleet` is every polled device, first one included, in registration order. It drives the
 /// Dashboard totals and the header indicator; `device` stays the first device so that every
@@ -191,7 +191,7 @@ bool buildDevicesPayload(const std::vector<std::string>& deviceIds, std::string&
 /// `nowMs` is only used to age the last successful poll. Without it this payload said whether a
 /// device was online and never when it last answered -- and for every device but the first,
 /// this is the ONLY payload there is, so "started but has never returned a byte" and "working"
-/// were indistinguishable outside the status endpoint (review, 2026-07-25).
+/// were indistinguishable outside the status endpoint.
 bool buildDevicePayload(const DeviceState& state, const std::string& deviceId,
                         const DriverDescriptor* driver, int configSlot, uint64_t nowMs, std::string& out,
                         size_t maxBytes = kMaxResponseBytes);
@@ -238,7 +238,7 @@ bool buildFaultFramesPayload(const std::vector<faultlog::StoredFault>& records,
 
 /// The driver list has its own ceiling because it is the one response that grows without a
 /// line of C++ changing: every file under profiles/ adds its id and label to the `profile`
-/// option. Measured 2026-11-23: 56-122 bytes each, and thirteen profiles had it at 8119 of the
+/// option. Measured: 56-122 bytes each, and thirteen profiles had it at 8119 of the
 /// 8192 bytes of kMaxResponseBytes; one more would have emptied the settings page.
 ///
 /// Its own constant rather than a larger kMaxResponseBytes: that one bounds the payloads that
@@ -303,10 +303,9 @@ bool buildDriverCapturePayload(const DriverCaptureReport& report, uint64_t nowMs
 ///
 /// `rollbackExists` is whether an undo point is stored RIGHT NOW, from an earlier restore.
 ///
-/// Not "will an undo exist afterwards", which is what this field claimed until a review caught
-/// it: that cannot be known before the copy is attempted, because the attempt is the only thing
-/// that discovers whether it fits. The result payload's `rollback_stored` answers that, after
-/// the fact, truthfully.
+/// Not "will an undo exist afterwards": that cannot be known before the copy is attempted,
+/// because the attempt is the only thing that discovers whether it fits. The result payload's
+/// `rollback_stored` answers that, after the fact.
 ///
 /// What this one is for is the case where an undo point already exists: applying is about to
 /// REPLACE it, so the way back becomes this configuration rather than the older one. That is a

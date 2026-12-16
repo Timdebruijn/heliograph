@@ -31,7 +31,7 @@ RegisterMap::RegisterMap() {
     // use whichever it can handle, and before the first poll -- at boot, or all night on an
     // inverter that never answers -- they disagreed completely. A PLC or EVCC that trusts the
     // bit and cannot represent NaN would record garbage as a real reading, which is precisely
-    // what the sentinel design exists to prevent (review, 2026-07-25).
+    // what the sentinel design exists to prevent.
     //
     // Cleared rather than set: unknown-until-proven is the safe direction, and it also zeroes
     // the reserved bits past the defined ValidityBit range, which setValidity() never touches
@@ -47,7 +47,7 @@ RegisterMap::RegisterMap() {
     // inverter never answered, this is not a boot-time window of a few hundred milliseconds --
     // it is what a Modbus client reads for the entire uptime: data_valid true, inverter_online
     // true, and a capability bitmap claiming the driver can write all 64 channels while
-    // driver_read_only reads true in the same breath (review, 2026-07-25).
+    // driver_read_only reads true in the same breath.
     writeU16(reg::kBridgeOnline, 0);
     writeU16(reg::kInverterOnline, 0);
     writeU16(reg::kDataValid, 0);

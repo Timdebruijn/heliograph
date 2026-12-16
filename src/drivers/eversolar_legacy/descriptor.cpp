@@ -19,12 +19,12 @@ const DriverDescriptor& descriptor() {
         // 9600 8N1 is hardcoded in the reference implementation and is the only profile
         // known to work. Offering more would be guessing on a live bus.
         x.recommendedSerialProfiles = {SerialProfile{9600, SerialParity::None, 8, 1, 1000}};
-        // Beta from 2026-07-19: Phase 3 exit criteria met against a real TL3000-20 -- stable
+        // Beta: the exit criteria were met against a real TL3000-20 -- stable
         // reads over hours, values matching eversolar-monitor within the documented tolerance
         // (energy.total exactly +HI*0.1 kWh, hours/status/impedance/serial exact), and both
         // captured frames committed as fixtures.
         //
-        // STABLE from 2026-07-29. What Beta was withholding is in the enum above: "not yet run
+        // Stable. What Beta was withholding is in the enum above: "not yet run
         // long enough to trust unattended". The thing that had to be trusted is the sunrise
         // path, because the bug this driver was carrying only ever appeared at the night->morning
         // transition -- a flash or a reboot hides it by starting cold, so no test on the bench

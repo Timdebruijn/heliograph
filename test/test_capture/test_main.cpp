@@ -618,7 +618,7 @@ static void test_the_byte_ceiling_stops_the_tap() {
 /// A record that stopped growing because the capture ran out of room must say so. Leaving it
 /// open until finish() would label it WindowEnd -- a false account when the budget ran out with
 /// most of the window still to go, and the report-level `truncated` flag cannot say WHICH
-/// record it happened to. Found by review, 2026-08-02.
+/// record it happened to.
 static void test_running_out_of_room_is_not_reported_as_the_window_ending() {
     TapConfig config     = tapConfig();
     config.maxTotalBytes = 10;
@@ -640,8 +640,7 @@ static void test_running_out_of_room_is_not_reported_as_the_window_ending() {
 /// The boundary the first version of that fix missed: a write whose LAST byte lands exactly on
 /// the budget. The loop then ends normally instead of breaking out, so a flag set only on the
 /// early-exit path never fires -- the record stayed open, finish() called it WindowEnd, and
-/// truncated() said false while nothing further could ever be recorded. Found by review,
-/// 2026-08-02, on the fix for the case one byte past this one.
+/// truncated() said false while nothing further could ever be recorded.
 static void test_a_budget_filled_exactly_is_still_a_full_capture() {
     TapConfig config     = tapConfig();
     config.maxTotalBytes = 8;

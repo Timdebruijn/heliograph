@@ -40,7 +40,7 @@ espMqttClient g_client;
 /// or the outbox out of memory. Eleven of the twelve call sites in this file discarded that,
 /// so a message that never left looked exactly like one that did, on every output. A backed-up
 /// or wedged client reports connected the whole time, which is precisely the failure this
-/// counter makes visible (audit, 2026-07-26).
+/// counter makes visible.
 ///
 /// Returns the same bool the one careful call site already wanted, so forgetDevice keeps its
 /// existing semantics.
@@ -95,8 +95,8 @@ bool MqttOutput::begin(const BridgeInfo& bridge) {
         // NOTE: the reconnect counter is NOT bumped here. espMqttClient fires onDisconnect
         // on every failed connect *attempt* too, so counting here inflated the total with
         // each back-off retry during an outage and, worse, never ticked on the actual
-        // successful reconnection -- a "reconnect_total" that meant the opposite of its name
-        // (live MQTT-outage test, 2026-07-22). The count is now taken on the connected edge
+        // successful reconnection -- a "reconnect_total" that meant the opposite of its name.
+        // The count is now taken on the connected edge
         // in loop(). We still surface WHY here, which stays useful.
         if (diagnostics_ != nullptr) {
             // Without this the only symptom is mqtt_connected staying false, which tells a
@@ -303,7 +303,7 @@ bool MqttOutput::publishDiscovery(Channel& channel, const DeviceState& state,
     // Every publish counted, same idiom forgetDevice() already uses below: a refusal must not
     // read as delivered, or the caller marks this channel "discovery done" while some entities
     // never reached Home Assistant, and nothing retries them short of a reconnect or a
-    // signature change (review, 2026-07-30).
+    // signature change.
     bool ok = true;
     // Purely derived from measurements and capabilities. Nothing in here knows which device
     // it is talking to; a driver reporting a battery gets battery entities for free.
@@ -448,7 +448,7 @@ void MqttOutput::loop(const std::vector<DeviceView>& devices, const BridgeInfo& 
     // measurement model has grown since the last publish -- discovery is derived from
     // measurements, and against a real inverter the first MQTT connect regularly wins the race
     // against the first successful poll. Publishing once and never again left Home Assistant
-    // with only the status entities (observed live, 2026-07-19). Retained config topics make
+    // with only the status entities. Retained config topics make
     // republishing idempotent.
     for (const auto& view : devices) {
         if (view.state == nullptr) {
@@ -505,7 +505,7 @@ void MqttOutput::loop(const std::vector<DeviceView>& devices, const BridgeInfo& 
             // Commit only on success: a refused publish must not look delivered here either --
             // the same rule forgetDevice() already applies below. Leaving both fields untouched
             // on failure means the NEXT tick retries the whole announcement, not just whatever
-            // changed since. Before this (review, 2026-07-30) the commit was unconditional, so
+            // changed since. Before this the commit was unconditional, so
             // a refusal from the memory guard could drop a Home Assistant entity until the next
             // reconnect or capability change -- which might be a long wait, or never.
             if (onConnected(channel, state, bridge)) {
@@ -556,7 +556,7 @@ void MqttOutput::loop(const std::vector<DeviceView>& devices, const BridgeInfo& 
             // Accumulated like forgetDevice()'s `ok` below: a refused ack must not be recorded
             // as delivered, or a switch whose command could not actually reach the broker
             // stays stuck mid-toggle in Home Assistant until something else happens to
-            // retrigger this block. Before this (review, 2026-07-30) the commit at the bottom
+            // retrigger this block. Before this the commit at the bottom
             // was unconditional -- reachable on every variant once the memory guard existed,
             // not only the one board with no PSRAM where the library's own guard could fire.
             bool ok = true;
@@ -604,7 +604,7 @@ bool MqttOutput::forgetDevice(const DeviceId& id, const BridgeInfo& bridge) {
 
     // Every publish is checked. A packet id of 0 means the client refused it -- the link went
     // down between the connected() check and here, or the outbox could not allocate -- and a
-    // clear that never left must not be recorded as done (review, 2026-07-26).
+    // clear that never left must not be recorded as done.
     bool ok = true;
     const auto clear = [&](const std::string& topic) {
         ok = publishTracked(topic.c_str(), 1, true, "") && ok;

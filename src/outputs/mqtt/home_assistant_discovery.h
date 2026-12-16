@@ -43,7 +43,7 @@ struct DiscoveryEntity {
 ///     published. Taking it from the device's own MqttTopics announced
 ///     `<base>/<bridge>/device/<id>/availability`, which nothing publishes and which has no
 ///     retained value, so every entity on devices 2..N sat at `unavailable` in Home Assistant
-///     forever -- the whole feature, silently not working (review, 2026-07-25).
+///     forever -- the whole feature, silently not working.
 std::vector<DiscoveryEntity> buildDiscoveryEntities(const DeviceState& state,
                                                     const BridgeInfo&  bridge,
                                                     const MqttTopics&  topics,

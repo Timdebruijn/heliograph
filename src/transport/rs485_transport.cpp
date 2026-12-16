@@ -80,7 +80,7 @@ size_t Rs485Transport::write(const uint8_t* data, size_t len) {
     // Block until the last bit is on the wire. Without this the UART could drop RTS while
     // the tail of the frame is still shifting out.
     uart_.flush();
-    // Raw request as sent. TRACE only (self-gated), and driver-agnostic: this is where Phase 3
+    // Raw request as sent. TRACE only (self-gated), and driver-agnostic: this is where the driver
     // reads what actually goes onto the bus, without the transport learning any protocol. The
     // bus carries no secrets.
     log::traceHex("RS485 TX", data, n);
@@ -112,7 +112,7 @@ size_t Rs485Transport::read(uint8_t* buf, size_t len, uint32_t timeoutMs) {
     // Deliberately NOT traced here. A reply arrives one or two bytes per read(), so per-read
     // tracing turned a single frame into ~40 log lines -- fine on a serial console, useless in
     // the bounded in-memory ring the REST log serves, where it evicted all surrounding
-    // context (2026-07-20). The driver traces the assembled buffer once per transaction,
+    // context. The driver traces the assembled buffer once per transaction,
     // together with the outcome, which is the level a reader actually reasons at.
     //
     // The recorder is fed regardless, INCLUDING when got == 0. That is the opposite decision to

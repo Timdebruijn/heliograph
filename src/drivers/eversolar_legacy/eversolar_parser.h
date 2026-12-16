@@ -13,7 +13,7 @@
 
 namespace heliograph::eversolar {
 
-// Framing hoisted to protocols/pmu (2026-07-21); see the note in eversolar_driver.h.
+// Framing hoisted to protocols/pmu; see the note in eversolar_driver.h.
 using namespace ::heliograph::pmu;
 
 /// Payload layout of QUERY_NORMAL_INFO (0x11 0x82).
@@ -136,7 +136,7 @@ int16_t readSignedWord(const uint8_t* data, size_t index);
 /// The reference implementation computes `low/10 + high*65535/10`, which is off by one
 /// bit-width: the multiplier must be 65536. Our value is therefore high*0.1 kWh larger
 /// than eversolar-monitor's. That difference is expected, not a bug — see
-/// docs/eversolar-protocol.md and the Phase 3 validation tolerances.
+/// docs/eversolar-protocol.md and the validation tolerances.
 uint32_t readDoubleWord(const uint8_t* data, size_t highIndex, size_t lowIndex);
 
 /// Decodes a QUERY_NORMAL_INFO payload.

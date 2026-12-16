@@ -8,7 +8,7 @@
 // is an injected callback, so the gate order and the failsafe are proven on the host
 // before any coil ever clicks.
 //
-// Failsafe, decided with the owner (2026-07-22): de-energised = DRM not asserted = the
+// Failsafe, decided with the owner: de-energised = DRM not asserted = the
 // inverter runs. Boot turns everything off, a crash leaves the pins to the reset default
 // (inputs, relays released), and there is no state persistence on purpose -- a reboot
 // must never re-assert curtailment the operator did not just ask for.

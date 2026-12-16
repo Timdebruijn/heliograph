@@ -256,8 +256,8 @@ const RESETS=['unknown','power-on','reset pin','software restart','crash','inter
   'power glitch','CPU lockup'];
 // An OTA ends in esp_restart(), so the chip reports a plain software restart. The boot
 // breadcrumb says better: previous_firmware is what ran before this boot, and when it differs
-// from what runs now, this boot was the update (seen live after 0.31.2 -> 0.31.4: "software
-// restart" where anyone would expect "update"). Only on code 3 -- a USB flash resets differently.
+// from what runs now, this boot was the update.
+// Only on code 3 -- a USB flash resets differently.
 const why=(r,d)=>{
   if(r===null||r===undefined)return '—';
   const was=d.previous_firmware, now=(d.firmware_version||'').split(' ')[0];
@@ -299,7 +299,7 @@ function togglePanel(id){
 // Every repaint replaces innerHTML, and the element that had the focus goes with it: the browser
 // drops the focus to <body>, and a keyboard or screen-reader user starts again from the top of
 // the page. It happened on every panel's own Change button, because togglePanel() repaints the
-// tab, and every few seconds on any link or button on Live (a11y audit, 2026-12-08). There are
+// tab, and every few seconds on any link or button on Live. There are
 // some twenty innerHTML sites, so instead of teaching each one to put the focus back, one
 // observer notices the moment it is lost and moves it to the same control in the new markup.
 // "The same" is decided by what survives a repaint -- an id, a data-act/data-val pair, an inline
@@ -309,8 +309,7 @@ function togglePanel(id){
 //
 // Only focus lost to a repaint counts. Focus the reader gave up -- a click on plain text, or a
 // browser that does not focus buttons on click -- clears focusWas (see the focusout listener),
-// or the next repaint would pull the focus back onto a control they had left (review,
-// 2026-12-08).
+// or the next repaint would pull the focus back onto a control they had left.
 let focusWas=null, focusNext=null, lastPanel=null;
 const toggleFor=id=>b=>b.getAttribute('data-act')==='panel'&&b.getAttribute('data-val')===id;
 function sameControl(el){
@@ -348,7 +347,7 @@ function keepFocus(){
 document.addEventListener('focusin',e=>{focusWas=e.target});
 // Checked a task later, not in the handler: Chrome fires focusout while it removes the focused
 // node, when that node still counts as connected, and clearing focusWas there undid the whole
-// mechanism (measured, 2026-12-08). By the next task the observer has run and a removed node
+// mechanism. By the next task the observer has run and a removed node
 // reads as removed; a node still in the page with the focus on <body> was let go of.
 document.addEventListener('focusout',e=>{
   const t=e.target;
@@ -575,8 +574,8 @@ let histSaveDue=0;
 ///
 /// /status is fetched on every poll AND at least every 5 s between them, and recording on every
 /// fetch put each 10 s poll on the curve twice: a flat step per reading, half the span the 720
-/// samples were meant to cover, and a Live tab rebuilt every 5 s because the polyline moved
-/// (measured on the production bridge, 2026-11-30). `up - ago` names the poll a row comes from.
+/// samples were meant to cover, and a Live tab rebuilt every 5 s because the polyline moved.
+/// `up - ago` names the poll a row comes from.
 function newPoll(key,up,ago){
   if(up==null||ago==null)return true;   // older firmware, or no poll yet: sample as before
   const at=up-ago;
@@ -661,7 +660,7 @@ const SOC_LOW=20, SOC_HALF=50;
 /// Unknown is not empty, and the colour says so even though nobody can currently see it: an
 /// unknown state of charge draws a rect of zero width, so the fill is invisible either way --
 /// what actually separates "we were not told" from "critically low" on screen is the em dash
-/// the percentage renders instead of a 0. Measured, not assumed (review, 2026-07-29).
+/// the percentage renders instead of a 0. Measured, not assumed.
 ///
 /// The branch stays because emitting var(--bad) for a value nobody supplied is wrong wherever
 /// it ends up, and because the day this bar grows a minimum-width sliver so an empty battery is
@@ -913,8 +912,7 @@ function paintChrome(){
 /// single inverter's output under a heading that said "all inverters stacked". Invisible while
 /// it lasts, because one answering device makes the two numbers equal. Then the second one
 /// starts replying, the series switches source mid-curve, and the chart shows a step that never
-/// happened -- in exactly the scenario the diagnosis card exists to get people out of
-/// (review, 2026-07-28).
+/// happened -- in exactly the scenario the diagnosis card exists to get people out of.
 function isFleet(s){
   const tot=s.totals||{}, fleet=s.devices||[];
   const polled=tot.devices_polled??fleet.length;
@@ -942,7 +940,7 @@ function neverConfigured(){
   // the firmware pick the highest-priority driver" -- so a bridge wired to the inverter that
   // driver happens to serve works perfectly with this field never filled in. Reading the config
   // alone hid a fleet producing 1850 W behind "no inverter set up yet", which is a worse lie
-  // than the wiring accusation it replaced (review, 2026-07-29: found by rendering it).
+  // than the wiring accusation it replaced.
   if((S.totals||{}).devices_answering)return false;
   return (S.device||{}).last_successful_poll_seconds_ago==null;
 }
@@ -1033,7 +1031,7 @@ function paintLive(){
   // has to be decoded.
   //
   // EITHER channel brings the card up, not both. No shipped profile maps power without a state
-  // of charge -- checked, 2026-07-29 -- but profiles are added a TOML row at a time and a half
+  // of charge -- checked -- but profiles are added a TOML row at a time and a half
   // mapped one is the ordinary intermediate state, not an exotic case. A contributor who maps
   // the obvious power register before hunting down the SoC block then sees the card with "— %"
   // where the number goes, which says what is missing; requiring both would have shown them
@@ -1125,7 +1123,7 @@ function setLive(html){
 ///
 /// The number used to sit in the markup, so it only moved when /status was fetched -- at the
 /// earliest every 5 s -- and read 0, 0, 0, 0, 0, 5, 5, ... 0: a readout that looked frozen and then
-/// jumped (measured on the production bridge, 2026-11-30). The bridge says how long ago the
+/// jumped. The bridge says how long ago the
 /// inverter replied AS OF the fetch; the page adds the time since, once a second, in place,
 /// like the bridge clock.
 function agoSpan(id){return `<span data-ago="${esc(id)}"></span>`}
@@ -1378,7 +1376,7 @@ function paintInverters(timer){
     ${panel==='bus'?busForm(c):''}
   </div>`;
   // The tab was rebuilt twice every five seconds -- once by the refresh, once by its own pass --
-  // whether or not anything on it had moved (measured on the production bridge, 2026-12-01).
+  // whether or not anything on it had moved.
   if(!(timer&&drawn.inv===h))$('#inv').innerHTML=h;
   drawn.inv=h;
   tickInvAges();
@@ -2124,7 +2122,7 @@ async function patch(body){
         // were stored, one per character, so running the password half back through
         // TextEncoder encodes it a second time: 'ë' (c3 ab) became c3 83 c2 ab and the rename
         // caused exactly the 401 this re-key exists to prevent. Silent on ASCII passwords,
-        // which is why it survived (review, 2026-07-28).
+        // which is why it survived.
         const pw=cur.slice(cur.indexOf(':')+1);
         sessionStorage.setItem('hg_auth',btoa(String.fromCharCode(
           ...new TextEncoder().encode(body.security.admin_username+':'))+pw));
@@ -2319,7 +2317,7 @@ function addressProblem(body){
     // answering to the same number collide on it whichever driver is polling them. More than
     // one Modbus driver is compiled in, and they all draw from the same 1-247 numbering, so
     // keying on driver+address let the likeliest real collision through unreported -- in the
-    // card built to report exactly that (review, 2026-07-28).
+    // card built to report exactly that.
     //
     // Resolved through addressOf(), which falls back to the DECLARED DEFAULT the way
     // DriverDescriptor::optionOr does. Reading stored options only was the blind spot that let
@@ -2364,8 +2362,7 @@ function addressProblem(body){
 /// boot -- so a row
 /// added since the last restart was not in it, had no card, and therefore had no button either.
 /// The alert offering to "open Name, driver and address on the new inverter" pointed at
-/// something that did not exist, and the configuration could not be undone from the UI at all
-/// (hardware, 2026-07-29).
+/// something that did not exist, and the configuration could not be undone from the UI at all.
 async function removeExtraAt(idx){
   const was=rowsOf(cfg)[idx];
   if(!was){alert('That row is no longer in the configuration.');return}
@@ -2403,8 +2400,7 @@ function addressOptionOf(drvId){
 ///
 /// Reading only the stored options is what put a second inverter straight on top of the first.
 /// A primary configured through the wizard carries options:{} and answers at its driver's
-/// default of 16, so a search over stored values alone saw nothing taken and handed out 16
-/// (found on hardware, 2026-07-29, by adding a row and watching it collide).
+/// default of 16, so a search over stored values alone saw nothing taken and handed out 16.
 function addressOf(driverId,options){
   const opt=addressOptionOf(driverId);
   if(!opt)return '';
@@ -2428,7 +2424,7 @@ async function addExtraOnce(){
   // The row has to arrive COMPLETE. It used to be pushed empty, with a comment explaining that
   // an extra device naming no driver is refused -- which is exactly what the firmware then did,
   // every time: "additional_devices[N].driver_id: must name a driver". The button could not
-  // work at all (reported from hardware, 2026-07-29).
+  // work at all.
   //
   // The primary's driver is the guess, because a second inverter on one bus is usually another
   // of the same, and it is one dropdown away from being changed. What must NOT be guessed is
@@ -3364,8 +3360,8 @@ function tzOptions(ntp){
 /// Every paint replaces a tab's innerHTML wholesale, which destroys and rebuilds the elements
 /// inside it. Do that to an OPEN <select> and it shuts -- and since refresh() runs on every
 /// event the bridge emits, up to once a second, the driver list on the Inverters tab could not
-/// be read at all: it closed before you reached the bottom of it (reported from hardware,
-/// 2026-07-29). A half-typed address or label went the same way.
+/// be read at all: it closed before you reached the bottom of it. A half-typed address or label
+/// went the same way.
 ///
 /// Asked of the focused element rather than of a flag, because the question is "is somebody
 /// using this right now", and a select holds focus for exactly as long as its popup is open.
@@ -3397,7 +3393,7 @@ let drawn={};
 /// everything the reader put there that is not in the configuration goes with them: a ticked
 /// box, a chosen file, an open dropdown, the scroll position. On the Bridge tab that meant
 /// "include passwords" unticking itself and a selected backup file disappearing, every few
-/// seconds, because the tab was being rebuilt for no reason at all (reported 2026-07-29).
+/// seconds, because the tab was being rebuilt for no reason at all.
 ///
 /// The signature must contain what the tab RENDERS and nothing that merely ticks beside it. The
 /// first version of this took everything the tab reads, which included the clock -- so the
@@ -3450,8 +3446,8 @@ function liveFields(){
 /// togglePanel() calls paint() straight after setting `panel` -- so every Change button on the
 /// Bridge and Integrations tabs opened a panel that was then never rendered. No form, no error,
 /// no way to reach the network settings, the admin password, a backup restore or a manual
-/// firmware upload. Found by review, 2026-07-29, after my own tests missed it: they only ever
-/// opened panels on the Inverters tab, which redraws through loadInverters() instead.
+/// firmware upload. The Inverters tab redraws through loadInverters() instead, so it never
+/// showed the problem.
 function paint(){ paintChrome(); liveFields(); drawTab(false); }
 /// The five-second refresh arriving. Same drawing, but it yields to whoever is using the page.
 function paintTick(){
@@ -3463,7 +3459,7 @@ function paintTick(){
   // An OPEN PANEL is work in progress, and the timer has no business rebuilding underneath it.
   // Focus alone was not enough: a firmware upload showing progress, a raw-bus recording running
   // its thirty seconds, a discovery sweep -- none of those hold focus, and all of them had the
-  // page rebuilt out from under them every few seconds while they ran (reported 2026-07-29).
+  // page rebuilt out from under them every few seconds while they ran.
   //
   // liveFields() has already run, so the numbers beside the panel stay current. What is frozen
   // is the markup, and only for as long as something is deliberately open.
@@ -3490,7 +3486,7 @@ function drawTab(timer){
      (diag||{}).coredump_present,(diag||{}).coredump_task,(diag||{}).coredump_pc,
      // Signed in or not: the log block offers a sign-in link instead of the log itself, so it
      // is structure. Read from sessionStorage rather than a helper -- there is no authed(),
-     // which I found by calling one (review, 2026-07-29).
+     // which I found by calling one.
      (diag||{}).coredump_cause_name,!!sessionStorage.getItem('hg_auth')],
     paintHealth);
   // Configuration, the restart queue, which panel is open, and the two identity fields that

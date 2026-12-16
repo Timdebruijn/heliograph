@@ -33,7 +33,7 @@ enum class ReadStatus : uint8_t {
     /// coupled from the inverter's own output. Drivers map it to PollResult::ChecksumError,
     /// which is what the alerting rules key on, precisely because every night legitimately
     /// produces timeouts and would drown a rule built on those. Fusing it into Protocol made
-    /// that counter structurally unreachable on a Modbus bus (review, 2026-07-25).
+    /// that counter structurally unreachable on a Modbus bus.
     Crc,
     /// The frame was intact but not what we asked for: wrong unit, wrong function code,
     /// malformed, or fewer registers than requested. Points at addressing or a device quirk,
@@ -45,7 +45,7 @@ enum class ReadStatus : uint8_t {
 struct ReadTiming {
     /// Ceiling on the WHOLE exchange. Each read() renews its own timeout, so without this a
     /// slow trickle of bytes could hold the bus for many seconds without ever completing a
-    /// frame (found in review, 2026-07-20).
+    /// frame.
     uint32_t transactionDeadlineMs = 3000;
     /// Per-read timeout while waiting for more of the reply.
     uint32_t responseTimeoutMs = 1000;

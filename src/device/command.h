@@ -45,7 +45,7 @@ struct InverterCommand {
 /// with this. A caller-supplied id (REST body or MQTT payload) is refused if it also starts
 /// with it, so the two namespaces can never collide -- without this, a caller-chosen
 /// "auto-3" could later collide with the third auto-generated id and silently steal or leak
-/// another request's outcome from CommandQueue::outcomeFor() (review, 2026-07-30).
+/// another request's outcome from CommandQueue::outcomeFor().
 inline constexpr const char* kAutoRequestIdPrefix = "auto-";
 
 /// A caller-supplied request id longer than this is refused rather than truncated. Bounds the

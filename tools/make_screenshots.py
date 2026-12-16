@@ -6,7 +6,7 @@ The page ships as a C++ string literal and fetches its data over REST, so a scre
 three things standing at once: the HTML out of the header, a server answering the API calls,
 and a browser that can click a tab. This does all three.
 
-It was done by hand for PR #56 and the recipe lived nowhere, so the next round meant working it
+It was first done by hand and the recipe lived nowhere, so the next round meant working it
 out again from the results. Committed for that reason rather than because it runs often.
 
     # capture fresh data from a running bridge, sanitise it, and shoot every tab
@@ -56,7 +56,7 @@ FIXTURE = ROOT / "docs/images/fixture.json"
 # the per-device paths missing, the Inverters tab rendered a healthy bridge as "0 inverters
 # polled of 1 configured" and drew the whole wiring-troubleshooting panel. docs/images/
 # inverters.png showed exactly that, in the README, from the day it was committed until
-# 2026-10-26.
+# it was noticed.
 ENDPOINTS = [
     "status",
     "config",

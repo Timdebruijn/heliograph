@@ -64,7 +64,7 @@ public:
     /// execute() on a real driver is an RS485 transaction that waits up to 2 s for the bus lock
     /// and then up to 3 s for the reply, and holding a mutex across that would stall every other
     /// caller for seconds -- the same mistake the deferred-poll comment in main.cpp's REST
-    /// action handler documents finding live in Phase 3, where a seconds-long bus transaction
+    /// action handler documents finding live, where a seconds-long bus transaction
     /// ran inside an AsyncTCP callback. Bus exclusivity is already the transport's job
     /// (Transport::lock), so this mutex does not need to provide it.
     ///

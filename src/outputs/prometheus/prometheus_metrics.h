@@ -26,7 +26,7 @@ struct DeviceMetrics {
     /// Not for device 1: it keeps the bridge-scoped MQTT topics, so its device id appears
     /// nowhere in MQTT, and the Home Assistant device is named after the model rather than the
     /// id. Lining a Grafana panel up with an HA entity is therefore a short lookup, not a
-    /// string match -- an earlier version of this comment claimed otherwise (review).
+    /// string match -- an earlier version of this comment claimed otherwise.
     std::string        id;
     const DeviceState* state = nullptr;
 };

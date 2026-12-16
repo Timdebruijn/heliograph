@@ -9,7 +9,7 @@
 // The response bodies themselves live in rest_payloads.* and are host-tested; this file is
 // routing, auth and rate limiting.
 //
-// VERIFIED ON HARDWARE 2026-07-17: serves the API and the web UI, HTTP Basic refuses
+// VERIFIED ON HARDWARE: serves the API and the web UI, HTTP Basic refuses
 // unauthenticated mutations (401), and an unknown device id returns a real 404.
 //
 // Two bugs that only running found, both in the seam between tested pieces:

@@ -24,10 +24,10 @@ public:
     /// Arms DHCP option 42 harvesting. Timing is a two-sided trap:
     ///   - it must run BEFORE the DHCP lease arrives: lwip stores the DHCP-offered NTP
     ///     server only if the flag is set when the lease ACK is processed (armed later,
-    ///     the offer is dropped until renewal -- half a lease away; live, 2026-07-21);
+    ///     the offer is dropped until renewal -- half a lease away);
     ///   - but AFTER the network stack is up: esp_sntp_servermode_dhcp() is dispatched via
     ///     tcpip_callback(), which aborts when the tcpip thread does not exist yet --
-    ///     calling this from setup() before WiFi bricked the boot (0.4.4).
+    ///     calling this from setup() before WiFi bricked the boot.
     /// The one safe moment is WifiManager's network-stack-ready hook; call it from there
     /// and nowhere else.
     void prepareDhcp(const Configuration& config);
@@ -37,7 +37,7 @@ public:
     /// moment the clock is valid -- an RTC restore seconds later, or NTP much later -- every
     /// line carries wall-clock. Without this, boot lines stayed stamp-less until WiFi came
     /// up and begin() ran, which defeated the point of restoring the RTC before the network
-    /// (live, 2026-07-22: the "rtc: clock restored" line itself had no timestamp).
+    /// (the "rtc: clock restored" line itself had no timestamp).
     /// Idempotent; begin() installs the same provider again.
     static void installLogTimestamps();
 

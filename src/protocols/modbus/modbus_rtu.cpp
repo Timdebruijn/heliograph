@@ -28,7 +28,7 @@ bool crcOk(const uint8_t* buf, size_t len) {
 /// unit + (function | 0x80) + code + CRC, five bytes, and every check on it is identical for a
 /// read and for a write. It was written out twice, and the two copies had NOT drifted -- but
 /// this is the path a device uses to say "I refuse", and a fix applied to one of two copies
-/// leaves the other quietly wrong. The function-code check below is exactly such a fix (#67).
+/// leaves the other quietly wrong. The function-code check below is exactly such a fix.
 ///
 /// A template because ReadResponse and WriteResponse are separate types that happen to carry
 /// the same three fields; giving them a shared base to avoid one template would be the larger

@@ -121,7 +121,7 @@ static void addDriver(DriverRegistry& r, const DriverDescriptor& d, FakeDriver::
 //
 // Discovery created every candidate driver with no options, so every Modbus driver probed at
 // its declared default unit id and nothing else. On a chain of identical inverters the wizard's
-// answer to "which inverters are on this bus" was "there is one at address 1" (#37).
+// answer to "which inverters are on this bus" was "there is one at address 1".
 
 /// A bus where devices sit at fixed addresses. The driver is built with the options the engine
 /// probed with, so a probe only answers when something is actually at that address.
@@ -227,7 +227,7 @@ static void test_extended_discovery_finds_devices_at_other_addresses() {
 // And it must carry NO options. Passing the driver's default looks equivalent -- same value,
 // same probe -- but the wizard prefers a discovered address over the stored configuration, so a
 // quick candidate claiming an address it never discovered would propose the default to a bridge
-// configured at unit id 7 (review, 2026-07-26).
+// configured at unit id 7.
 static void test_quick_discovery_probes_the_default_address_and_claims_nothing() {
     DriverRegistry reg;
     MockTransport  t;
@@ -825,7 +825,7 @@ static void test_drivers_are_skipped_on_an_unsupported_transport() {
 // up the UART, which was a real bug once. But it silently undid the sweep -- the engine set the
 // profile, begin() put it straight back to the driver's own default, and every iteration probed
 // at the same rate. A device shipped at the family's other baud rate simply could not be found,
-// and the failure looked exactly like bad wiring (review, 2026-07-25).
+// and the failure looked exactly like bad wiring.
 static void test_a_device_on_the_second_profile_is_still_found() {
     DriverRegistry     reg;
     MockTransport      t;
