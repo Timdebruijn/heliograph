@@ -6,7 +6,7 @@
 // workers read it from the AsyncTCP task. RegisterMap itself stays lock-free and pure so it
 // remains host-testable; all concurrency lives here.
 //
-// Verified on hardware: serves FC3/FC4 on port 502 to a pymodbus client. Not yet exercised
+// Verified on hardware: serves FC3/FC4 on port 502 to a pymodbus client. Still untested
 // against a real client: the FC6/FC16 rejection.
 
 #pragma once

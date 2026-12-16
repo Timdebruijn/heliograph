@@ -601,7 +601,8 @@ std::vector<DiscoveryEntity> buildBridgeDiagnosticEntities(const BridgeInfo&  br
     };
     static const Spec kSpecs[] = {
         // Optional: json_util.h nulls wifi_rssi_dbm whenever the bridge is not associated,
-        // because 0 dBm would read as an excellent signal. Every nullable field is guarded.
+        // because 0 dBm would read as an excellent signal. Every nullable announced field is
+        // guarded.
         {"wifi_rssi", "WiFi Signal", "wifi_rssi_dbm", "signal_strength", "measurement", "dBm", true},
         {"uptime", "Uptime", "uptime_seconds", "duration", "total_increasing", "s", false},
         {"free_heap", "Free Heap", "free_heap_bytes", "data_size", "measurement", "B", false},

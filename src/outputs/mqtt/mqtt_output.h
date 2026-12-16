@@ -8,7 +8,6 @@
 //
 // MQTT is optional and failure here is contained: if the broker is gone, polling, Modbus TCP
 // and REST carry on untouched. That is an acceptance criterion, not a nicety.
-//
 
 #pragma once
 
