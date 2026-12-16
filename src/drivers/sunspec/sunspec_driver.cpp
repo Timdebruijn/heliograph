@@ -185,7 +185,6 @@ bool SunspecDriver::readModel(const ChainEntry& entry, size_t& outCount,
                       kMaxModelRegisters >= inverter::kMinRegisters &&
                       kMaxModelRegisters >= controls::kMinRegisters,
                   "the model buffer must hold every model a decoder reads");
-    static_assert(kMaxModelRegisters <= 0xFFFF, "total below is a uint16");
     // uint32 for the sum, like walkChain(): entry.length comes straight off the bus, and a
     // device reporting 65534 would wrap a uint16 sum to 0 and turn the read into a no-op.
     const uint32_t span = static_cast<uint32_t>(kHeaderRegisters) + entry.length;

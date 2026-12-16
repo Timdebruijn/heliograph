@@ -18,10 +18,10 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <array>
 #include <vector>
 
 #include "drivers/inverter_driver.h"

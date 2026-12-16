@@ -159,6 +159,7 @@ static void test_a_model_longer_than_the_read_buffer_still_decodes() {
     block[sunspec::inverter::kW]    = 150;
     block[sunspec::inverter::kW_SF] = static_cast<uint16_t>(static_cast<int16_t>(1));
     block.resize(sunspec::kMaxModelRegisters + 40, sunspec::kNotImplementedU16);
+    const uint16_t inverterAt = at;
     at = r.device.addModel(at, sunspec::kModelInverterThreePhase,
                            FakeSunspecDevice::asPayload(block));
     at = r.device.addModel(at, 120, std::vector<uint16_t>(26, 0));
@@ -173,6 +174,20 @@ static void test_a_model_longer_than_the_read_buffer_still_decodes() {
     TEST_ASSERT_DOUBLE_WITHIN(1.0, 1500.0, p->value);
     TEST_ASSERT_EQUAL_UINT32(3, d.chain().size());
     TEST_ASSERT_EQUAL_STRING("Acme Solar", d.identity().manufacturer.c_str());
+
+    // Nothing past the buffer was requested: every read request (FC 3: unit, fc, address,
+    // count) that starts inside the inverter model ends within its first kMaxModelRegisters.
+    for (const auto& req : r.transport.writes) {
+        if (req.size() < 6 || req[1] != 0x03) {
+            continue;
+        }
+        const uint32_t start = (req[2] << 8) | req[3];
+        const uint32_t count = (req[4] << 8) | req[5];
+        if (start >= inverterAt && start < inverterAt + sunspec::kMaxModelRegisters + 40u) {
+            TEST_ASSERT_LESS_OR_EQUAL_UINT32(inverterAt + sunspec::kMaxModelRegisters,
+                                             start + count);
+        }
+    }
 }
 
 // Points the device does not implement must not turn up as zero readings.
