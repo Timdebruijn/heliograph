@@ -510,7 +510,7 @@ static void test_a_writable_driver_flips_the_read_only_register() {
 // inverter that never answers -- the constructor's blanket 0xFFFF fill hit the bitmap too,
 // where every bit set means "all of this is valid". So a map full of NaN announced itself as
 // trustworthy, and a client that trusts the bit and cannot represent NaN would have recorded
-// garbage as a real reading (review, 2026-07-25).
+// garbage as a real reading.
 static void test_a_fresh_map_claims_nothing_is_valid() {
     RegisterMap map;
 

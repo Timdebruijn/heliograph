@@ -284,7 +284,7 @@ uint64_t discoverySignature(const DeviceState& state, bool commandsOpen) {
     // checking cap.supported/cap.writable at all -- so a NumericCapability pre-populated with
     // real bounds but supported=false produced the SAME hash before and after supported later
     // flipped true, even though that is exactly the "verified" transition the comment above
-    // claims to cover (review, 2026-07-30).
+    // claims to cover.
     for (size_t i = 0; i < kCommandTypeCount; ++i) {
         const auto type       = static_cast<InverterCommandType>(i);
         const auto capability = requiredCapability(type);
@@ -664,7 +664,6 @@ std::vector<DiscoveryEntity> buildBridgeDiagnosticEntities(const BridgeInfo&  br
         {"checksum_errors", "Checksum Errors", "checksum_error_total", nullptr, "total_increasing", nullptr, false},
         {"rs485_timeouts", "RS485 Timeouts", "rs485_timeout_total", nullptr, "total_increasing", nullptr, false},
 
-        // --- added 2026-08-03 -------------------------------------------------------------
         // The payload has carried between thirty-five and forty-two fields for a while --
         // measured, not counted by eye: two groups are conditional, the poll_duration quintet
         // (absent until a poll succeeds) and ntp_server/ntp_server_source (absent until the

@@ -92,7 +92,7 @@ bool patchNumber(JsonVariantConst v, T& target, const char* field, ConfigError& 
     // something the later validate() was perfectly happy with, so the config that got stored was
     // not the one that was asked for and nothing said so: port 65537 became 1 -- a privileged
     // port -- and unit_id 259 became 3. Whether a bad value was caught depended entirely on
-    // where the wrap happened to land (review, 2026-07-25).
+    // where the wrap happened to land.
     const long long raw = v.as<long long>();
     if (raw < static_cast<long long>(std::numeric_limits<T>::min()) ||
         raw > static_cast<long long>(std::numeric_limits<T>::max())) {
@@ -768,7 +768,7 @@ bool applyConfigPatch(const std::string& json, Configuration& config, ConfigErro
     //
     // An earlier attempt simply cleared the map whenever the id changed. Review showed that
     // silently wiped a working setup on a discovery-wizard click, on a typo, and on an empty id,
-    // and never repaired an already-stuck config (2026-07-25).
+    // and never repaired an already-stuck config.
     // Heals one option map against what its driver declares. `assertedKey` decides which
     // entries are off limits -- a value this request asked for is reported, never rewritten.
     const auto healOptions = [](const DriverDescriptor& target, DriverOptions& options,

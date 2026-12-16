@@ -42,7 +42,7 @@ struct DriverOption {
     /// option strings -- stored, and then fell back to the driver's default at boot with one
     /// warn line. On a bus of identical inverters that default is the address the FIRST one
     /// already uses, so a typo'd unit id became an id collision, and the diagnosis pointed at a
-    /// duplicate address the configuration does not contain (review, 2026-07-25).
+    /// duplicate address the configuration does not contain.
     ///
     /// Declared here rather than checked in each driver so the REST gate refuses it at PATCH
     /// time, before a reboot, and so the settings page can render a bounded number field.

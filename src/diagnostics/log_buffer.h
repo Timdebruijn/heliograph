@@ -4,7 +4,7 @@
 //
 // Exists because diagnosing a live bus meant attaching a USB cable -- and on a device powered
 // from that same port, attaching the cable power-cycles it, destroying the very state being
-// investigated (2026-07-20). Logs the device already produces are kept in RAM so they can be
+// investigated. Logs the device already produces are kept in RAM so they can be
 // fetched over the network instead.
 //
 // Fixed storage, never the heap: a log buffer that grows under load takes the device down

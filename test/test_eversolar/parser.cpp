@@ -361,7 +361,7 @@ static void test_energy_today_and_total_use_different_scales() {
 }
 
 static void test_energy_total_differs_from_reference_by_exactly_the_known_bug() {
-    // Documents the expected Phase 3 deviation against eversolar-monitor as a test, so it
+    // Documents the expected deviation against eversolar-monitor as a test, so it
     // cannot be mistaken for a regression later.
     NormalInfo info;
     decodeNormalInfo(fx::kRespNormalInfoSingle + kOffsetData, kNormalInfoSingleStringBytes, info);
@@ -529,7 +529,7 @@ static void test_serial_number_is_extracted() {
     Frame f;
     parseFrame(fx::kRespOfflineQuery, fx::kRespOfflineQueryLen, f);
     // Source 00 00, not the to-be-assigned address: an unregistered inverter has no address
-    // yet. Proven on hardware 2026-07-19; the constructed fixtures guessed wrong before that.
+    // yet. Proven on hardware; the constructed fixtures guessed wrong before that.
     TEST_ASSERT_EQUAL(ParseResult::Ok,
                       validateResponse(f, cmd::kOfflineQuery, kBroadcastAddress));
 

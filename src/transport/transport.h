@@ -69,7 +69,7 @@ public:
     ///
     /// (This used to name a "raw TCP bridge" as one of the users. There has never been one in
     /// this tree; the Modbus TCP server reads the cached register map and never sees a
-    /// Transport. Found by review, 2026-08-02, three lines above a facility that was being
+    /// Transport. It sat three lines above a facility that was being
     /// extended on the strength of who takes this lock.)
     virtual bool lock(uint32_t timeoutMs) = 0;
     virtual void unlock() = 0;

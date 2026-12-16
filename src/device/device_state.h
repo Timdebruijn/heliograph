@@ -46,7 +46,7 @@ struct DeviceState {
     /// DISPLAY ONLY, and separate from `identity` on purpose. `identity` is what the device
     /// told us and it carries deviceId(), the key behind REST paths, MQTT topics and Home
     /// Assistant unique_ids. A label that leaked into any of those would move an operator's
-    /// whole history the moment they renamed an inverter (#76).
+    /// whole history the moment they renamed an inverter.
     std::string          label;
     InverterCapabilities capabilities;
     MeasurementSet       measurements;
@@ -56,7 +56,7 @@ struct DeviceState {
     /// driver reads a status word, and 0 is a MEANING in most protocols -- typically "waiting"
     /// or "standby". Publishing the struct default therefore reports a device at full power as
     /// idle, with the Modbus validity bit set to say you may believe it. When false, outputs
-    /// publish null (review, 2026-07-25).
+    /// publish null.
     bool statusCodeSupported = false;
     /// Human-readable status. A driver that cannot map its raw status code to text must say
     /// so ("Unknown (<n>)") rather than guess at a meaning.

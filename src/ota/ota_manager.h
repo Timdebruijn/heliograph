@@ -52,7 +52,7 @@ inline constexpr uint64_t kHealthyBootThresholdMs = 30000;
 /// bridge that is demonstrably doing its job (successful inverter polls) confirms even
 /// without a network. Without this, a router outage spanning an OTA left the image
 /// pending-verify indefinitely, and the next power blip silently reverted a healthy update
-/// (review, 2026-07-21). 30 minutes comfortably covers a router reboot/ISP hiccup while a
+///. 30 minutes comfortably covers a router reboot/ISP hiccup while a
 /// genuinely broken image can still be recovered by a power-cycle inside that window.
 inline constexpr uint64_t kOfflineConfirmThresholdMs = 30ull * 60ull * 1000ull;
 

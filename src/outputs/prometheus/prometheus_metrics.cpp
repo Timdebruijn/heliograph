@@ -421,7 +421,7 @@ std::string buildMetrics(const std::vector<DeviceMetrics>& devices, const Bridge
     // The three gauges above are MALLOC_CAP_INTERNAL and exclude PSRAM entirely, so on an 8 MB
     // board they describe ~300 KB of the RAM that exists. Emitted only when there IS PSRAM:
     // a flat 0 on the Relay-6CH, which has none, would look like exhaustion to an alert rule
-    // -- the same reasoning as the RSSI and stack gauges (audit, 2026-07-26).
+    // -- the same reasoning as the RSSI and stack gauges.
     if (bridge.psramSizeBytes > 0) {
         appendHelp(out, "heliograph_psram_size_bytes", "Total external PSRAM", "gauge");
         appendValue(out, "heliograph_psram_size_bytes",

@@ -192,7 +192,7 @@ static void test_error_code_is_null_when_the_protocol_has_none() {
 
 static void test_status_text_is_not_invented() {
     // The payload carries whatever text the driver established. Code 1 earned a measured
-    // meaning on 2026-07-19 (grid-tied production observed live, corroborated by the
+    // meaning (grid-tied production observed live, corroborated by the
     // ha-zeversolar-modbus calibration); the payload builder itself still never invents --
     // it publishes the driver's text verbatim next to the raw code.
     Rig r;
@@ -226,8 +226,7 @@ static void test_an_empty_status_text_is_null_not_an_empty_string() {
 
 // A driver that never reads a status word leaves statusCode at 0 -- and 0 is a MEANING in most
 // protocols ("waiting", "standby"), so publishing the default reports an inverter at full power
-// as idle. Exactly the rule errorCodeSupported already carried, applied to its neighbour
-// (review, 2026-07-25).
+// as idle. Exactly the rule errorCodeSupported already carried, applied to its neighbour.
 static void test_a_driver_without_a_status_word_publishes_no_status_code() {
     DeviceState state;
     state.inverterOnline = true;
@@ -347,7 +346,7 @@ static void test_every_canonical_channel_at_once_fits() {
     // The worst case the vocabulary allows, not the largest device we happen to know: every id
     // in kAll supported and valid, with values that serialise long. A new id that pushes this
     // over the ceiling would make buildStatePayload refuse -- and the device's whole MQTT state
-    // would stop updating, not just the new channel (review of #242).
+    // would stop updating, not just the new channel.
     DeviceState state;
     state.inverterOnline        = true;
     state.dataValid             = true;
@@ -1110,7 +1109,7 @@ static void test_discovery_signature_changes_when_a_writable_bound_changes() {
     TEST_ASSERT_TRUE(discoverySignature(a, true) != discoverySignature(b, true));
 }
 
-// The exact scenario a review caught the signature missing (2026-07-30): a NumericCapability
+// The exact scenario a review caught the signature missing: a NumericCapability
 // can be pre-populated with real bounds ahead of hardware verification, with `supported` still
 // false -- buildDiscoveryEntities correctly builds no entity for that. The day `supported`
 // flips true with the SAME bounds (the verification event itself), the entity set changes from
@@ -1748,7 +1747,7 @@ static void test_devices_beyond_the_first_carry_their_address_in_the_name() {
 // A label becomes the Home Assistant device NAME and nothing else. This is the assertion the
 // whole feature rests on: unique_id and the retained config topic stay derived from the id, so
 // renaming an inverter updates the name of the device Home Assistant already has instead of
-// creating a second one and stranding every entity's history behind the first (#76).
+// creating a second one and stranding every entity's history behind the first.
 static void test_a_label_renames_the_ha_device_without_touching_its_unique_id() {
     Rig              r;
     DeviceState      state  = r.poll();
@@ -1857,7 +1856,7 @@ static void test_every_announceable_measurement_is_clearable() {
     // Both drivers, because one driver's channel set proves nothing about the enumeration. The
     // EverSolar rig alone happened to be all-canonical, so the first version of this test passed
     // while the mock -- three phases and a battery, which is what it exists for -- announced
-    // eight ids that no consumer could enumerate or clear (review, 2026-07-26).
+    // eight ids that no consumer could enumerate or clear.
     Rig r;
     assertEveryAnnouncedSlugIsClearable(r.poll(), "eversolar");
 
@@ -1924,7 +1923,7 @@ static void test_an_unchanged_line_up_forgets_nothing() {
 }
 
 
-/// The memory guard in front of every publish (audit F5). espMqttClient has this policy
+/// The memory guard in front of every publish. espMqttClient has this policy
 /// already but compares against max(internal, PSRAM), so on a board with 8 MB of idle PSRAM it
 /// never fires while the allocation itself comes from internal SRAM. This predicate is that
 /// same 16 KB intent, measured on the pool that actually pays.
@@ -1935,10 +1934,10 @@ static void test_an_unchanged_line_up_forgets_nothing() {
 /// a relay ack can go missing until an unrelated reconnect or signature change retriggers it,
 /// see loop()'s discovery/relay-ack commits in mqtt_output.cpp -- is verified by review and by
 /// the compile/layering/build checks, not by a test that can inject a refusal and observe the
-/// retry. Recorded here rather than left implicit (review, 2026-07-30).
+/// retry. Recorded here rather than left implicit.
 static void test_publish_memory_guard() {
     // Comfortable: the figure a healthy 6CH reports for this exact call -- 90 100 B, measured
-    // 2026-07-30 via max_alloc_heap_bytes, which main.cpp fills from ESP.getMaxAllocHeap().
+    // via max_alloc_heap_bytes, which main.cpp fills from ESP.getMaxAllocHeap().
     TEST_ASSERT_FALSE(refusePublishForMemory(90100));
     // The threshold is a floor, not a target: at exactly the floor there is still room.
     TEST_ASSERT_FALSE(refusePublishForMemory(kMinFreeBlockBytes));

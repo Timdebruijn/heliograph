@@ -23,7 +23,7 @@ constexpr uint8_t kTimeoutsBeforeRecoveryProbe = 3;
 /// Minimum silence between two of our frames. A Zeversolar ignores a request that follows the
 /// previous frame too closely: an offline query 12 ms after the RE_REGISTER burst, and an
 /// address assignment sent the moment its announcement arrived, both went unanswered, while
-/// the same query a second later was answered (hardware, 2026-10-20). The reference sleeps a
+/// the same query a second later was answered (hardware). The reference sleeps a
 /// full second after every request (eversolar.pl send_request, "allow time for inverter to
 /// respond"), so no request of its follows another sooner than this. The RE_REGISTER repeats
 /// are the one exception: a single broadcast burst, about 12 ms apart, that nobody answers.
@@ -100,7 +100,7 @@ bool EversolarDriver::begin(Transport& transport) {
     //
     // RE_REGISTER tells EVERY inverter on the line to forget its address, so an unconditional
     // broadcast here made a second instance's startup de-register the first, already-polling
-    // one (#63). It is a BUS operation, not a device one -- the reference implementation calls
+    // one. It is a BUS operation, not a device one -- the reference implementation calls
     // it once from inverter_connect() and never again (eversolar.pl:822).
     //
     // Derived from the address rather than configured, so there is no extra knob to get wrong
@@ -199,7 +199,7 @@ bool EversolarDriver::registerDevice(ProbeResult* probeOut, bool allowReRegister
     size_t  payloadLen = 0;
 
     // 1. Ask any unregistered inverter to announce its serial number. A real TL3000-20
-    // answers from 00 00 (it has no address yet; hardware, 2026-07-19); 00 <assigned> stays
+    // answers from 00 00 (it has no address yet; hardware); 00 <assigned> stays
     // accepted in case other firmware follows the old fixture hypothesis.
     const Address assigned = inverterAddress(address_);
     auto r = transact(cmd::kOfflineQuery, kBroadcastAddress, nullptr, 0,
@@ -210,7 +210,7 @@ bool EversolarDriver::registerDevice(ProbeResult* probeOut, bool allowReRegister
         // an address across our reboot and would ignore offline queries forever, so broadcast
         // "forget your address" once and retry. During normal polling we must NOT do this --
         // it knocks a working inverter out, and a returned address-less inverter answers the
-        // plain query above anyway. See the header note and 2026-07-21.
+        // plain query above anyway. See the header note.
         if (!allowReRegister) {
             return false;
         }
@@ -244,7 +244,7 @@ bool EversolarDriver::registerDevice(ProbeResult* probeOut, bool allowReRegister
     // 2. Hand it an address. The announcement echoed back VERBATIM plus the address we allocate.
     // Not the decoded serial: a Zeversolar answers with 18 bytes, "SX00086011740017" + 00 02,
     // and the trimmed string drops the tail, so the inverter never recognises its own serial and
-    // never ACKs (hardware, 2026-10-20). The reference does the same: unpack("C*") of the raw
+    // never ACKs (hardware). The reference does the same: unpack("C*") of the raw
     // response, not the cleaned string (eversolar.pl:609-610).
     uint8_t assign[kMaxDataLength];
     const size_t serialLen = payloadLen < sizeof(assign) - 1 ? payloadLen : sizeof(assign) - 1;
@@ -276,7 +276,7 @@ bool EversolarDriver::registerDevice(ProbeResult* probeOut, bool allowReRegister
                  inverterAddress(address_), payload, sizeof(payload), payloadLen);
     if (r == TransactResult::Ok && parseInverterId(payload, payloadLen, idString)) {
         // The anchor is the brand as the id string spells it. A TL3000-20 says "Ever-Solar";
-        // a Zeversolar TLC8000 says "ZEVERSolar" (captured 2026-10-22, see
+        // a Zeversolar TLC8000 says "ZEVERSolar" (captured, see
         // test_a_zeversolar_id_string_yields_the_bare_model for the whole string), and without its
         // own anchor the whole composite became the model, and every HA entity id with it.
         struct Brand {
@@ -357,7 +357,7 @@ PollResult EversolarDriver::poll(DeviceState& state) {
     if (transport_ == nullptr) {
         return PollResult::TransportError;
     }
-    // Registration is established once and then KEPT. The morning failure mode (2026-07-21) was
+    // Registration is established once and then KEPT. The morning failure mode was
     // the opposite: a run of timeouts dropped the registration, the next poll re-registered
     // with a RE_REGISTER broadcast, and the measurement query fired in the same breath -- so
     // every query landed right after a fresh registration and the inverter, which flickers on

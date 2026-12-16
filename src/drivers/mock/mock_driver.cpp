@@ -150,7 +150,7 @@ DriverDescriptor makeDescriptor(bool writable) {
                               // garbage value keeps the default with no log line at all -- and
                               // leaving the one driver everybody has compiled in unbounded
                               // would make "the numeric driver options" a claim about most of
-                              // them (review, 2026-07-25).
+                              // them.
                               1, 1440},
                  DriverOption{"unit_id", "Simulated unit",
                               "Which simulated inverter this is. Give each mock under Extra "
@@ -302,7 +302,7 @@ PollResult MockDriver::poll(DeviceState& state) {
     m.declare(measurement_id::kTemperature, MeasurementType::Temperature, Unit::Celsius, "Temperature");
 
     // Static tables, not per-poll `"..." + std::to_string(i)`: the ids and names are fixed, so
-    // building them fresh every poll only churned the heap (review, 2026-07-21). The phase
+    // building them fresh every poll only churned the heap. The phase
     // number stays in the display name -- Home Assistant builds the entity id from it, and
     // three entities called "Phase Voltage" would collide into _2/_3.
     static const char* kPhaseVoltage[] = {measurement_id::kAcL1Voltage,
@@ -354,7 +354,7 @@ PollResult MockDriver::poll(DeviceState& state) {
 
     // Constants, not string literals -- same channels as before. An id written out by hand is
     // invisible to anything that enumerates the vocabulary, which is how these four ended up
-    // announceable but not clearable (review, 2026-07-26).
+    // announceable but not clearable.
     m.declare(measurement_id::kBatterySoc, MeasurementType::Ratio, Unit::Percent, "Battery SoC");
     m.declare(measurement_id::kBatteryVoltage, MeasurementType::Voltage, Unit::Volt,
               "Battery Voltage");

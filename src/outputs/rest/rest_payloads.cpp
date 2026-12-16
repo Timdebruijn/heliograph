@@ -259,10 +259,10 @@ bool buildStatusPayload(const DeviceState& state, const std::string& deviceId,
     // Every polled device, and the totals over them. The `device` block above is the first
     // device and stays that way for compatibility, but nothing that presents itself as the
     // bridge's health may be built from it: on a bus of three, one dead inverter left the
-    // header indicator green and the Dashboard reporting a healthy day (#38).
+    // header indicator green and the Dashboard reporting a healthy day.
     JsonArray devices = doc["devices"].to<JsonArray>();
     // Summed by the shared helper, not here: the log heartbeat reports the same fleet and must
-    // not carry its own copy of what "answering" means (#74).
+    // not carry its own copy of what "answering" means.
     const FleetTotals totals = totalsFor(fleet);
     for (const auto& f : fleet) {
         JsonObject o    = devices.add<JsonObject>();

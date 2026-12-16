@@ -206,7 +206,7 @@ const tick=setInterval(()=>{
 
 
 # The Inverters tab, which is where the page stops reporting and starts accepting input. Both
-# of these were reported from a real bridge on 2026-07-29 and neither is a layout question --
+# of these were reported from a real bridge and neither is a layout question --
 # they are here because this is the only check that runs the actual page in a browser.
 INVERTERS_JS = r"""
 (function(){
@@ -877,7 +877,7 @@ const tick=setInterval(async()=>{
 
 # A repaint replaces innerHTML, and the control that had the keyboard focus goes with it: the
 # browser drops the focus to <body> and a keyboard or screen-reader user starts over at the top.
-# Three ways it happened (a11y audit, 2026-12-08), each asserted on the control that must hold
+# Three ways it happened, each asserted on the control that must hold
 # the focus afterwards -- not merely "not body", which a focus thrown onto any random button
 # would also satisfy:
 #   opening a panel: the toggle keeps it, now saying it is expanded;
@@ -1282,7 +1282,7 @@ const tick=setInterval(async()=>{
 # localhost -- never a LAN address. So on every bridge, reached by IP over plain HTTP, the API
 # path is unavailable and the selection fallback IS the feature. It shipped reporting failure on
 # every device for exactly that reason: the API path works on a developer's desk, which is the
-# only place it was ever exercised. Reported from a browser, 2026-10-22.
+# only place it was ever exercised. Reported from a browser.
 def _copy_repeat_js() -> str:
     """Click twice, then wait out the restore and read the label."""
     return (
@@ -1723,7 +1723,7 @@ def main() -> int:
     # A verdict, for the same reason check_web_js.py grew one: a failing check prints its
     # own FAIL line and then the failure detail, and every check AFTER it prints OK -- so any
     # tail of this output reads as green. That is not hypothetical in either tool. It was
-    # read as green here on 2026-08-29, on a branch whose whole point was that a gate which
+    # read as green here once, on a branch whose whole point was that a gate which
     # cannot fail is worse than no gate.
     print(f"RESULT: {'PASS' if status == 0 else 'FAIL'}")
     return status

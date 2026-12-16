@@ -747,7 +747,7 @@ std::string selectedDriverId() {
 /// unconditionally configures the driver's own first profile. Missing the second call meant
 /// running discovery from the web UI on a healthy bridge silently reset the line and the
 /// inverter went quiet until the next power cycle -- the same failure the override exists to
-/// prevent, on the one path that reconfigures the line at runtime (review, 2026-07-25).
+/// prevent, on the one path that reconfigures the line at runtime.
 /// The line the bus is actually running at.
 ///
 /// Two sources and no third: the override THIS BOOT APPLIED when there is one, otherwise the
@@ -954,7 +954,7 @@ BridgeInfo bridgeInfo() {
         // "1 configured, 1 polling" and the page cheerfully reports that everything is
         // accounted for -- while the configuration it just stored asks for two. Reading it here
         // makes the same screen say "polling 1 of 2", which is both true and the nudge to
-        // restart (review, 2026-07-25).
+        // restart.
         std::lock_guard<std::mutex> lock(g_configMutex);
         info.devicesConfigured =
             (g_config.driver.id.empty() ? 0 : 1) + g_config.additionalDevices.size();
@@ -1106,8 +1106,8 @@ void driveStatusLed(const status::LedIndication& ind) {
         case status::LedColor::Off:   break;
     }
     // Channel order: this WS2812 lights the RED element from rgbLedWrite's SECOND argument,
-    // not the first -- a plain "green" (0,40,0) came out red on the first 6CH hardware run
-    // (2026-07-23). So swap red and green here; blue is unaffected. rgbLedWrite's own GRB
+    // not the first -- a plain "green" (0,40,0) came out red on the first 6CH hardware run.
+    // So swap red and green here; blue is unaffected. rgbLedWrite's own GRB
     // timing conversion is fine, it is the element mapping on this board that is transposed.
     //
     // rgbLedWrite, not neopixelWrite: the latter is [[deprecated]] in Arduino core 3.x and is
@@ -1149,13 +1149,13 @@ void serviceOnboard() {
         // "A device was configured", not "a device started". The old expression was
         // `g_driver != nullptr`, and the multi-device loop destroys the unique_ptr when begin()
         // fails -- so a bridge whose only configured driver refused to start went from RED to
-        // GREEN, reporting "all healthy" while polling nothing (review, 2026-07-25).
+        // GREEN, reporting "all healthy" while polling nothing.
         in.inverterExpected    = g_devicesConfigured > 0;
         in.mqttConnected       = g_mqtt && g_mqtt->connected();
         in.modbusListening      = g_modbus.running();
         // Worst-of across every polled device, not the first one. The LED is on the bridge, so
         // it reports the bridge: with three inverters on one bus it showed device 1 and stayed
-        // green while the other two were dead -- the same defect as the web header (#38), on
+        // green while the other two were dead -- the same defect as the web header on
         // the indicator someone standing at the bus is actually looking at. Its three states
         // are kept: red when any device is offline, amber when any is stale or invalid.
         in.inverterOnline = !g_deviceIds.empty();
@@ -1274,7 +1274,7 @@ void startRestApi() {
     // The one sanctioned write path to g_config after boot. The AsyncTCP task publishes a
     // whole new Configuration here while loop()/rs485Task read string members via
     // bridgeInfo(); without the lock that is a use-after-free waiting on a settings save
-    // landing mid-poll (review, 2026-07-21).
+    // landing mid-poll.
     ctx.applyConfig = [](const Configuration& c) {
         {
             std::lock_guard<std::mutex> lock(g_configMutex);
@@ -1327,7 +1327,7 @@ void startRestApi() {
     // pollOnce() here executed a seconds-long bus transaction inside an AsyncTCP callback and
     // raced the periodic poll for the bus lock: with the mock (no bus) it always won, against
     // the real inverter the wizard's test poll lost and got 409 "bus_busy". Found live during
-    // Phase 3 (2026-07-19), same seam class as the deferred reboot above.
+    // same seam class as the deferred reboot above.
     ctx.requestPoll = [] {
         if (!g_context) {
             return false;
@@ -1502,8 +1502,8 @@ void reconcileAnnouncedDevices(const BridgeInfo& bridge) {
     // table is still configured, and tearing its Home Assistant entities down over a typo that
     // gets corrected in a minute is worse than leaving them one boot longer. Nothing here can
     // know the id of a device that never got a driver -- the id comes from the driver -- so the
-    // honest move is to defer the whole reconciliation and leave the bookkeeping untouched
-    // (review, 2026-07-26). A bridge with devices configured and none started stops here too.
+    // honest move is to defer the whole reconciliation and leave the bookkeeping untouched.
+    // A bridge with devices configured and none started stops here too.
     // One with NO devices configured passes (0 of 0), and that is right: whatever non-primary
     // device trees an earlier configuration announced are now genuinely removed, and the
     // bridge-scoped tree is never cleared by devicesToForget.
@@ -1632,8 +1632,8 @@ void rs485Task(void* /*arg*/) {
         // discovery run no longer fits inside one feed and provides its own, per probe -- see
         // the call below and the watchdog setup in setup().
         esp_task_wdt_reset();
-        // Own stack headroom into diagnostics: the 8192 sizing rests on one measured crash
-        // (2026-07-19); this keeps creeping growth visible in the API instead of leaving
+        // Own stack headroom into diagnostics: the 8192 sizing rests on one measured crash;
+        // this keeps creeping growth visible in the API instead of leaving
         // the canary as the only witness. ESP-IDF returns BYTES (StackType_t is uint8_t
         // on xtensa); the scan only walks the unused region -- microseconds.
         g_diagnostics.recordRs485StackFree(
@@ -1849,7 +1849,7 @@ void rs485Task(void* /*arg*/) {
                 }
             }
             // Every device, one Modbus unit id each: configuration slot i is served at
-            // inverterUnitId + i (#36).
+            // inverterUnitId + i.
             //
             // Keyed on g_configSlotIds -- the CONFIGURED positions -- not on g_deviceIds, which
             // is compacted. A device that failed to start is absent from the latter, so keying
@@ -1925,7 +1925,7 @@ void setup() {
     // UTC with nothing saying so. That is not hypothetical: a warm reset (OTA reboot, the
     // reboot action) keeps the system clock across the restart, so the clock is already valid
     // here and the config line below shipped an hour or two in the past on every OTA -- the
-    // exact boot whose log gets read. Seen on 0.13.0, 2026-07-26. A cold start hid it: the
+    // exact boot whose log gets read. A cold start hid it: the
     // clock is not valid yet at this point, so the line carries an uptime stamp instead.
     //
     // This is as early as it can go. The zone comes out of the stored configuration, so the
@@ -1977,7 +1977,7 @@ void setup() {
             // -- oscillator stopped, a byte that is not valid BCD, a field out of range, a
             // year outside 2024-2099, or a date that does not exist -- and only the first is
             // "flat backup cell". Naming that one sent someone to replace a battery over what
-            // was actually a wiring or I2C fault (review, 2026-07-25).
+            // was actually a wiring or I2C fault.
             log::warn("rtc: present but gave no usable time; running without it until ntp "
                       "(flat backup cell, or a bad read -- check the I2C wiring if it persists)");
         }
@@ -2024,7 +2024,7 @@ void setup() {
     // lwip only harvests the DHCP-offered NTP server (option 42) if this is armed when the
     // lease arrives -- but the arming call is dispatched via the tcpip thread, so it must
     // run AFTER the network stack exists and BEFORE the lease: exactly the hook's moment.
-    // Calling it here directly, before WiFi, aborted the boot (0.4.4, 2026-07-21).
+    // Calling it here directly, before WiFi, aborted the boot.
     g_wifi.setNetworkStackReadyHook([] { g_time.prepareDhcp(g_config); });
     g_wifi.begin(g_config);
     if (!g_config.provisioned()) {
@@ -2036,7 +2036,7 @@ void setup() {
     // data on it.
     const std::string driverId = selectedDriverId();
     // Pass the configured driver options through: a unit_id or profile set in the web UI
-    // must reach the driver, not silently fall back to factory defaults (2026-07-21 review).
+    // must reach the driver, not silently fall back to factory defaults.
     // Device 1 comes from `driver`, the rest from `additional_devices`, in that order. One list
     // so the poll loop has one thing to walk, and so a bring-up log reads in the same order the
     // settings page shows.
@@ -2059,7 +2059,7 @@ void setup() {
         // "Device 1" is the `driver` section; 2..N are additional_devices, which is how the
         // settings page numbers them. Naming only the driver id was useless on the very bus
         // this exists for: three inverters share one driver id, so all three failures read
-        // identically (review, 2026-07-25).
+        // identically.
         // The label goes in the PROBLEM text too. "device 2 could not be started" sends someone
         // to count rows on the settings page; "device 2 (Schuur) could not be started" sends
         // them to the shed. The row number stays, because that is what the settings page shows
@@ -2069,7 +2069,7 @@ void setup() {
         // The refusal was decided in planDevices(), before anything was created, because for a
         // driver that cannot share a bus begin() IS the damage: the AA55 handshake opens with a
         // bus-wide RE_REGISTER, so a second instance tells the first, already-polling inverter
-        // to forget its address (#63). What is left here is REPORTING it -- the half that needs
+        // to forget its address. What is left here is REPORTING it -- the half that needs
         // a serial port and a problems list, and the half that was never the interesting one.
         if (!p.shouldStart()) {
             log::warn("device '%s' skipped: this driver supports only one device per bridge",
@@ -2095,7 +2095,7 @@ void setup() {
         // the same device, and exactly wrong here -- two configured devices sharing an id would
         // have silently shared one store and overwritten each other's readings into one set of
         // Home Assistant entities. An earlier version of this loop treated a null return as the
-        // collision signal; it never came (review, 2026-07-25).
+        // collision signal; it never came.
         if (g_devices.contains(id)) {
             log::warn("device '%s' skipped: another configured device already resolves to id "
                       "'%s' -- give them different addresses", p.id.c_str(), id.c_str());
@@ -2150,7 +2150,7 @@ void setup() {
     // 8192, not 4096: this task runs the whole driver chain, and the deepest real path --
     // poll -> registerDevice -> transact (two ~300 B frame buffers) -> traceHex -> emit ->
     // newlib vsnprintf (~1.3 KB by itself) -- blew the 4 KB canary within seconds of the
-    // first contact with a real inverter (boot loop, 2026-07-19). The mock never came close:
+    // first contact with a real inverter. The mock never came close:
     // its poll is pure arithmetic and never touches the transport or the hexdump path.
     TaskHandle_t rs485Handle = nullptr;
     xTaskCreatePinnedToCore(rs485Task, "rs485", 8192, nullptr, 5, &rs485Handle, 1);
@@ -2158,7 +2158,7 @@ void setup() {
     // Watchdog coverage for both application tasks. Without this, only the idle tasks were
     // watched: a HANG (as opposed to a crash) in loop() or rs485Task ran forever with no
     // recovery -- and a hang after the OTA image was confirmed healthy is permanent, because
-    // a never-resetting device also never rolls back (review, 2026-07-21). 120 s, not the
+    // a never-resetting device also never rolls back. 120 s, not the
     // 5 s default: an extended discovery scan legitimately runs many back-to-back 3 s
     // transactions between feeds, and the purpose here is catching forever-hangs, not
     // latency policing.
@@ -2233,11 +2233,9 @@ void loop() {
         }
     }
 
-    // modbus_client_connections_total was a dead counter: recordModbusClient() existed but
-    // nothing ever called it, so the API reported 0 forever (found by the Fase 9 multi-client
-    // test, 2026-07-22: three live clients, counter stayed 0). eModbus exposes no connect
-    // hook, so count rising edges of the active-client count instead. Sampled per loop pass;
-    // a connection shorter than one pass can be missed, which is fine for a trend counter.
+    // eModbus exposes no connect hook, so count rising edges of the active-client count instead.
+    // Sampled per loop pass; a connection shorter than one pass can be missed, which is fine for a
+    // trend counter.
     {
         static uint16_t prevModbusClients = 0;
         const uint16_t  nowClients        = g_modbus.activeClients();
@@ -2248,7 +2246,7 @@ void loop() {
         // accepts the socket, closes it and logs nothing (ModbusServerTCPasync::onClientConnect).
         // From outside that is a client which connects and is never answered, and the only way
         // to find out why is to go and read eModbus's source -- which is exactly what the
-        // 4-of-6 hardware result on 2026-07-27 cost (#71).
+        // 4-of-6 hardware result cost.
         //
         // This reports being AT the limit, not a refusal. Counting refusals would need a hook
         // eModbus does not offer. Being at the limit is the condition under which the next
@@ -2271,7 +2269,7 @@ void loop() {
         // Same per-task self-report as rs485Task; see the note there.
         g_diagnostics.recordLoopStackFree(
             static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr)));
-        // THE WHOLE FLEET, not the first device (#74). This used to read g_state, which is
+        // THE WHOLE FLEET, not the first device. This used to read g_state, which is
         // assigned once while starting devices and then holds device 1 forever: on a bus of
         // four, three could be dead and this line would report the healthy one every ten
         // seconds. It also printed `inverter=%d` from a bool, so "1" meant online and read as

@@ -7,7 +7,7 @@
 // share a bus, begin() IS the damage. The AA55 handshake opens with a bus-wide RE_REGISTER
 // broadcast, so a second instance starting up tells the first, already-polling inverter to
 // forget its address. A check that ran afterwards would report the refusal from the far side
-// of the harm (#63).
+// of the harm.
 //
 // Pure: a configuration and a registry in, a plan out. No transport, no clock, no hardware --
 // which is the whole point, because it means the rule can be tested rather than reasoned about.

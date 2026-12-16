@@ -199,7 +199,7 @@ LoadResult deserializeConfigFromStorage(const std::string& json, Configuration& 
         // plausible. But the network identity (WiFi credentials, hostname, static address and
         // the admin account) is salvaged into the caller's config: without it, the rollback safety
         // net dropped the device into the setup AP at a customer's house -- unreachable at
-        // exactly the moment the net fired (review, 2026-07-21).
+        // exactly the moment the net fired.
         salvageIdentity(doc, out);
         return LoadResult::FutureVersion;
     }

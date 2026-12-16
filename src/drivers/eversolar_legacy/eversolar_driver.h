@@ -18,7 +18,7 @@
 
 namespace heliograph::eversolar {
 
-// The AA55 framing this driver was born with now lives in protocols/pmu (hoisted 2026-07-21
+// The AA55 framing this driver was born with now lives in protocols/pmu (hoisted
 // when SolaX X1 turned out to speak the same family protocol). EverSolar is the founding
 // member, so its code keeps using the names unqualified.
 using namespace ::heliograph::pmu;
@@ -85,7 +85,7 @@ private:
     /// `altSource`: a second source address to accept. The registration broadcasts need it: a
     /// real TL3000-20 answers the offline query from 00 00 -- it has no address yet, which is
     /// the whole point of the exchange -- while the constructed fixtures assumed 00 <assigned>.
-    /// Verified on hardware 2026-07-19. Addressed queries pass nullptr and stay strict.
+    /// Verified on hardware. Addressed queries pass nullptr and stay strict.
     TransactResult transact(CommandCode command, Address destination, const uint8_t* data,
                             size_t dataLen, Address expectedSource, uint8_t* payloadOut,
                             size_t payloadCapacity, size_t& payloadLen,
@@ -110,8 +110,8 @@ private:
     /// retry. Only true on a COLD start (bridge boot / discovery), where the inverter may still
     /// hold an address from before and would ignore an offline query forever. During normal
     /// polling it is false: RE_REGISTER knocks a working inverter out of registration, and
-    /// sending it every recovery cycle is what left the bridge stuck through sunrise on
-    /// 2026-07-21. A returned, address-less inverter answers the plain offline query anyway.
+    /// sending it every recovery cycle is what left the bridge stuck through sunrise.
+    /// A returned, address-less inverter answers the plain offline query anyway.
     bool registerDevice(ProbeResult* probeOut, bool allowReRegister);
 
     void declareChannels(bool dualString);

@@ -6,13 +6,13 @@
 // workers read it from the AsyncTCP task. RegisterMap itself stays lock-free and pure so it
 // remains host-testable; all concurrency lives here.
 //
-// VERIFIED ON HARDWARE 2026-07-17: serves FC3/FC4 on port 502 to pymodbus 3.14 from a
+// VERIFIED ON HARDWARE: serves FC3/FC4 on port 502 to pymodbus 3.14 from a
 // Waveshare ESP32-S3-RS485-CAN. The API used here was read from the eModbus sources
 // (src/ModbusServerTCPasync.h, src/ModbusServer.h, src/ModbusTypeDefs.h,
 // examples/TCPServerAsync), not from memory.
 //
 // Still untested: FC6/FC16 rejection against a real client, and behaviour under several
-// concurrent clients (Phase 9).
+// concurrent clients.
 
 #pragma once
 
@@ -36,7 +36,7 @@ struct ModbusServerConfig {
     /// addressing a device on a serial sub-network behind a gateway -- so a client needs no
     /// vendor-specific address arithmetic, only the unit id field it already has. The register
     /// map is identical at every unit; it simply repeats. Device 1 stays exactly where it has
-    /// always been, so an existing client keeps working untouched (#36).
+    /// always been, so an existing client keeps working untouched.
     uint8_t  inverterUnitId    = 1;
     uint8_t  diagnosticsUnitId = 250;
     /// How many inverters to serve, i.e. how many consecutive unit ids to claim. Set from the
@@ -109,7 +109,7 @@ public:
     /// Exists so the whole unit-id-to-device routing is reachable from a host test. The worker
     /// that used to do this arithmetic is inside `#if defined(ESP32)`, which left the one thing
     /// this feature is about -- unit `base+i` returning device `i` -- testable only by pointing
-    /// a real Modbus client at real hardware (review, 2026-07-26).
+    /// a real Modbus client at real hardware.
     bool readUnit(uint8_t unitId, uint16_t address, uint16_t count, uint16_t* out) const;
 
     /// Index into the maps for a unit id, or kNoMap. Public for the same reason as readUnit().

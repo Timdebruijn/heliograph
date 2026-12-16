@@ -9,7 +9,7 @@
 // MQTT is optional and failure here is contained: if the broker is gone, polling, Modbus TCP
 // and REST carry on untouched. That is an acceptance criterion, not a nicety.
 //
-// VERIFIED ON HARDWARE 2026-07-17 against Mosquitto 7.1.0: connect with credentials, LWT,
+// VERIFIED ON HARDWARE against Mosquitto 7.1.0: connect with credentials, LWT,
 // discovery, state publishing and the reconnect back-off. Two seam bugs were only found by
 // running: connect() reporting the *attempt* as success (back-off never armed, ~3.5
 // attempts/s), and the pointer-lifetime bug at clientId_ below (client id read from freed
@@ -74,7 +74,7 @@ public:
         /// never updated, so every device -- including the first -- took the device-scoped
         /// topics, and the back-compat guarantee the whole design rests on was quietly not in
         /// force. `{id, state}` still compiled and still meant something reasonable, which is
-        /// exactly why nothing caught it (2026-07-25).
+        /// exactly why nothing caught it.
         DeviceView(DeviceId deviceId, const DeviceState* deviceState, bool isPrimary)
             : id(std::move(deviceId)), state(deviceState), primary(isPrimary) {}
     };
@@ -206,7 +206,7 @@ private:
     /// Both return whether every publish they attempted actually left -- discovery's entities
     /// specifically, not availability/identity/capabilities, which loop() does not gate on.
     /// A caller that ignores the return and commits its bookkeeping anyway is exactly the bug
-    /// a review caught here (2026-07-30): a refusal from the new memory guard looked identical
+    /// this guards against: a refusal from the new memory guard looked identical
     /// to a delivered announcement, so a channel could mark itself "discovery done" while Home
     /// Assistant never got the entities -- and, since the signature would already match on the
     /// next tick, nothing would ever retry short of an actual reconnect.
@@ -279,7 +279,7 @@ private:
     /// Set by onMessage (MQTT task) on EVERY received relay command, consumed by loop().
     /// Without it a refused or no-op command changes no state, nothing gets published, and
     /// the Home Assistant switch stays stuck "switching" instead of snapping back
-    /// (Copilot review on PR #2). Atomic: two tasks touch it.
+    /// Atomic: two tasks touch it.
     std::atomic<bool> relayAckRequested_{false};
     /// Relay ack-state tracking: force a publish on connect and on every mask/enabled
     /// change. `lastRelaysEnabled_` also triggers a discovery re-announce, because
@@ -290,7 +290,7 @@ private:
     /// Fingerprint of the configured roles at the last publish. Roles rename the switches,
     /// rebuild the select options AND change the derived mode, so a role change must
     /// re-announce discovery and re-ack state -- "applied immediately" would otherwise
-    /// only be true after the next reconnect (self-review of PR #3).
+    /// only be true after the next reconnect.
     uint64_t lastRelayRolesSig_ = 0;
 };
 
@@ -322,8 +322,8 @@ inline constexpr uint32_t kMinFreeBlockBytes = 16384;
 /// e.g. the dashboard reload storm the audit measured on the 6CH -- publishes are refused
 /// rather than queued. Measurements self-heal, because every poll cycle republishes them. A
 /// one-shot discovery message does not self-heal on its own, but loop() now retries the whole
-/// announcement on the next tick when a refusal happens (see onConnected/publishDiscovery) --
-/// that used to not be true, and a review caught it (2026-07-30). Accepted: at this threshold
+/// announcement on the next tick when a refusal happens (see onConnected/publishDiscovery).
+/// Accepted: at this threshold
 /// the alternative is risking the allocation that takes the device down, and a refusal is
 /// counted where an exhaustion is silent.
 ///

@@ -4,11 +4,11 @@
 //
 // This project shipped its first months believing it ran on the ESP32-S3-Relay-1CH -- the
 // board named in the original project brief. The physical boards turned out to be the
-// RS485-CAN (spotted 2026-07-22). Nothing ever misbehaved because the RS485 subsystem is
+// RS485-CAN. Nothing ever misbehaved because the RS485 subsystem is
 // pin-identical between the two designs.
 //
 // Pins verified against the official schematic (ESP32-S3-RS485-CAN-Schematic.pdf,
-// files.waveshare.com) on 2026-07-22 AND by months of runtime on the real hardware.
+// files.waveshare.com) AND by months of runtime on the real hardware.
 //
 //   Wiki: https://www.waveshare.com/wiki/ESP32-S3-RS485-CAN
 
@@ -50,7 +50,7 @@ inline constexpr bool kRelayActiveHigh = true;
 // PCF85063AT with a 32.768 kHz crystal. Schematic GPIO matrix: RTC_SCL = IO38,
 // RTC_SDA = IO39, RTC_INT = IO40 (INT unused by this firmware). An earlier revision of
 // this header claimed "no RTC" on the strength of an incomplete community document; the
-// official schematic says otherwise. Verified 2026-07-22.
+// official schematic says otherwise.
 inline constexpr bool    kHasRtc        = true;
 inline constexpr int     kRtcScl        = 38;
 inline constexpr int     kRtcSda        = 39;
@@ -64,7 +64,7 @@ inline constexpr int kCanTx = 15;
 inline constexpr int kCanRx = 16;
 
 // --- BOOT button / status LED / buzzer -----------------------------------------------------
-// BOOT on GPIO0 (confirmed against the schematic by Tim 2026-07-23), so the hold-to-factory-
+// BOOT on GPIO0 (confirmed against the schematic), so the hold-to-factory-
 // reset recovery works on the production board too. No status LED or buzzer: GPIO38/39 are the
 // RTC I2C here and GPIO21 is the RS485 direction line, so a factory reset is silent -- the
 // reboot is its only signal. Runtime read still to be confirmed on hardware at a convenient

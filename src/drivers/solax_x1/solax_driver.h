@@ -5,7 +5,7 @@
 // through the separate meter-emulation mode of the inverter, never through this driver.
 //
 // Modeled on the EverSolar driver -- same framing (protocols/pmu), same registration
-// discipline hardened by the 2026-07-21 sunrise incident: register once, keep the
+// discipline hardened by the EverSolar sunrise incident: register once, keep the
 // registration through timeouts, recover with non-disruptive probes. One deliberate
 // difference: no RE_REGISTER broadcast, ever. The reference implementation
 // (syssi/esphome-solax-x1-mini) never sends it, and we do not need it either -- the address

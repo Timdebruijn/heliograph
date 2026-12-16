@@ -505,7 +505,7 @@ static void test_the_status_payload_publishes_the_device_cap() {
 // Everything below exists because the always-visible parts of the UI described the FIRST
 // device as if it were the bridge: the header dot was device 1's `online`, and every tile came
 // from device 1's measurements. On a bus of three, one dead inverter left a green indicator and
-// a healthy-looking dashboard (#38).
+// a healthy-looking dashboard.
 
 /// A device whose readings are whatever the test says, so a fleet can be assembled without
 /// three simulated inverters. Only the channels the summary reads are declared.
@@ -514,7 +514,7 @@ static void test_the_status_payload_publishes_the_device_cap() {
 /// every measurement VALID and only sets the stale flag. Setting `dataStale` alone produced a
 /// combination the state machine cannot reach -- fresh measurements under a stale device -- and
 /// that is why the first version of these tests stayed green while a dead inverter's last
-/// daylight reading was being summed into the Dashboard total (review, 2026-07-26).
+/// daylight reading was being summed into the Dashboard total.
 static DeviceState fakeDevice(bool online, bool valid, bool stale, double watts,
                               double today, uint64_t lastPollMs) {
     DeviceState s;
@@ -563,7 +563,7 @@ static JsonDocument statusOf(const std::vector<rest::DeviceSummary>& fleet) {
 
 // totalsFor is now the ONE definition of "answering" -- the status payload and the ten-second
 // log heartbeat both call it, so a disagreement between the dashboard and the logs is no longer
-// possible by construction (#74). Tested directly rather than only through the payload: the
+// possible by construction. Tested directly rather than only through the payload: the
 // heartbeat has no JSON to assert on.
 static void test_only_a_device_that_is_online_valid_and_fresh_is_answering() {
     const auto ok = rest::summariseDevice(fakeDevice(true, true, false, 100.0, 1.0, g_now - 1000),
@@ -1018,7 +1018,7 @@ static void test_modbus_write_cannot_be_enabled() {
     TEST_ASSERT_EQUAL_STRING("modbus.write_enabled", e.field.c_str());
 }
 
-// --- Device labels (#76) -------------------------------------------------------------------
+// --- Device labels -------------------------------------------------------------------
 
 // The whole feature rests on this: a label is additional, never a rename. `id` keys
 // /api/v1/devices/<id>, the state store, the MQTT topic tree and the Modbus unit mapping, and
@@ -1076,7 +1076,7 @@ static void test_a_label_may_not_carry_control_characters() {
 
 // The limit is in characters, which is what the error message promises and what the person
 // typing sees. Counting bytes -- correct for an SSID, which is ASCII by specification --
-// refused a 20-character name once accents pushed it past 32 bytes (release review).
+// refused a 20-character name once accents pushed it past 32 bytes.
 static void test_the_label_limit_counts_characters_not_bytes() {
     Configuration c;
     ConfigError   e;
@@ -1164,7 +1164,7 @@ static void test_client_limits_require_a_restart() {
 // into something validate() was perfectly happy with and the stored config was not the one that
 // was asked for -- with no error anywhere. Whether a bad value got caught depended on where the
 // wrap happened to land: 65537 became 1, a privileged port, while 70000 became 4464 and passed
-// too (review, 2026-07-25).
+// too.
 static void test_a_value_too_large_for_the_field_is_refused_not_wrapped() {
     Configuration c;
     ConfigError   e;
@@ -1224,9 +1224,9 @@ static const DriverDescriptor* fakeLookup(const std::string& id) {
 
 // Options are scoped to the driver that declares them, and the merge has no delete, so an
 // option left by a previous driver used to survive forever. Harmless until the REST layer
-// started validating options against the descriptor (0.12.0), after which the orphan failed
+// started validating options against the descriptor after which the orphan failed
 // every later PATCH with "unknown option" and switching drivers became impossible short of a
-// factory reset. Regression found in review 2026-07-25.
+// factory reset.
 static void test_an_option_orphaned_by_a_driver_change_is_dropped() {
     Configuration c;
     ConfigError   e;
@@ -1242,7 +1242,7 @@ static void test_an_option_orphaned_by_a_driver_change_is_dropped() {
 }
 
 // An already-stuck config must heal on any patch, not only on a driver change -- otherwise
-// every bridge orphaned by 0.12.0 stays locked out.
+// every already-orphaned bridge stays locked out.
 static void test_an_existing_orphan_is_dropped_even_without_a_driver_change() {
     Configuration c;
     ConfigError   e;
@@ -1487,7 +1487,7 @@ static void test_modbus_config_is_actually_applied() {
 
 // The settings have to REACH the server, which is a different claim from "the field exists".
 // The two client limits were struct defaults that nothing ever assigned, so editing them meant
-// editing a header and reflashing (#71) -- and before that, port and unit_id had the same
+// editing a header and reflashing -- and before that, port and unit_id had the same
 // problem for a different reason. Neither showed up as a failure anywhere.
 static void test_stored_settings_reach_the_server_config() {
     ModbusSettings settings;
@@ -2036,7 +2036,7 @@ static void test_status_payload() {
     TEST_ASSERT_EQUAL_STRING("heliograph-a1b2c3", doc["bridge"]["id"]);
     // The REGISTERED id, verbatim -- not identity.deviceId(). The store key is minted before
     // the bus hands over a serial number; recomputing the id afterwards sent the Device page
-    // to /api/v1/devices/eversolar_legacy-XH.../capabilities, which 404s (live, 2026-07-19).
+    // to /api/v1/devices/eversolar_legacy-XH.../capabilities, which 404s (live).
     TEST_ASSERT_EQUAL_STRING("eversolar_legacy", doc["device"]["id"]);
     TEST_ASSERT_EQUAL_STRING("0.1.0", doc["bridge"]["firmware_version"]);
     TEST_ASSERT_EQUAL_INT(-57, doc["bridge"]["wifi_rssi_dbm"].as<int>());
@@ -2264,7 +2264,7 @@ static void test_drivers_payload_keeps_headroom() {
 }
 
 /// The EWMA/min/max math behind poll_duration_*. Directly on Diagnostics: the numbers exist
-/// to detect contention (audit F1/F7, 2026-07-29), so the math being wrong quietly would
+/// to detect contention, so the math being wrong quietly would
 /// defeat the only reason the metric exists.
 static void test_poll_duration_math() {
     Diagnostics d;
@@ -2330,7 +2330,7 @@ static void test_poll_duration_payload_absent_until_sampled() {
     TEST_ASSERT_EQUAL_UINT32(0, doc["poll_duration_ewma_ms"].as<uint32_t>());
 }
 
-/// Reset breadcrumbs (audit F4, sixteen-byte variant): the logic that must never fabricate
+/// Reset breadcrumbs (sixteen-byte variant): the logic that must never fabricate
 /// a past. Garbage storage -- what RTC RAM holds after power loss -- must read as a clean
 /// cold start, and a warm reset must report the previous life's heartbeat and firmware.
 static void test_breadcrumbs_cold_then_warm() {
@@ -2523,7 +2523,7 @@ static void test_diagnostics_report_stack_marks_and_fragmentation() {
 
 // The three heap figures are MALLOC_CAP_INTERNAL and exclude PSRAM, so without these two an
 // 8 MB board reported ~300 KB of RAM and a board whose PSRAM never trained looked identical
-// to one where it worked (audit, 2026-07-26).
+// to one where it worked.
 static void test_psram_is_reported_when_the_board_has_it() {
     Rig  r;
     auto bridge            = makeBridge();
@@ -2573,7 +2573,7 @@ static void test_wifi_power_save_is_absent_before_the_driver_is_up() {
 }
 
 // The dump has been written to flash on every panic since the OTA partition layout was
-// designed; nothing read it until 2026-07-26. These pin the reporting, not the reading -- the
+// designed; nothing read it. These pin the reporting, not the reading -- the
 // esp_core_dump_* calls are ESP32-only and the summary reaches the builder as a plain struct.
 // Until this counter existed, publish() returning 0 -- link down, or the client's outbox out
 // of memory -- was discarded at eleven of its twelve call sites, so a message that never left
@@ -3041,7 +3041,7 @@ static void test_prometheus_naming_conventions() {
 //
 // Every inverter series carries a `device` label, the first one included. The alternative --
 // leaving device 1 unlabelled for back-compatibility, the way MQTT keeps its bridge-scoped
-// topics -- would have made `sum by (device)` produce a blank label forever (#36).
+// topics -- would have made `sum by (device)` produce a blank label forever.
 
 static void test_every_inverter_series_carries_its_device_label() {
     Rig r1;

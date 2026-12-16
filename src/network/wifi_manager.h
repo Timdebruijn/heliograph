@@ -34,7 +34,7 @@ public:
     /// safe window for lwip calls that (a) must precede the lease and (b) are dispatched via
     /// tcpip_callback(), which aborts when the tcpip thread does not exist yet -- calling
     /// esp_sntp_servermode_dhcp() from setup() before WiFi did exactly that and bricked the
-    /// boot (0.4.4, 2026-07-21).
+    /// boot.
     void setNetworkStackReadyHook(std::function<void()> hook) { stackReadyHook_ = std::move(hook); }
 
     /// Starts connecting, or brings the portal up when there are no credentials.

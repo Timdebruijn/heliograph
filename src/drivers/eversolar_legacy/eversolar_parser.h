@@ -13,7 +13,7 @@
 
 namespace heliograph::eversolar {
 
-// Framing hoisted to protocols/pmu (2026-07-21); see the note in eversolar_driver.h.
+// Framing hoisted to protocols/pmu; see the note in eversolar_driver.h.
 using namespace ::heliograph::pmu;
 
 /// Payload layout of QUERY_NORMAL_INFO (0x11 0x82).
@@ -45,18 +45,18 @@ enum class LayoutSelection {
 inline constexpr size_t kNormalInfoSingleStringBytes = 28;
 inline constexpr size_t kNormalInfoDualStringBytes   = 32;
 /// A real TL3000-20 (single string) sends 44 bytes: the 14 single-string words followed by an
-/// 8-word tail. Captured 2026-07-19; this is what finally explains the reference making
+/// 8-word tail. Captured; this is what finally explains the reference making
 /// `strings` a config option -- it indexes words and ignores everything after, so payload
 /// length never was decisive. The tail of a healthy unit reads 0000 0000 FFFF 0000 0000 0000
 /// FF00 0000 (observed); NormalInfoTail below says what its words are believed to be.
 inline constexpr size_t kNormalInfoSingleStringExtendedBytes = 44;
 /// A Zeversolar 2000s sends 50 bytes in the dual-string word order (calibrated capture in the
-/// ha-zeversolar-modbus project, 2026-05-30: IAC/VAC/PAC at words 6/7/9, uint32 E_TOTAL at
+/// ha-zeversolar-modbus project: IAC/VAC/PAC at words 6/7/9, uint32 E_TOTAL at
 /// 11/12, status at 15, cross-checked I*V==P). Note that unit has ONE MPPT: the "dual" layout
 /// marks a protocol generation, not a string count -- its MPPT2 words simply read constant.
 inline constexpr size_t kNormalInfoDualStringExtendedBytes = 50;
 /// A three-phase Zeversolar TLC8000 sends 48 bytes in an order of its own: two MPPTs, then
-/// E_TOTAL, hours, PAC and status, then current/voltage per phase. Captured 2026-10-20 and
+/// E_TOTAL, hours, PAC and status, then current/voltage per phase. Captured and
 /// cross-checked: VPV*IPV summed over both strings (897 W) against PAC (861 W) is a 96%
 /// conversion, E_TOTAL matches the inverter's display, and the three VAC words read 235 V.
 inline constexpr size_t kNormalInfoThreePhaseBytes = 48;
@@ -136,7 +136,7 @@ int16_t readSignedWord(const uint8_t* data, size_t index);
 /// The reference implementation computes `low/10 + high*65535/10`, which is off by one
 /// bit-width: the multiplier must be 65536. Our value is therefore high*0.1 kWh larger
 /// than eversolar-monitor's. That difference is expected, not a bug — see
-/// docs/eversolar-protocol.md and the Phase 3 validation tolerances.
+/// docs/eversolar-protocol.md and the validation tolerances.
 uint32_t readDoubleWord(const uint8_t* data, size_t highIndex, size_t lowIndex);
 
 /// Decodes a QUERY_NORMAL_INFO payload.
@@ -170,18 +170,18 @@ bool parseInverterId(const uint8_t* data, size_t len, std::string& out);
 /// them as Fault and Permanent fault, and no frame from a faulted unit has been captured. The
 /// first one that is will move them to observed. 0 and 1 are observed; each entry here is one
 /// or the other, and the evidence for the observed ones is:
-///   1 = grid-connected/producing. Two independent sources: our own capture (2026-07-19,
-///       code 1 throughout grid-tied production on a TL3000-20) and the calibrated
+///   1 = grid-connected/producing. Two independent sources: our own capture
+///       (code 1 throughout grid-tied production on a TL3000-20) and the calibrated
 ///       Zeversolar 2000s capture in ha-zeversolar-modbus.
 ///   0 = standby, answering but not feeding. Four independent events in the HA history:
-///       dusk 2026-07-19 22:20, 2026-07-20 22:30, 2026-07-21 22:27 (each: code 0 for the
-///       last minute(s) before the inverter powers off), and dawn 2026-07-22 06:01 (code 0
+///       dusk 22:20, 22:30, 22:27 (each: code 0 for the
+///       last minute(s) before the inverter powers off), and dawn 06:01 (code 0
 ///       for four minutes, then code 1 as production started).
 const char* opModeText(uint16_t code);
 
 /// Picks the bare model out of a raw inverter-id string, or "" when it cannot.
 ///
-/// A real TL3000-20 sends (captured 2026-07-19, space-padded fields):
+/// A real TL3000-20 sends (captured, space-padded fields):
 ///   "1  3000E1.00   TL3000-20    Ever-Solar      XH300060115506193600V610-01023-06"
 /// Using that whole string as the model made every Home Assistant name unreadable. The field
 /// ORDER is a single-sample observation, so this does not parse by position: it splits on runs

@@ -149,7 +149,7 @@ ReadOutcome readRegisters(Transport& transport, uint8_t unitId, uint8_t function
             // reporting Ok: uninitialised scratch in one driver, zeros in another (and a zero
             // scale factor is legal, so zeros read as a real 0 W). Either way it defeats the
             // never-fabricate-a-reading rule one layer below where that rule is enforced
-            // (review, 2026-07-25).
+            //.
             step.accepted = resp.registerCount == count;
             return step;
         });

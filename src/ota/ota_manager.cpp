@@ -77,8 +77,8 @@ void OtaManager::startTracking(size_t expectedSize, const std::string& expectedS
 // initArduino() -- which runs BEFORE setup() -- sees a pending-verify OTA image, calls the
 // default verifyOta() (returns true unconditionally) and marks the image valid on the
 // spot. Any crash after that point is then a permanent crash loop: the bootloader sees a
-// "valid" image and never rolls back. That is exactly how the 0.4.4 boot-crash bricked a
-// bridge on 2026-07-21 -- the rollback we thought we had was being cancelled before one
+// "valid" image and never rolls back. That is exactly how a boot-crash bricked a
+// bridge -- the rollback we thought we had was being cancelled before one
 // line of our code ran. Returning true here defers verification to us:
 // shouldConfirmHealthyBoot() in loop() (WiFi up + 30 s) is the real confirmation, and an
 // image that never gets there is rolled back by the bootloader on the next reset.

@@ -25,7 +25,7 @@ struct DeviceIdentity {
     /// build has a serial: some never read one at all, and the rest only learn theirs during
     /// the first poll or chain walk. So several identical inverters all resolved to the bare
     /// driver id, DeviceManager handed them the SAME store, and they overwrote each other's
-    /// readings into one set of Home Assistant entities (review, 2026-07-25).
+    /// readings into one set of Home Assistant entities.
     std::string instanceKey;
 
     /// A field is "not available" precisely when it is empty. Outputs must omit such fields

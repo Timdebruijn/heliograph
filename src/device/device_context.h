@@ -53,7 +53,7 @@ public:
     InverterDriver& driver() { return driver_; }
 
     // Deliberately no workingState() accessor and no setBridgeOnline(): both were unused traps
-    // (review, 2026-07-21). A raw reference into the rs485Task-mutated state_ invited a data
+    //. A raw reference into the rs485Task-mutated state_ invited a data
     // race from any other task; readers must go through StateStore::snapshot(). And a
     // setBridgeOnline(false) was silently overwritten by pollOnce() on the next tick, so it
     // never worked -- bridgeOnline is simply true while the poll loop runs.

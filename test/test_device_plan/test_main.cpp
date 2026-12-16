@@ -193,7 +193,7 @@ static void test_describe_row_names_the_label_when_there_is_one() {
 /// The cases above use hand-built descriptors, which test the PLANNER. This one uses the real
 /// registry, because what it is about is one real driver's answer to "may I share a bus?".
 ///
-/// SunSpec said no until 2026-07-29, with no comment and nothing in the docs explaining it,
+/// SunSpec used to say no, with no comment and nothing in the docs explaining it,
 /// while declaring a unit_id option that only means something if several devices can differ in
 /// it. Modbus RTU addresses by unit id; several SunSpec devices on one bus is the ordinary
 /// arrangement. This test is what keeps that answer from quietly reverting.

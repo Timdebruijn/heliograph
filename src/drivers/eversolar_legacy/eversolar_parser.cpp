@@ -54,7 +54,7 @@ inline constexpr size_t kHoursUp = 14;
 inline constexpr size_t kOpMode  = 15;
 }  // namespace dual
 
-// Word indices for the three-phase layout (24 words), from one TLC8000 capture (2026-10-20).
+// Word indices for the three-phase layout (24 words), from one TLC8000 capture.
 // Words 19-23 (FF00 0000 0000 0064 0000) are unknown and not read. The per-phase CURRENT
 // indices rest on position alone: L2 and L3 both read 0x000D in that capture, so it cannot
 // tell kIac2 from kIac3. The voltages, and V x I against PAC, do pin each pair to its phase.
@@ -129,7 +129,7 @@ DecodeResult decodeNormalInfo(const uint8_t* data, size_t len, NormalInfo& out,
             // guessed at: the two layouts order their fields differently, so a wrong guess
             // yields believable numbers that are silently wrong. 44 is hardware truth, not
             // hypothesis: a real single-string TL3000-20 sends the 14 single-string words
-            // plus an 8-word tail (captured 2026-07-19, kRespNormalInfoCaptured).
+            // plus an 8-word tail (kRespNormalInfoCaptured).
             if (len == kNormalInfoSingleStringBytes ||
                 len == kNormalInfoSingleStringExtendedBytes) {
                 layout = NormalInfoLayout::SingleString;

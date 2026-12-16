@@ -35,7 +35,7 @@ std::vector<std::string> addressesFor(const DriverDescriptor& descriptor, Discov
     // own default looks equivalent -- same value, same probe -- but it makes every quick
     // candidate claim an address it did not discover, and the wizard prefers a discovered
     // address over the stored configuration. A bridge configured at unit id 7 would have had
-    // quick discovery quietly propose 1 (review, 2026-07-26).
+    // quick discovery quietly propose 1.
     if (mode != DiscoveryMode::Extended || !descriptor.hasSweepableAddress()) {
         return {std::string{}};
     }
@@ -81,7 +81,7 @@ std::vector<std::string> addressesFor(const DriverDescriptor& descriptor, Discov
 ///
 /// "Lowest", numerically, and not "the first one probed": the driver's own default is probed
 /// first and is not necessarily the lowest, so keeping the first would report a device at the
-/// higher of the two addresses while claiming the lower (review, 2026-07-26).
+/// higher of the two addresses while claiming the lower.
 void mergeDuplicateSerials(std::vector<DiscoveryCandidate>& candidates) {
     const auto lower = [](const std::string& a, const std::string& b) {
         return std::strtol(a.c_str(), nullptr, 10) < std::strtol(b.c_str(), nullptr, 10);
@@ -147,7 +147,7 @@ DiscoveryOutcome DiscoveryEngine::run(DiscoveryMode mode, const DiscoveryConfig&
         // Every address the driver could be answering at, not just its default. On a chain of
         // identical inverters only the one at the default address was ever a candidate, and the
         // wizard's answer to "which inverters are on this bus" was "there is one at address 1"
-        // (#37). The address is also the field a typo makes invisible, which is the failure this
+        //. The address is also the field a typo makes invisible, which is the failure this
         // is meant to head off.
         const std::vector<std::string> addresses = addressesFor(descriptor, mode, config);
 
@@ -172,7 +172,7 @@ DiscoveryOutcome DiscoveryEngine::run(DiscoveryMode mode, const DiscoveryConfig&
                 // bug -- but here it silently undid the sweep: every iteration probed at the
                 // driver's default, so the second and later profiles were never actually tried.
                 // A device shipped at the family's other baud rate could not be found, and the
-                // failure looked exactly like bad wiring (review, 2026-07-25).
+                // failure looked exactly like bad wiring.
                 transport_.configure(profile);
 
                 tick();

@@ -36,7 +36,7 @@ const DriverDescriptor& descriptor() {
         // that needs: a unit_id option and an addressOptionKey. The sibling Modbus driver says
         // true for the same reason.
         //
-        // It said false until 2026-07-29. Traced: the line arrived uncommented with the driver's
+        // It used to say false. Traced: the line arrived uncommented with the driver's
         // first commit, docs/sunspec.md says nothing about it, and no later commit ever set it
         // over a finding. Every neighbouring decision in this file carries its reasoning; this
         // one carried none, which is what made it look like an oversight rather than a limit.
@@ -66,7 +66,7 @@ const DriverDescriptor& descriptor() {
                                          // Declaring 1 here made the descriptor stricter than
                                          // its own parser and locked out base 0, which is one
                                          // of the standard SunSpec bases. The marker is two
-                                         // registers, so 65534 still fits (review).
+                                         // registers, so 65534 still fits.
                                          0, 65534},
             allowUnverifiedWritesOption()};
         return x;

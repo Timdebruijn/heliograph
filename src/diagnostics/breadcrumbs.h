@@ -21,8 +21,8 @@
 // This is not theoretical. The first version of this file kept an eight-entry history ring
 // whose Entry struct had `= 0` on its three members. On hardware the ring came back zeroed
 // after every reset while the surrounding integers survived, which looked exactly like a
-// platform fault and was chased as one for an evening (PR #147). It was this rule. Proven
-// by A/B on a Relay-6CH, 2026-07-30: the identical struct without the initialisers survives
+// platform fault and was chased as one for an evening. It was this rule. Proven
+// by A/B on a Relay-6CH: the identical struct without the initialisers survives
 // six consecutive reboots with its ring intact; add the three `= 0` back and the corruption
 // returns on the very next boot, deterministically.
 //

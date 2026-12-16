@@ -59,10 +59,10 @@ NORMAL_INFO_SINGLE_BYTES = 28
 # Dual-string layout: 16 words / 32 bytes (namespace dual).
 NORMAL_INFO_DUAL_BYTES = 32
 # Extended variants: the same leading words followed by an 8-word tail. A real TL3000-20 sends
-# 44 (hardware capture 2026-07-19); the dual equivalent is 50. Kept in step with
+# 44 (hardware capture); the dual equivalent is 50. Kept in step with
 # kNormalInfoSingleStringExtendedBytes / kNormalInfoDualStringExtendedBytes in the parser --
 # this tool exists to mirror the firmware, and briefly did not: it reported a captured 44-byte
-# frame as one the firmware would reject, while the device was decoding it fine (2026-07-20).
+# frame as one the firmware would reject, while the device was decoding it fine.
 NORMAL_INFO_SINGLE_EXTENDED_BYTES = 44
 NORMAL_INFO_DUAL_EXTENDED_BYTES = 50
 

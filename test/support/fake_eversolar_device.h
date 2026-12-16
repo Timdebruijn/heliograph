@@ -65,7 +65,7 @@ public:
     std::string inverterId;
 
     /// Ignore an address assignment whose serial is not the announcement echoed back byte for
-    /// byte, as a Zeversolar does (hardware, 2026-10-20): silence, not a NAK.
+    /// byte, as a Zeversolar does: silence, not a NAK.
     bool requireVerbatimSerialEcho = false;
 
     /// Stay silent on this many QUERY_NORMAL_INFO requests, then answer again. One lost reply
@@ -73,7 +73,7 @@ public:
     uint32_t silentNormalInfoPolls = 0;
 
     /// Registered and answering registration/id queries, but withholding QUERY_NORMAL_INFO
-    /// indefinitely -- the dawn state observed on 2026-07-21, where a TL3000-20 near its start
+    /// indefinitely -- the dawn state, where a TL3000-20 near its start
     /// threshold gave its id but no measurement data. Distinct from `offline` (which forgets
     /// the address): here the address is kept, so an offline query stays ignored.
     bool withholdNormalInfo = false;
@@ -138,7 +138,7 @@ private:
         std::vector<uint8_t> body;
         if (control == 0x10 && function == 0x00) {
             if (registered) {
-                // Like the real device (observed 2026-07-19): only an UNregistered inverter
+                // Like the real device: only an UNregistered inverter
                 // answers the offline query. This asymmetry is why losing the driver-side
                 // registration state while the inverter keeps its address needs RE_REGISTER
                 // to recover -- an offline query alone stays unanswered forever.

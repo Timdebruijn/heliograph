@@ -31,8 +31,7 @@ struct BridgeInfo {
     /// heap_caps_*(MALLOC_CAP_INTERNAL) in Arduino core 3.x -- internal SRAM only. So on a
     /// board with 8 MB of PSRAM every heap number this struct carried described about 300 KB
     /// of it, and a board where PSRAM failed to train looked exactly like one where it worked.
-    /// The RS485-CAN and Relay-1CH have 8 MB; the Relay-6CH is an N8 with none (audit,
-    /// 2026-07-26).
+    /// The RS485-CAN and Relay-1CH have 8 MB; the Relay-6CH is an N8 with none.
     ///
     /// `psramSizeBytes == 0` means this board has no PSRAM, or it did not initialise -- the two
     /// are indistinguishable from software and both are worth seeing. Outputs report absent

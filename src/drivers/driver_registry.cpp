@@ -65,7 +65,7 @@ bool validateDriverOptions(const DriverDescriptor& descriptor, const DriverOptio
             // " 7", "+7" and "007" all parse -- and were then STORED verbatim, which is how
             // "007" slipped past a duplicate-address check that compares strings. Rejected
             // rather than normalised: silently rewriting what someone typed is the same class
-            // of substitution this bound exists to remove (review, 2026-07-25).
+            // of substitution this bound exists to remove.
             const bool clean = !value.empty() &&
                                value.find_first_not_of("0123456789") == std::string::npos &&
                                (value.size() == 1 || value[0] != '0');

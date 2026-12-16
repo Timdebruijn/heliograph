@@ -6,8 +6,7 @@
 // in both tables since the OTA layout was designed, and CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH has
 // always been set in the prebuilt IDF config. Nothing ever read it. So the answer to "it
 // rebooted at 03:00, why" was `reset_reason` as an integer, while a complete dump naming the
-// faulting task sat in flash where only a cable and espcoredump.py could reach it (audit,
-// 2026-07-26).
+// faulting task sat in flash where only a cable and espcoredump.py could reach it.
 //
 // This is the summary, not the dump. Pulling the ELF still wants the host tool -- see
 // docs/hardware.md -- but the summary now carries the exception cause, the faulting address and
@@ -60,7 +59,7 @@ struct CoredumpSummary {
     ///
     /// This is what `programCounter` alone could never give. That single PC is where the panic
     /// handler was running, which is why decoding it landed in Cache_Freeze_ICache_Enable and
-    /// said nothing about the fault (2026-07-28).
+    /// said nothing about the fault.
     uint32_t backtrace[kMaxBacktrace] = {};
     size_t   backtraceDepth           = 0;
     /// The IDF's own verdict on whether the stack walk stayed sane. A corrupted backtrace is

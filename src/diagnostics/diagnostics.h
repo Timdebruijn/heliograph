@@ -44,7 +44,7 @@ struct DiagnosticsSnapshot {
     /// The symptom of an MQTT client that is wedged or falling behind while still reporting
     /// connected. Until this existed the return value of publish() was discarded at eleven of
     /// its twelve call sites, so a refused publish was indistinguishable from a delivered one
-    /// on every output (audit, 2026-07-26).
+    /// on every output.
     uint32_t mqttPublishFailureTotal   = 0;
     uint64_t lastSuccessfulPollMs      = 0;
     /// Lowest-ever free stack per application task, in bytes (ESP-IDF's xtensa port defines

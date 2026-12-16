@@ -2,7 +2,7 @@
 //
 // Configuration model: structure, defaults, validation and (redacted) serialisation.
 //
-// Deliberately free of NVS: persistence is ConfigurationStore's job (Phase 8). Keeping the
+// Deliberately free of NVS: persistence is ConfigurationStore's job. Keeping the
 // model pure means the redaction rules -- the part that leaks credentials if it is wrong --
 // are testable on the host.
 
@@ -76,7 +76,7 @@ struct ModbusSettings {
     uint8_t  diagnosticsUnitId = 250;
     /// How many TCP clients may be connected at once. Past this, eModbus accepts the socket
     /// and closes it again without answering -- correct, but invisible from the outside, which
-    /// is how six clients came back as four during the 2026-07-27 hardware test (#71).
+    /// is how six clients came back as four on the hardware.
     ///
     /// Four is enough for Home Assistant plus a scraper, and stops being enough the moment a
     /// SCADA poller and a laptop join. Every slot costs a socket and a per-connection buffer,
@@ -117,7 +117,7 @@ struct DriverSettings {
     ///
     /// Home Assistant is the exception that proves the rule: discovery announces it as the
     /// device NAME, which HA is free to change on an existing device, while the unique_id it
-    /// keys entities by stays derived from the id (#76).
+    /// keys entities by stays derived from the id.
     std::string label;
 
     friend bool operator==(const DriverSettings& a, const DriverSettings& b) {

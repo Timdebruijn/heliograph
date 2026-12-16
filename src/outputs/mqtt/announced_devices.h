@@ -60,7 +60,7 @@ struct AnnouncementRecord {
 /// Pure and host-testable on purpose: MqttOutput is compiled only for ESP32, so a rule that
 /// lived inside it could not be tested at all. The previous shape of this decision -- a
 /// `primary` flag computed at the call site from a variable that could never hold a removed
-/// device's id -- was provably dead and no test could have seen it (review, 2026-07-26).
+/// device's id -- was provably dead and no test could have seen it.
 inline std::vector<std::string> devicesToForget(const std::vector<AnnouncedDevice>& announced,
                                                 const std::vector<std::string>&     current,
                                                 const std::string&                  primaryNow) {
