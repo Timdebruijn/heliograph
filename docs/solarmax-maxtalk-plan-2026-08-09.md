@@ -1,6 +1,8 @@
 # SolarMax MaxTalk — protocol notes and a driver plan, 2026-08-09
 
-**Nothing here is built.** No driver, no codec, no profile. This records what the MaxTalk
+**Superseded.** The driver (`src/drivers/solarmax/`) and codec (`src/protocols/maxtalk/`)
+have since been built; [solarmax-protocol.md](solarmax-protocol.md) describes them. Kept as the
+plan it was. As written on 2026-08-09: no driver, no codec, no profile. This records what the MaxTalk
 protocol is, how it would fit this firmware, and — more usefully — **which parts are agreed by two
 independent sources, which rest on one, and which the two sources actively disagree on**.
 

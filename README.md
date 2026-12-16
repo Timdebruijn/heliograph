@@ -127,7 +127,7 @@ Full walkthrough: [getting-started.md](docs/getting-started.md).
 | **MQTT + Home Assistant** | Auto-discovery, one HA device per inverter. [mqtt.md](docs/mqtt.md) |
 | **Modbus TCP** | Documented register map, one unit id per inverter, 39 of 44 channels. [modbus-register-map.md](docs/modbus-register-map.md) |
 | **REST + live events** | JSON, a server-sent event stream, config backup and restore. [rest-api.md](docs/rest-api.md) |
-| **Prometheus** | 53 metrics with a `device=` label; unknown is absent, not zero. [prometheus.md](docs/prometheus.md) |
+| **Prometheus** | 62 metrics with a `device=` label; unknown is absent, not zero. [prometheus.md](docs/prometheus.md) |
 | **Dashboard** | Live view, bus diagnostics, health counters, one-click firmware update. |
 
 Polls every 10 s by default (1-3600 s). Up to 8 inverters can share one bus; so far that has run
@@ -167,7 +167,7 @@ not a rival.
 
 ## Engineering you can check
 
-- 1,081 host tests in 31 files, cppcheck, ruff, a layering gate and a tag-must-match-version gate on
+- 1,192 host tests in 29 suites, cppcheck, ruff, a layering gate and a tag-must-match-version gate on
   every release.
 - A production bridge ran 16.4 days without a restart, and its free heap did not shrink
   ([decisions.md](docs/decisions.md)).

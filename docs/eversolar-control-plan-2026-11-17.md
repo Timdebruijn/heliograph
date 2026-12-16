@@ -1,8 +1,8 @@
 # EverSolar active-power control — design note, 2026-11-17
 
-**Nothing here is built.** This is Phase 0 of a phased plan: a design and a list of open
-questions, written before any code. Read it as intent, not as description. Each later phase ends
-with green checks, a hardware test on the maintainer's TL3000-20, and a stop for the result.
+**Phase 1 ran; nothing beyond it is built** (see the outcome below). This is Phase 0 of a
+phased plan: a design and a list of open questions, written before any code. Read it as intent,
+not as description. Each later phase ends with green checks, a hardware test on the maintainer's TL3000-20, and a stop for the result.
 
 **The plan rests on one unmeasured fact**: whether the inverter lists write function `0x20` in
 its own read/write description (`11 01`). Phase 1 measures it at no risk. Phases 2 and 3 do not

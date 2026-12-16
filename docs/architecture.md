@@ -9,14 +9,15 @@
                                 │
 ┌───────────────────────────────▼──────────────────────────────┐
 │ Transport      Transport (abstract)                          │
-│                Rs485Transport   MockTransport                │
+│                Rs485Transport   (host tests: MockTransport)  │
 │                UART-config, framing help, timeouts, bus lock │
 └───────────────────────────────┬──────────────────────────────┘
                                 │  bytes in/out — no protocol knowledge
 ┌───────────────────────────────▼──────────────────────────────┐
 │ Driver         InverterDriver (abstract)                     │
-│                EversolarDriver  MockDriver                   │
-│                [later] GrowattDriver, SolaxDriver, ...       │
+│                EversolarDriver  ModbusProfileDriver          │
+│                SunspecDriver    SolaxDriver  SolarmaxDriver  │
+│                MockDriver                                    │
 └───────────────────────────────┬──────────────────────────────┘
                                 │  writes only after a fully valid poll
 ┌───────────────────────────────▼──────────────────────────────┐
@@ -71,9 +72,10 @@ itself in terms of one driver ("the EverSolar doesn't have this field"), the rul
                │ snapshot()          ← only readers
      ┌─────────┼─────────┬─────────────┬────────────┐
      ▼         ▼         ▼             ▼            ▼
-  rs485Task AsyncTCP  AsyncTCP     loopTask     eModbus
-  (MQTT     (REST)    (web/SSE)    core 1       (Modbus TCP)
-  publish*) pr 3      pr 3         pr 1         pr 3
+  rs485Task async_tcp async_tcp    loopTask     async_tcp
+  (MQTT     (REST)    (web/SSE)    core 1       (Modbus TCP,
+  publish*) any core  any core     pr 1         eModbus)
+            pr 10     pr 10                     any core, pr 10
 ```
 
 \* MQTT publishing runs on `rs485Task` itself: `MqttOutput::loop()` builds the payloads and
@@ -87,15 +89,17 @@ drives the socket. See "MQTT task model" below.
 | `rs485Task` | 1 | 5 | 8192 | UART1, active driver, poll cycle, discovery, and pushing snapshots to the outputs (`MqttOutput::loop()`, Modbus refresh, SSE notify). 8192 since the stack-canary crash of 2026-07-19 (TRACE path through newlib vsnprintf); see main.cpp | ✔ |
 | `mqttclient` (library) | 1 | 1 | 5120 | espMqttClient's internal task: socket TX/RX, keepalive, draining the outbox, and running the `onMessage`/`onDisconnect` callbacks | ✖ |
 | `loopTask` (Arduino) | 1 | 1 | 8192 | Wifi supervision, mDNS, diagnostics, relay safety | ✔ |
-| `async_tcp` (library) | 0 | 3 | 8192 | REST, web, SSE — managed by AsyncTCP | ✔ (registers itself) |
-| `eModbus server` (library) | 0 | 3 | 4096 | Modbus TCP clients | ✖ |
+| `async_tcp` (library) | any (unpinned) | 10 | 16384 | REST, web, SSE, and the Modbus TCP server: eModbus's `ModbusServerTCPasync` has no task of its own and runs in AsyncTCP's callbacks. AsyncTCP's defaults, never overridden | ✔ (registers itself) |
 
-Two of our own tasks, three library tasks. Deliberately minimal.
+Two of our own tasks, two library tasks. Deliberately minimal.
 
 Rationale for the core split: wifi/lwIP runs on core 0 by default. By pinning `rs485Task` to
 core 1 **at priority 5**, network load cannot disturb RS485 timing — exactly the acceptance
-criterion "Modbus client errors do not interrupt inverter polling". The `mqttclient` task also
-lives on core 1 (the library's default constructor pins it there at priority 1), but it cannot
+criterion "Modbus client errors do not interrupt inverter polling". The one exception is
+`async_tcp`: it is not pinned and runs at priority 10, so it can preempt `rs485Task` on core 1.
+docs/audit-2026-07-29.md §F1 measured that on two board variants, found no effect on polling, and
+kept the default. The `mqttclient` task also lives on core 1 (the library's default constructor
+pins it there at priority 1), but it cannot
 preempt the higher-priority `rs485Task`; the MQTT payload building that runs on `rs485Task`
 itself is microseconds of pure CPU against a protocol with second-scale timeouts.
 
@@ -194,9 +198,12 @@ public:
     virtual bool                 begin(Transport& transport) = 0;
     virtual ProbeResult          probe() = 0;
     virtual PollResult           poll(DeviceState& state) = 0;
+    virtual BusErrorCounts       busErrors() const = 0;
     virtual DeviceIdentity       identity() const = 0;
     virtual InverterCapabilities capabilities() const = 0;
     virtual CommandResult        execute(const InverterCommand& command) = 0;
+    // Optional hooks with empty defaults: diagnosticQueries(), runDiagnosticQuery(),
+    // takeFaultRecords(), decodeFaultFrame(). See src/drivers/inverter_driver.h.
 };
 ```
 
@@ -662,7 +669,7 @@ The structure from the project brief is adopted, with three deviations:
 
 | Deviation | Reason |
 |---|---|
-| `src/outputs/raw_tcp/` contains **only** `raw_serial_bridge.h` in the MVP (interface, no impl) | Per §31: lock down interfaces and bus locking, defer implementation |
+| No `src/outputs/raw_tcp/`: the raw serial bridge was planned as an interface-only header and never created | Per §31: deferred. Still not implemented, see the security model below |
 | `docs/decisions.md` added | Framework/library choices belong recorded |
 | `LICENSE-THIRD-PARTY.md` added | MIT obligation for eversolar-monitor + LGPL components |
 
