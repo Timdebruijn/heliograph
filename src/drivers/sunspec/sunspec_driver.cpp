@@ -38,7 +38,7 @@ modbus::ReadOutcome SunspecDriver::read(uint16_t address, uint16_t count, uint16
     return outcome;
 }
 
-// Translates a failed read into the poll outcome that describes it honestly. Everything used
+// Translates a failed read into the poll outcome that describes it accurately. Everything used
 // to become Timeout, which meant a bus with a bad ground -- CRC failures -- was invisible in the
 // one counter the alerting rules key on, and pointed the field diagnosis at the wrong thing.
 static PollResult failureFor(modbus::ReadStatus status) {
@@ -420,7 +420,7 @@ bool SunspecDriver::refreshControls() {
 InverterCapabilities SunspecDriver::capabilities() const {
     // Declared from what the decoder can actually produce, not from what SunSpec defines:
     // a device that publishes none of these still advertises the capability, but every
-    // measurement stays absent, which is the honest combination.
+    // measurement stays absent.
     InverterCapabilities c;
     c.addRead(InverterCapability::ReadAcPower);
     c.addRead(InverterCapability::ReadAcVoltage);

@@ -151,7 +151,7 @@ struct WriteMapping {
     size_t            optionCount = 0;
     /// The profile also READS this setpoint back, as the command's canonical measurement
     /// (gen_profiles.py's READBACK table). A control that cannot be read back cannot be verified
-    /// and cannot be shown truthfully in Home Assistant -- only what it was last asked to do --
+    /// and cannot be shown accurately in Home Assistant -- only what it was last asked to do --
     /// so the driver does not serve a row without one, opt-in or not, and the generator refuses
     /// `verified = true` on one. Computed by the generator, never hand-set in a profile.
     bool hasReadback = false;
@@ -171,7 +171,7 @@ struct DeviceProfile {
     const char* id;           ///< stable, e.g. "sph"
     const char* displayName;  ///< e.g. "SPH (3-6 kW)"
     /// The vendor this map belongs to, declared per profile rather than per driver: one driver
-    /// serves many brands, so this is the only place that can honestly answer "what is it".
+    /// serves many brands, so this is the only place that can answer "what is it".
     /// Reported as the device identity, which is what Home Assistant shows.
     const char* manufacturer;
     bool        hasBattery;

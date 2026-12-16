@@ -307,7 +307,7 @@ def check_no_code_in_handlers(name, source):
 #
 # It lives only in the page -- the firmware has no use for it -- so this is where it gets
 # tested. The two functions stand alone and reference nothing else on the page, which is what
-# makes running them in isolation honest rather than a re-implementation.
+# makes running them in isolation valid rather than a re-implementation.
 VERSION_CASES = [
     # (current, candidate, expected isNewer)
     ("0.9.0", "0.14.0", True),  # the trap: as text, "0.9.0" sorts higher

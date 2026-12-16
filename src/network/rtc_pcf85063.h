@@ -7,7 +7,7 @@
 // want when investigating why a device did NOT reach the network. The RTC stores UTC;
 // local rendering stays the job of TZ, as everywhere else.
 //
-// The chip's OS (oscillator stop) flag is the honesty mechanism: after a first boot or
+// The chip's OS (oscillator stop) flag is the guard: after a first boot or
 // an empty backup supply the time is marked untrustworthy, and readUtc() refuses it
 // rather than restoring a plausible-looking wrong clock.
 

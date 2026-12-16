@@ -426,7 +426,7 @@ static void test_diagnostics_report_stack_marks_and_fragmentation() {
     TEST_ASSERT_EQUAL_UINT32(4100, doc["loop_stack_free_bytes"].as<uint32_t>());
     TEST_ASSERT_EQUAL_UINT32(65536, doc["max_alloc_heap_bytes"].as<uint32_t>());
 
-    // Before the first sample the honest answer is "unknown", not an alarming 0.
+    // Before the first sample the answer is "unknown", not an alarming 0.
     buildDiagnosticsPayload(DiagnosticsSnapshot{}, bridge, json);
     doc = parse(json);
     TEST_ASSERT_TRUE(doc["rs485_stack_free_bytes"].isNull());
@@ -764,7 +764,7 @@ static void test_value_template_reads_the_right_key() {
 
 static void test_availability_tracks_the_bridge_not_the_inverter() {
     // If it tracked the inverter, every night would blank the entities instead of recording
-    // an honest "unknown", and the history would be full of gaps.
+    // an "unknown", and the history would be full of gaps.
     Rig        r;
     const auto state  = r.poll();
     const auto bridge = makeBridge();

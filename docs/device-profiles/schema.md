@@ -312,7 +312,7 @@ including the one thing they cannot do: a mode packed into part of a shared regi
 
 ## What a profile can NOT express
 
-By design. Being honest about the boundary saves contributors wasted effort:
+By design. Stating the boundary saves contributors wasted effort:
 
 - **Protocol logic.** Handshakes, registration sequences, session state, non-Modbus
   framing — that is a *codec*, written in C++ per protocol family (see

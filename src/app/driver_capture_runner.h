@@ -140,7 +140,7 @@ inline constexpr uint32_t kMaxDriverCaptureSeconds = 300;
 ///
 /// Letting a client ask for 256 would mean a capture that completes, spends real bus time, and
 /// can then only ever answer 500 -- the report exists on the device and no request can retrieve
-/// it. Refusing up front, with a reason, is the honest version. 128 records is 64 exchanges,
+/// it. Refusing up front, with a reason, avoids that. 128 records is 64 exchanges,
 /// which is many poll cycles for the job this does.
 inline constexpr long kMaxDriverCaptureFrames = 128;
 

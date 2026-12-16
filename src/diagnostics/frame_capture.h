@@ -12,7 +12,7 @@
 // nothing here can talk to yet. What it does add is two checksum verdicts per record, which is
 // not decoding: it is how you find out whether the line settings you guessed are right.
 //
-// FRAMING, AND ITS ONE HONEST LIMIT. There is no request/response structure to lean on the way
+// Framing, and its one limit. There is no request/response structure to lean on the way
 // a driver has, so records are cut on an idle gap -- the Modbus t3.5 rule, 3.5 character times
 // of silence. That works cleanly at 9600 and 19200. At 38400 and above the real gap is under a
 // millisecond, which is finer than the read loop can resolve, so adjacent frames may land in

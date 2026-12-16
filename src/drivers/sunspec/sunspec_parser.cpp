@@ -9,7 +9,7 @@ namespace {
 
 /// SunSpec scale factors are documented as -10..10. Anything outside that is not a scale
 /// factor the device meant, so the reading is dropped rather than multiplied by a wild power
-/// of ten -- an absent value is honest, a value off by 10^30 is not.
+/// of ten -- an absent value is safe; a value off by 10^30 is not.
 constexpr int kMinExponent = -10;
 constexpr int kMaxExponent = 10;
 
@@ -80,7 +80,7 @@ bool applyScaleAcc32(uint16_t high, uint16_t low, const ScaleFactor& sf, double&
     // are for the 16-bit types above. Read as a real reading it published 0 kWh lifetime for a
     // device that has no counter, and Home Assistant's total_increasing sensor then saw the
     // total collapse to 0 and back. A unit that has truly produced nothing yet reads as unknown
-    // until its first watt-hour, which is the honest direction to be wrong in.
+    // until its first watt-hour, which is the safe direction to be wrong in.
     if (raw == 0) {
         return false;
     }

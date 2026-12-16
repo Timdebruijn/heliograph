@@ -938,7 +938,7 @@ static void test_the_mic_profile_decodes_a_realistic_frame() {
     TEST_ASSERT_EQUAL_DOUBLE(41.2, temp->value);
 
     // A string inverter has no battery and no second tracker. Neither may appear as a
-    // confident zero -- an undeclared channel is the honest answer.
+    // confident zero -- an undeclared channel stays absent.
     TEST_ASSERT_NULL(m.find(measurement_id::kBatterySoc));
     TEST_ASSERT_NULL(m.find(measurement_id::kDcMppt2Voltage));
 }
@@ -1599,7 +1599,7 @@ static void test_the_sungrow_setpoints_are_declared_and_dormant() {
     TEST_ASSERT_FALSE(driver.capabilities().canWrite(InverterCapability::SetBatteryOperatingMode));
 }
 
-// --- the Huawei SUN2000 profile, and the sentinel that makes it honest ----------------------
+// --- the Huawei SUN2000 profile, and the sentinel that keeps it correct ----------------------
 
 namespace {
 void makeHuaweiBlocks(BlockData blocks[4]) {
@@ -2509,7 +2509,7 @@ static void test_the_mic_power_limit_write_row_is_declared_but_dormant() {
 
     // And dormant in effect, not just on paper. This used to assert descriptor().supportsWrite
     // was false, which stopped meaning anything once the driver grew a write path: that flag
-    // answers "can this driver ever write", the honest answer to which is now yes. What the
+    // answers "can this driver ever write", the answer to which is now yes. What the
     // shipped profile must guarantee is narrower and more useful -- a device configured with
     // THIS map advertises no setpoint and refuses the command.
     MockTransport transport;

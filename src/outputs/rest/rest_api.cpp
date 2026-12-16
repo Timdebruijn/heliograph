@@ -1688,7 +1688,7 @@ bool RestApi::begin() {
         // us, so the phone's connectivity probes (Android /generate_204, Apple
         // /hotspot-detect.html, Windows /connecttest.txt) arrive here as unknown paths.
         // Redirecting them to the setup page is what makes the OS pop it up by itself.
-        // API paths keep their honest 404 -- a typo'd endpoint must not return HTML.
+        // API paths keep their 404 -- a typo'd endpoint must not return HTML.
         const bool portal = context_.portalActive && context_.portalActive();
         if (portal && !request->url().startsWith("/api/")) {
             request->redirect("http://" + WiFi.softAPIP().toString() + "/");

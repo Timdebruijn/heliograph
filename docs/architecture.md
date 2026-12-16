@@ -770,7 +770,7 @@ recordings** from the TL3000-20, plus deliberately corrupted frames and a night 
 
 The `MockTransport` plays back recorded frames, so a full poll cycle runs without hardware.
 
-**Honesty note:** the fixtures that can be created now are *constructed* according to the
+**Note:** the fixtures that can be created now are *constructed* according to the
 protocol as derived from the Perl code — they prove that the parser does what we think the
 protocol is, not that this is the real protocol. Only Phase 3 (real hardware) can prove that.
 That distinction is recorded in `test/fixtures/README.md`.

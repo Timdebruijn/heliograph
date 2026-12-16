@@ -26,7 +26,7 @@ namespace {
 ///
 /// Bump this whenever a field's meaning, unit or width changes. The cost of bumping is one
 /// cold start -- the boot count restarts and the previous life is reported as unknown, which
-/// is the honest answer, because the bytes genuinely cannot be interpreted.
+/// is the right answer, because the bytes genuinely cannot be interpreted.
 inline constexpr uint32_t kStorageSchema = 2;
 
 /// Plain CRC32 (reflected, poly 0xEDB88320), byte at a time, no table. Twelve bytes once a

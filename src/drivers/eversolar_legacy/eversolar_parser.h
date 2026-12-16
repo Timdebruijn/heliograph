@@ -80,7 +80,7 @@ struct NormalInfoTail {
 ///
 /// Fields the protocol does not carry are absent rather than zero. `impedanceRaw` and the
 /// NA_* words are deliberately not exposed as measurements: their unit and scale are unknown
-/// (see docs/eversolar-protocol.md), and publishing them as zero would be a lie.
+/// (see docs/eversolar-protocol.md), and publishing them as zero would be wrong.
 struct NormalInfo {
     NormalInfoLayout layout = NormalInfoLayout::SingleString;
 

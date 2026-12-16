@@ -18,7 +18,7 @@
 // transaction instead of guessing at silence.
 //
 // That second part matters. FrameCapture cuts records on the Modbus t3.5 idle gap, which is
-// honest at 9600 and 19200 and approximate above that, because at 38400 the real gap is finer
+// reliable at 9600 and 19200 and approximate above that, because at 38400 the real gap is finer
 // than any reader can resolve. Here the primary boundary is the direction turning around, which
 // is exact at any baud rate. The idle gap is still used -- a device that answers twice, or a
 // driver that reads a reply in pieces, needs it -- but it is no longer the only thing holding

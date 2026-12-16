@@ -71,7 +71,7 @@ SlotInfo readSlot(uint8_t idx) {
     return out;
 }
 
-/// The answering server, or empty when it cannot be determined honestly.
+/// The answering server, or empty when it cannot be determined reliably.
 SlotInfo determineSyncSource() {
     SlotInfo reachableSlot;
     SlotInfo onlySlot;

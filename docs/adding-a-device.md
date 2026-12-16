@@ -167,7 +167,7 @@ exactly like an inverter that does not report it.
    just the registers you mapped: the driver TRACE-dumps every raw block, which is how
    you verify and correct the map later. Narrow them once confirmed.
 3. Map **only registers you have at least medium confidence in**. The project rule is
-   *never invent a reading*: an unmapped channel shows up as absent, which is honest; a
+   *never invent a reading*: an unmapped channel shows up as absent; a
    wrongly mapped one shows up as authoritative data, which is worse. Leave the shaky
    rows as comments (`# candidate: reg 1042 = grid power? scale unclear`) until proven.
 4. Validate and run the host tests:
@@ -356,7 +356,7 @@ under a heading claiming to be the driver's own conversation.
 is the one part nobody can recover from the bytes, and it is the difference between a
 useful capture and a wall of hex.
 
-### One honest limit: framing above 19200
+### Limit: framing above 19200
 
 There is no request/response structure to lean on the way a driver has, so records are cut
 on an idle gap — the Modbus t3.5 rule, 3.5 character times of silence. At 9600 and 19200

@@ -107,7 +107,7 @@ private:
     /// Cached because capabilities() is const and is asked what this device can do before any
     /// caller would think to poll -- and the answer is not a property of the driver, it is a
     /// property of the device in front of it. The bounds of the power limit come from the
-    /// device's own scale factor, so until the block has been read there is nothing honest to
+    /// device's own scale factor, so until the block has been read there is nothing valid to
     /// advertise and the capability stays absent.
     ControlsReadings controls_{};
     bool             controlsRead_ = false;

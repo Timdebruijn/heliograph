@@ -248,7 +248,7 @@ $('f').onsubmit=async e=>{
   document.querySelectorAll('[aria-invalid=true]').forEach(unmarkField);
   // Which mode we are in decides what the form must contain. Bounded, because a web task busy
   // with a WiFi scan can leave this pending for seconds and a dead-looking button with no
-  // message is worse than an honest one.
+  // message is worse than a plain one.
   await Promise.race([setupReady, new Promise(r=>setTimeout(r,3000))]);
   if(!modeKnown){
     $('b').disabled=false;

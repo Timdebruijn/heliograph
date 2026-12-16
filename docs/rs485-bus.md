@@ -124,7 +124,7 @@ is long compared to the propagation delay, so reflections settle before they mat
 whole run is a couple of metres to a single inverter, termination is not what is wrong.
 
 Termination becomes necessary as the bus gets longer, as the baud rate rises, and as devices
-are added. The honest rule: wire it up, look at the diagnostics, and fit termination if you
+are added. The rule: wire it up, look at the diagnostics, and fit termination if you
 see corruption.
 
 ## Giving each device an address

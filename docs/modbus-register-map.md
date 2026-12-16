@@ -189,9 +189,9 @@ Two remarks:
   `VPV × IPV` (+ `VPV2 × IPV2` with 2 strings). That is a derived value, not a measurement. In the
   internal model it carries a `derived` flag; **Modbus cannot express that distinction**
   and publishes it as a plain valid value. Anyone who needs the derived status must
-  use REST or MQTT. This register is therefore deliberately slightly less honest than the rest of
-  the map — the alternative (omitting it) costs more than it delivers, since virtually every
-  consumer expects DC power.
+  use REST or MQTT. This register is therefore deliberately less strict than the rest of
+  the map, since it does not say the value is derived. The alternative (omitting it) costs
+  more than it delivers, since virtually every consumer expects DC power.
 - **Register 7 (error code)** stays `0xFFFF`. The EverSolar protocol has no readable
   error code field (see `docs/eversolar-protocol.md`). A zero here would suggest "no error".
 
@@ -470,7 +470,7 @@ only if the corresponding float register is not NaN. This is enforced by
 When `data_stale = 1`, the bridge publishes the measurements as **NaN**, not as the last
 known value. The last value does remain in the internal model and is visible via REST/MQTT with a
 `stale` flag — but Modbus has no way to indicate "this number is old", so a
-consumer would treat it as current. Unknown is therefore the more honest answer here.
+consumer would treat it as current. Unknown is therefore the better answer here.
 
 ## Open items
 

@@ -103,7 +103,7 @@ void BusTap::feed(BusDirection direction, const uint8_t* data, size_t len, uint6
             open_           = TappedFrame{};
             open_.direction = direction;
             open_.offsetMs  = static_cast<uint32_t>(nowMs - startMs_);
-            // Zero, and honestly so: no time passed at a cut the protocol did not make.
+            // Zero, correctly: no time passed at a cut the protocol did not make.
             open_.gapBeforeMs = 0;
             openHasBytes_     = true;
         }

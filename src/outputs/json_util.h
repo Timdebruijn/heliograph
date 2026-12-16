@@ -41,7 +41,7 @@ inline void addOptional(JsonObject obj, const char* key, const std::string& valu
     }
 }
 
-/// Wall-clock feedback, shared by the status and diagnostics payloads. Honesty rule:
+/// Wall-clock feedback, shared by the status and diagnostics payloads. Rule:
 /// before the first NTP sync there is no time, so `time` and `ntp_last_sync` are null --
 /// never a formatted 1970 date presented as if it were real.
 inline void addClockFields(JsonObject obj, const BridgeInfo& bridge) {

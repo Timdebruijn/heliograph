@@ -53,7 +53,7 @@ struct BackupOptions {
     /// perfectly restorable file because the patch number moved.
     std::string firmwareVersion;
     /// ISO-8601 UTC. Empty when the bridge has no synced clock -- an absent timestamp is
-    /// honest, a 1970 one is a lie that later reads as a real date.
+    /// safe; a 1970 one is wrong and later reads as a real date.
     std::string exportedAt;
 };
 

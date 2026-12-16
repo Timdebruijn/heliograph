@@ -86,7 +86,7 @@ static_assert(std::is_trivially_copyable_v<Storage>,
 /// What begin() learned about the past, for the diagnostics payload.
 struct BootRecord {
     /// True when storage held no valid record: first boot ever, or power was lost (RTC RAM
-    /// does not survive power-off) -- indistinguishable by design, and both honestly "cold".
+    /// does not survive power-off) -- indistinguishable by design, and both are "cold".
     bool coldStart = true;
     /// 1 on a cold start; monotonic across warm resets.
     uint32_t bootCount = 1;

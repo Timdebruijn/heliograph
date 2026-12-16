@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
 // SunSpec decoding. The offsets came from the official model definitions, but the rules that
-// actually keep a reading honest are the scale factor and the not-implemented sentinels --
+// actually keep a reading correct are the scale factor and the not-implemented sentinels --
 // get either wrong and the bridge publishes a confident number that is simply false. Those
 // are what this file pins hardest.
 

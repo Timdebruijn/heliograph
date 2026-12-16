@@ -88,7 +88,7 @@ bool CaptureRunner::runIfRequested(Transport& transport, const std::function<voi
             report_.lineReconfigured = true;
         }
         // Anything already buffered predates the capture and belongs to whatever the driver was
-        // doing; timestamping it as the first frame would put a lie at offset 0.
+        // doing; timestamping it as the first frame would put a false time at offset 0.
         transport.flushInput();
 
         const uint64_t start = transport.nowMs();

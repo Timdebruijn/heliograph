@@ -149,7 +149,7 @@ and the entity disappears instead of bouncing back on every click. Because anyon
 to these topics can steer the bridge once control is allowed, restrict them with your broker's
 ACLs (see [security.md](security.md#what-can-reach-the-inverter)). See
 [docs/security.md](security.md#what-can-reach-the-inverter) for which drivers can write and under
-what conditions; the honest summary is "gated", not "absent".
+what conditions; the accurate summary is "gated", not "absent".
 
 The outcome of a submitted command is published on `<device>/command/result`. A command that
 waits more than 30 s for the bus is not sent late; its outcome is `rejected`, reason `expired`.

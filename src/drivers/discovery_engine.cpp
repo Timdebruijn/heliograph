@@ -50,7 +50,7 @@ std::vector<std::string> addressesFor(const DriverDescriptor& descriptor, Discov
     // and the PATCH gate refuses a padded number precisely so a typed value is never silently
     // rewritten, so the wizard would propose an address the confirm step then rejects. That is
     // the dead end the paragraph above exists to prevent. It also keeps the dedupe below
-    // honest: the sweep compares against std::to_string(address), so "007" and "7" would have
+    // correct: the sweep compares against std::to_string(address), so "007" and "7" would have
     // been probed as two separate candidates for one address.
     long parsedDefault = 0;
     if (descriptor.numericOption(DriverOptions{}, descriptor.addressOptionKey, parsedDefault)) {

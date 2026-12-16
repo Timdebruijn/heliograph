@@ -105,7 +105,7 @@ void walkDiff(JsonObjectConst before, JsonObjectConst after, const std::string& 
 /// would otherwise dominate the table") and it does bound the damage, but bounding an
 /// unreadable row does not make it readable.
 ///
-/// Indexed by POSITION, which is the honest thing an anonymous array can say. Insert a device at
+/// Indexed by POSITION, which is all an anonymous array can offer. Insert a device at
 /// the front and every following index reports a change; that is what happened, even if a human
 /// would call it a move. Matching elements by some identifying field would read better in that
 /// one case and would require this walker to know what identifies a device -- exactly the

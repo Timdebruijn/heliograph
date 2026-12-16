@@ -11,7 +11,7 @@ namespace {
 
 inline constexpr uint32_t kMagic = 0x48464C47;  // "HFLG"
 /// Folded into the CRC, not stored: a block written under another layout or meaning fails
-/// validation and reads as empty, which is the honest answer. Bump when Entry or Storage change.
+/// validation and reads as empty. Bump when Entry or Storage change.
 inline constexpr uint32_t kSchema = 1;
 
 // Same plain bitwise CRC32 as breadcrumbs.cpp (it is private there; eleven lines do not justify
