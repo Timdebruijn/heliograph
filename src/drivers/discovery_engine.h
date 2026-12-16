@@ -7,7 +7,7 @@
 // power limits, clock setting, factory reset, firmware updates, brute-force scanning -- is
 // therefore unreachable from here by construction, not by discipline.
 //
-// One honest exception, and it predates the address sweep: a driver for a protocol that
+// One exception, and it predates the address sweep: a driver for a protocol that
 // REGISTERS devices (the AA55/PMU family) hands the inverter a bus address as part of probing
 // it at all -- there is no read-only way to discover such a device. That is why those drivers
 // name no addressOptionKey: the sweep must not turn one address assignment into nine.

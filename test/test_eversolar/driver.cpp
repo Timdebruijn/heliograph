@@ -207,7 +207,7 @@ static void test_begin_declares_no_capabilities_it_cannot_deliver() {
     TEST_ASSERT_TRUE(caps.isReadOnly());
     TEST_ASSERT_TRUE(caps.has(InverterCapability::ReadAcPower));
     TEST_ASSERT_TRUE(caps.has(InverterCapability::ReadEnergyTotal));
-    // The protocol has no error code field and no battery, so claiming these would be a lie.
+    // The protocol has no error code field and no battery, so claiming these would be false.
     TEST_ASSERT_FALSE(caps.has(InverterCapability::ReadErrors));
     TEST_ASSERT_FALSE(caps.has(InverterCapability::ReadBatteryState));
     TEST_ASSERT_FALSE(caps.has(InverterCapability::ReadMultiplePhases));
@@ -245,7 +245,7 @@ static void test_registration_succeeds_against_the_captured_hardware_frame() {
     // Home Assistant device and entity name unreadable.
     TEST_ASSERT_EQUAL_STRING("TL3000-20", state.identity.model.c_str());
     // Status 1 has a measured meaning (our capture + the ha-zeversolar-modbus calibration:
-    // grid-connected, normal). Anything else must stay honestly unknown.
+    // grid-connected, normal). Anything else must stay unknown.
     TEST_ASSERT_EQUAL_UINT16(1, state.statusCode);
     TEST_ASSERT_EQUAL_STRING("Grid-connected (normal)", state.statusText.c_str());
 }
@@ -563,7 +563,7 @@ static void test_op_mode_zero_is_standby() {
 
 static void test_codes_with_no_observation_and_no_documentation_stay_unknown() {
     // 0 and 1 are observed, 2 and 3 documented by the vendor (and not yet observed). Anything
-    // else keeps its honest "Unknown (n)" presentation; the mapping function is pure and pinned
+    // else keeps its "Unknown (n)" presentation; the mapping function is pure and pinned
     // here.
     TEST_ASSERT_EQUAL_STRING("Standby (not feeding)", eversolar::opModeText(0));
     TEST_ASSERT_EQUAL_STRING("Grid-connected (normal)", eversolar::opModeText(1));
@@ -661,7 +661,7 @@ static void test_a_28_byte_payload_has_no_error_words_and_no_change_flag() {
     TEST_ASSERT_FALSE(s.errorRawSupported);
     TEST_ASSERT_TRUE(s.errorRaw.empty());
     TEST_ASSERT_FALSE(publishable(flagIn(s, measurement_id::kInverterErrorWordsChanged)));
-    // The mode is still known, so the fault flag still has an honest answer.
+    // The mode is still known, so the fault flag still has a defined answer.
     TEST_ASSERT_EQUAL_DOUBLE(0.0, valueOf(s, measurement_id::kInverterFault));
     TEST_ASSERT_TRUE(r.driver.takeFaultRecords().empty());  // no tail, no baseline
 }

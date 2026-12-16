@@ -315,9 +315,8 @@ SerialProfile effectiveSerialProfile() {
 /// change and its effect were separated far enough that nobody would connect them.
 ///
 /// `serial` is not in configChangeRequiresReboot(), so the UI never told the operator to
-/// restart either. Until it is applied live properly, the honest behaviour is for a saved
-/// profile to take effect at the next boot and not before -- which is what freezing this makes
-/// true.
+/// restart either. Until it is applied live properly, a saved profile should take effect at the
+/// next boot and not before -- which is what freezing this makes true.
 /// `captureBoot` is true only for the call in setup(). That call reads the stored config and
 /// remembers what it applied; every later call -- restoreDriverLine(), after a discovery or a
 /// capture -- replays the remembered line instead of whatever has since been saved.
@@ -1029,7 +1028,7 @@ void reconcileAnnouncedDevices(const BridgeInfo& bridge) {
     // table is still configured, and tearing its Home Assistant entities down over a typo that
     // gets corrected in a minute is worse than leaving them one boot longer. Nothing here can
     // know the id of a device that never got a driver -- the id comes from the driver -- so the
-    // honest move is to defer the whole reconciliation and leave the bookkeeping untouched.
+    // right move is to defer the whole reconciliation and leave the bookkeeping untouched.
     // A bridge with devices configured and none started stops here too.
     // One with NO devices configured passes (0 of 0), and that is right: whatever non-primary
     // device trees an earlier configuration announced are now genuinely removed, and the

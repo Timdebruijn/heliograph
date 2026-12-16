@@ -566,7 +566,7 @@ never been seen:
 | 2 | Fault | **documented, not yet observed** | The vendor protocol's operating-mode table. No frame from a faulted unit has been captured. |
 | 3 | Permanent fault | **documented, not yet observed** | Same table. |
 
-Mapping in `eversolar_parser.cpp::opModeText()`. Every other code honestly remains
+Mapping in `eversolar_parser.cpp::opModeText()`. Every other code remains
 `"Unknown (<n>)"`; the status texts for 0 and 1 are unchanged byte for byte because Home
 Assistant automations may match on them. The first real mode-2 frame is what moves `Fault` from
 documented to observed.

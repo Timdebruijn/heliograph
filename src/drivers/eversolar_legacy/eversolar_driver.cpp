@@ -476,7 +476,7 @@ PollResult EversolarDriver::poll(DeviceState& state) {
     state.statusCode          = info.statusCode;
     state.statusCodeSupported = true;
     // Observed meanings only (see opModeText for the per-code evidence); anything never
-    // seen on hardware stays an honest "Unknown (n)" until the day/night captures grow
+    // seen on hardware stays "Unknown (n)" until the day/night captures grow
     // the map further.
     const char* mode = opModeText(info.statusCode);
     state.statusText = mode[0] != '\0'

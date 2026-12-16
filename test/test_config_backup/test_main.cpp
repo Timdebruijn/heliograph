@@ -467,7 +467,7 @@ static void test_diff_reports_a_changed_list_position_by_position() {
     // objects: one added device rendered as a hundred characters of JSON on the row somebody is
     // meant to read before applying a restore.
     //
-    // Position is what an anonymous array can honestly report. Both roles changed here, so both
+    // Position is what an anonymous array can report. Both roles changed here, so both
     // are listed; only role 0 changing would list only role 0.
     Configuration after = populated();
     after.relays.roles  = {"drm1", "drm2"};
@@ -586,7 +586,7 @@ static void test_timestamp_is_iso_utc() {
 }
 
 /// An unsynced bridge has an epoch near zero. Stamping the file "1970-01-01" would put a date
-/// on it that reads as real; absent is the honest answer.
+/// on it that reads as real; it stays absent.
 static void test_an_unsynced_clock_produces_no_timestamp() {
     TEST_ASSERT_TRUE(isoUtcTimestamp(0).empty());
     TEST_ASSERT_TRUE(isoUtcTimestamp(1000).empty());

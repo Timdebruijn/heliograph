@@ -196,7 +196,7 @@ is what the built-in Home Assistant "SolaX Power" integration uses.
 **Architectural caveat for this bridge:** an ESP32 has a single station radio, so a bridge
 that must join the dongle's own AP cannot simultaneously stay on the house WiFi that serves
 MQTT/REST/Modbus TCP. That makes an HTTP-polling SolaX driver viable only where the dongle
-still answers on the LAN. Where it does not, the honest answer is that this bridge adds
+still answers on the LAN. Where it does not, the answer is that this bridge adds
 nothing over polling the dongle directly from Home Assistant — the same reasoning applied
 to SolarEdge units that already speak SunSpec Modbus TCP locally.
 

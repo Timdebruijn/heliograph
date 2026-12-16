@@ -1,7 +1,7 @@
 # The write path: what it can and cannot do
 
 A `[[write]]` row in a device profile describes a writable setpoint register. This document is
-the honest boundary around what happens to that row — written down because the limits are not
+the boundary around what happens to that row — written down because the limits are not
 visible from the schema, and a row that validates cleanly can still be one the firmware will
 never dispatch.
 

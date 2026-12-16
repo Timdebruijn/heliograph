@@ -109,7 +109,7 @@ Not read yet: nameplate and settings (120–122), and the storage/battery models
 inverter measurements do, so they deserve their own hardware validation rather than being
 guessed at. The chain inventory above already reports them when a device has them.
 
-### Two rules that keep a reading honest
+### Two rules that keep a reading correct
 
 **Scale factors.** Every SunSpec value carries its exponent in a *separate* register:
 `value = raw × 10^sf`, where `sf` is signed. Reading the raw register alone is not slightly
@@ -165,7 +165,7 @@ Two separate things, deliberately kept apart:
 |---|---|---|
 | _(none yet)_ | | |
 
-**Nothing is in the confirmed column yet, and that is the honest state of this driver.**
+**Nothing is in the confirmed column yet, and that is the current state of this driver.**
 
 Vendors that publish SunSpec support, and are therefore worth trying: SMA, Fronius, SolarEdge,
 and Huawei (partial). Note that for several of these the SunSpec interface is offered over

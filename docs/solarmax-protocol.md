@@ -93,7 +93,7 @@ operator would believe. `IDC` is left out with it, because alone it would be a c
 voltage beside it — and it may simply be another name for `ID01` on a single-string unit.
 
 On a device that reports per-string values (`UD01`/`ID01`) nothing is lost. On one that reports
-only the totals, **DC voltage and current will be missing entirely.** That is the honest outcome
+only the totals, **DC voltage and current will be missing entirely.** That is the correct outcome
 rather than a plausible wrong one, and it is the first thing a hardware session should settle.
 
 **Four energy codes are not asked for at all**: `KMT`, `KLM`, `KYR`, `KLY` — this month, last

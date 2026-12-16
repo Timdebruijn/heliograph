@@ -37,7 +37,7 @@ constexpr uint32_t kReplyTimeoutMs = 1500;
 ///
 /// The per-string codes below cover the same ground without the ambiguity, so a device with
 /// string readings loses nothing. A device that reports only the totals will show no DC channels
-/// at all, which is the honest outcome rather than a plausible wrong one.
+/// at all, rather than a plausible wrong value.
 struct CodeMapping {
     const char*     code;
     const char*     measurementId;

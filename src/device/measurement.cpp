@@ -82,7 +82,7 @@ void MeasurementSet::set(const char* id, double value, uint64_t timestampMs) {
     auto* m = findMutable(id);
     if (m == nullptr) {
         // Undeclared channel: ignore rather than create. A driver must advertise a channel
-        // before it can report on it, otherwise capability filtering downstream is a lie.
+        // before it can report on it, otherwise capability filtering downstream is wrong.
         return;
     }
     if (!m->supported) {

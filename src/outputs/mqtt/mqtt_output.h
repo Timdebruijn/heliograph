@@ -327,7 +327,7 @@ inline constexpr uint32_t kMinFreeBlockBytes = 16384;
 /// the alternative is risking the allocation that takes the device down, and a refusal is
 /// counted where an exhaustion is silent.
 ///
-/// UNVERIFIED under real load, and worth being honest about: the audit's reload-storm figure
+/// UNVERIFIED under real load, and worth stating: the audit's reload-storm figure
 /// (a 93 KB dip on the 6CH, docs/audit-2026-07-29.md) is ESP.getMinFreeHeap() -- total free
 /// heap's since-boot low-water mark -- not ESP.getMaxAllocHeap(), the largest CONTIGUOUS block
 /// this guard actually reads. The two diverge under fragmentation (the same report shows

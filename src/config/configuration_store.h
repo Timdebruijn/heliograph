@@ -139,7 +139,7 @@ public:
     /// SWAPS the rollback copy with the live configuration, and returns the now-live one.
     ///
     /// A swap rather than a one-shot restore, because the two writes cost the same and the
-    /// swap is what makes the button honest when pressed twice: undo, look, undo again. A
+    /// swap is what makes the button work when pressed twice: undo, look, undo again. A
     /// one-shot would leave the second press doing nothing with no way to say why.
     ///
     /// NotFound when there is no rollback copy. On any parse failure the live configuration

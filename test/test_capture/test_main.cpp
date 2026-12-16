@@ -575,7 +575,7 @@ static void test_silence_still_cuts_when_the_direction_does_not_change() {
 }
 
 /// A cut the protocol did not make is labelled as such, so nobody reads the two halves as two
-/// frames. The gap reads zero because no time passed -- that is the honest value, not a missing
+/// frames. The gap reads zero because no time passed -- that is the correct value, not a missing
 /// one.
 static void test_a_record_split_on_its_byte_bound_says_so() {
     TapConfig config   = tapConfig();

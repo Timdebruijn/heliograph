@@ -120,7 +120,7 @@ inline constexpr const char* kDcMppt2Current = "dc.mppt_2.current";
 inline constexpr const char* kDcMppt2Power   = "dc.mppt_2.power";
 /// Strings 3 to 5. A profile could always DECLARE up to eight trackers -- `mppts` has allowed
 /// 0-8 since the schema existed -- while only two of them had anywhere to be published, so a
-/// four-string hybrid reported its tracker count honestly and then dropped half its strings.
+/// four-string hybrid reported its tracker count and then dropped half its strings.
 ///
 /// Five, not eight, and the ceiling is not arbitrary: the Modbus TCP map gives each tracker a
 /// 20-register slot in the region 200-299 and the battery block starts at 300. Going further

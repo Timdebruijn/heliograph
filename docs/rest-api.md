@@ -844,7 +844,7 @@ Dropping `?dry_run=true` applies it and reboots when `reboot_required`:
 
 Immediately before a restore overwrites it, the current configuration is copied to a second NVS
 key. `POST /api/v1/actions/undo-restore` **swaps** the two back — pressing it twice returns to
-the restored configuration, which is what makes the button honest rather than silently doing
+the restored configuration, which is what keeps the button from silently doing
 nothing the second time.
 
 `?dry_run=true` answers where the swap would go and does nothing:

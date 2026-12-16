@@ -235,7 +235,7 @@ It is also the pre-flight check to run by hand before creating a tag:
 
 ```
 tools/check_version.sh            # what does the firmware declare?
-tools/check_version.sh v0.19.0    # would this tag be honest?
+tools/check_version.sh v0.19.0    # does this tag match the firmware?
 ```
 
 Two deliberate properties:

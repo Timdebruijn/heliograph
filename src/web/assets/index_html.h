@@ -238,7 +238,7 @@ const esc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&a
 const fmt=(v,d=1)=>{if(v===null||v===undefined)return '—';const [i,f]=Number(v).toFixed(d).split('.');return sp(i)+(f?'.'+f:'');};
 // esc() makes a URL safe to SIT in an attribute; it does not make it safe to FOLLOW.
 // javascript: and data: survive HTML-escaping intact and run on click. Only http(s)
-// is linked; anything else renders as plain text, which is the honest failure -- the
+// is linked; anything else renders as plain text, which is the safe failure -- the
 // reader still sees what the feed offered without the page offering to run it.
 const safeUrl=u=>{if(!u)return null;  // String(null) would resolve to a link reading "null"
   try{const p=new URL(String(u),location.href).protocol;
@@ -1156,7 +1156,7 @@ let invBusy=false, invNextMs=0, invIds=[], invPass=null;
 // When this page last got each device's own answer, and whether a pass has since tried and
 // failed to get it. A failed pass leaves what is on screen -- one failed request must not wipe a
 // page being read -- but then "replied 3 s ago" stays frozen at 3 for as long as the bridge stays
-// silent, which is a lie. Age alone is not the test: the copy also ages while another tab is in
+// silent, which is wrong. Age alone is not the test: the copy also ages while another tab is in
 // front, and a pass that has not run yet is not a bridge that did not answer.
 const invFetchedAt={}, invMissed={}, INV_STALE_MS=15000;
 // How long a card has been showing an old answer because the bridge did not give a new one; 0 when
@@ -1616,7 +1616,7 @@ const pollsOf=o=>o?(o.poll_success_total||0)+(o.poll_failure_total||0):-1;
 const diagStale=()=>!diag||pollsOf(S)!==pollsOf(diag)||Date.now()-diagAt>30000;
 // What Health draws: the held diagnostics, overlaid with the fields /status carries fresh every
 // second. Without this, uptime, free memory and signal would step every 30 s now that
-// /diagnostics is not refetched on every refresh. The overlay keeps the low-water mark honest:
+// /diagnostics is not refetched on every refresh. The overlay keeps the low-water mark correct:
 // a fresher "free now" below the held minimum IS the new minimum.
 function liveDiag(){
   const d={...(diag||{})}, b=(S&&S.bridge)||{};

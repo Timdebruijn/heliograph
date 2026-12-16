@@ -65,7 +65,7 @@ struct BridgeInfo {
     uint16_t    firmwarePatch   = 0;
     std::string firmwareVersion = "0.1.0";
 
-    /// Wall-clock state. `timeSynced` is the honesty gate: while false, the epochs below are
+    /// Wall-clock state. `timeSynced` gates these: while false, the epochs below are
     /// 1970-ish garbage and every output must publish null, never a formatted fake date.
     bool    timeSynced       = false;
     int64_t currentEpoch     = 0;  ///< time(nullptr) at snapshot

@@ -122,7 +122,7 @@ probe = true
 # each carry a table, and a code is listed only where two of them agree in MEANING. Left out
 # on purpose: 17 (one says bypass, another standby), 128 (PV off-grid in one, "PV power
 # unstable" in another), 25 and 96 (one table each). A code not listed here is published as
-# "Unknown (<n>)", which is the honest answer.
+# "Unknown (<n>)".
 
 [status_register]
 space = "input"

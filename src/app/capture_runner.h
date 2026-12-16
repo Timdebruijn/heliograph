@@ -97,7 +97,7 @@ private:
 ///
 /// Short on purpose. It bounds how precisely a gap can be seen, it bounds how often the
 /// watchdog is fed, and it bounds how long a stop takes to notice. 5 ms is well inside the
-/// t3.5 gap at 9600 and 19200 -- the rates at which framing is honest at all -- and gives the
+/// t3.5 gap at 9600 and 19200 -- the rates at which framing is reliable at all -- and gives the
 /// watchdog two hundred feeds a second.
 inline constexpr uint32_t kCaptureReadTimeoutMs = 5;
 

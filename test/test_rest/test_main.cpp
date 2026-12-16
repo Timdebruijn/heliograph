@@ -1011,7 +1011,8 @@ static void test_out_of_range_values_are_refused() {
 }
 
 static void test_modbus_write_cannot_be_enabled() {
-    // No writable driver exists in this build; allowing the flag would advertise a lie.
+    // No writable driver exists in this build; allowing the flag would advertise a capability
+    // that does not exist.
     Configuration c;
     ConfigError   e;
     TEST_ASSERT_FALSE(applyConfigPatch(R"({"modbus":{"write_enabled":true}})", c, e));
@@ -1533,7 +1534,7 @@ static void test_modbus_write_stays_off_whatever_the_config_says() {
 
 // --- REST payloads ---------------------------------------------------------------------------
 
-// NTP feedback: before sync the API must say so honestly (null, never a 1970 date dressed
+// NTP feedback: before sync the API must say so (null, never a 1970 date dressed
 // up as real); after sync it carries the local wall-clock and the last sync moment.
 // --- capture payload ------------------------------------------------------------------------
 
@@ -2418,7 +2419,7 @@ static uint32_t legacyStorageCrc(const breadcrumbs::Storage& st) {
 /// days of uptime would have been published as three thousand.
 ///
 /// Folding the schema tag into the CRC makes such a record fail validation instead. One cold
-/// start is the price, and it is the honest answer: those bytes cannot be interpreted.
+/// start is the price, and it is the correct outcome: those bytes cannot be interpreted.
 static void test_a_record_written_under_the_millisecond_schema_reads_as_cold() {
     breadcrumbs::Storage st;
     std::memset(&st, 0, sizeof st);
@@ -2777,7 +2778,7 @@ static void test_a_nameless_coredump_still_reports_present() {
 
 static void test_stack_marks_are_null_before_the_first_sample() {
     // 0 would read as an exhausted stack to any alerting rule; before the tasks have
-    // sampled themselves the honest answer is "unknown".
+    // sampled themselves the answer is "unknown".
     std::string json;
     TEST_ASSERT_TRUE(rest::buildDiagnosticsPayload(DiagnosticsSnapshot{}, makeBridge(), json));
     TEST_ASSERT_TRUE(json.find("rs485_stack_free_bytes") != std::string::npos);

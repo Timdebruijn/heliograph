@@ -231,7 +231,7 @@ static void test_a_non_default_base_address_is_honoured() {
 }
 
 // Marker present, but nothing this driver can read. Worth reporting, not worth claiming.
-static void test_a_chain_without_an_inverter_model_is_reported_honestly() {
+static void test_a_chain_without_an_inverter_model_is_low_confidence_and_cannot_poll() {
     Rig      r;
     uint16_t at = r.device.placeMarker();
     at = r.device.addModel(at, sunspec::kModelCommon,
@@ -471,7 +471,7 @@ static void test_model_123_offers_no_controls_without_the_unverified_opt_in() {
     TEST_ASSERT_EQUAL(CommandResult::Unsupported, d.execute(cmd));
 }
 
-/// Before the block has been read there is no scale factor, and therefore no honest bounds to
+/// Before the block has been read there is no scale factor, and therefore no valid bounds to
 /// advertise. A capability offered at that point is a control with invented limits.
 static void test_the_capability_is_absent_until_the_controls_block_has_been_read() {
     Rig r;
@@ -706,7 +706,7 @@ static void test_a_controls_block_without_a_scale_factor_grants_no_limit() {
 
     TEST_ASSERT_FALSE(d.capabilities().canWrite(InverterCapability::SetActivePowerLimit));
     const auto* limit = state.measurements.find(measurement_id::kActivePowerLimitPct);
-    // Declared, because the model is there -- but carrying no reading, which is the honest
+    // Declared, because the model is there -- but carrying no reading, which is the correct
     // combination for a point the device does not implement.
     TEST_ASSERT_NOT_NULL(limit);
     TEST_ASSERT_FALSE(limit->valid);
@@ -721,7 +721,7 @@ void run_sunspec_driver() {
     RUN_TEST(test_a_chain_without_a_terminator_keeps_what_was_mapped);
     RUN_TEST(test_an_endless_chain_is_bounded);
     RUN_TEST(test_a_non_default_base_address_is_honoured);
-    RUN_TEST(test_a_chain_without_an_inverter_model_is_reported_honestly);
+    RUN_TEST(test_a_chain_without_an_inverter_model_is_low_confidence_and_cannot_poll);
     RUN_TEST(test_begin_configures_the_serial_line);
     RUN_TEST(test_identity_is_available_without_probing);
     RUN_TEST(test_an_unreadable_device_is_not_reported_as_line_corruption);

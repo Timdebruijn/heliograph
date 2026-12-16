@@ -50,7 +50,7 @@ What this profile rests on is that the inverter **also** answers standard frames
   ([openlux issue 7](https://github.com/f-garofalo/openlux/issues/7)). openlux also records
   the SNA-12K as having RS485 on the dongle port only. Neither was tried with plain frames.
 
-So the honest answer is **yes on the evidence of two projects, for models neither of which is
+So the answer is **yes on the evidence of two projects, for models neither of which is
 pinned down as the one this profile names, and unconfirmed for any particular unit**
 (**hypothesis**). If a unit stays silent at the settings below, no option in this firmware
 will change that: it needs the vendor frame.
