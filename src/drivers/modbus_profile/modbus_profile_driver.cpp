@@ -20,9 +20,8 @@ constexpr uint32_t kResponseTimeoutMs = 1000;
 constexpr uint32_t kTransactionDeadlineMs = 3000;
 
 /// TRACE-dumps a raw register block, ~8 registers per line, prefixed with the absolute
-/// register number. This is the bring-up tool: with the map still unconfirmed, reading these
-/// against the inverter display is how the correct addresses and scaling are found. TRACE-only,
-/// so it costs nothing in normal operation.
+/// register number. This is the bring-up tool: reading these against the inverter display is
+/// how the correct addresses and scaling are found.
 void traceBlock(uint8_t unitId, RegSpace space, uint16_t start, uint16_t count,
                 const uint16_t* values) {
     if (!log::enabled(LogLevel::Trace)) {
@@ -33,9 +32,7 @@ void traceBlock(uint8_t unitId, RegSpace space, uint16_t start, uint16_t count,
         const size_t remaining = static_cast<size_t>(count - i);
         const size_t n         = remaining < perLine ? remaining : perLine;
         // 128 leaves room to spare: the prefix is at most 27 characters and eight registers add
-        // 40. The line-renderer is bounded by this size rather than by that arithmetic, so the
-        // margin is a comfort, not a load-bearing assumption -- see register_dump.h for why the
-        // bound is a parameter and not a constant.
+        // 40. formatRegisterLine() is bounded by the size it is given, not by that arithmetic.
         char line[128];
         formatRegisterLine(line, sizeof(line), unitId, space, static_cast<uint16_t>(start + i),
                            values + i, n);
@@ -79,12 +76,10 @@ const DriverDescriptor& ModbusProfileDriver::descriptor() const { return profile
 
 bool ModbusProfileDriver::begin(Transport& transport) {
     transport_ = &transport;
-    // Configure the line for this protocol, exactly as the EverSolar driver does. Without
-    // this, a boot that goes straight into this driver -- every reboot once it is the
-    // selected driver -- polls an unconfigured UART and hears silence forever; it only
-    // worked after a discovery run because probing happens to configure the transport.
-    // The profile's declared [serial] settings win when
-    // present; the descriptor's first recommended profile is the fallback.
+    // Configure the line for this protocol. Without this, a boot that goes straight into this
+    // driver polls an unconfigured UART and hears silence forever; discovery hides that
+    // because probing happens to configure the transport. The profile's declared [serial]
+    // settings win when present; the descriptor's first recommended profile is the fallback.
     if (options_.profile->hasSerial) {
         return transport.configure(options_.profile->serial);
     }
@@ -100,21 +95,17 @@ modbus::ReadOutcome ModbusProfileDriver::readBlock(RegSpace space, uint16_t star
     const uint8_t fn = space == RegSpace::Input ? modbus::kReadInputRegisters
                                                 : modbus::kReadHoldingRegisters;
 
-    // The exchange itself is protocol-generic and lives in protocols/modbus/modbus_client:
-    // SunSpec needs the identical transaction against a completely different register map.
-    // What stays here is the part that is the profile's business -- which register space a block
-    // means, and the TRACE dump the bring-up procedure depends on.
+    // The exchange itself is protocol-generic (protocols/modbus/modbus_client, shared with
+    // SunSpec); what stays here is which register space a block means and the TRACE dump.
     const modbus::ReadTiming timing{kTransactionDeadlineMs, kResponseTimeoutMs};
     const auto outcome =
         modbus::readRegisters(*transport_, options_.unitId, fn, start, count, out, count, timing);
     // Per transaction, not per poll: this driver reads several blocks and reports Ok as soon as
-    // one decodes, so counting from the poll verdict made a bus that corrupted most of its
-    // frames register as healthy.
+    // one decodes, so a poll verdict would hide a bus that corrupts most of its frames.
     //
-    // A probe block is exempt. Asking a model whether it implements a range we are not sure it
-    // has is the firmware's own question, and an inverter is entitled to answer with silence
-    // rather than the exception the Modbus spec prefers. Counting that silence as a bus timeout
-    // would slope the metric of a healthy install for as long as the probe stays in the profile.
+    // A probe block is exempt: asking whether a model implements a range is the firmware's own
+    // question, and an inverter may answer with silence rather than an exception. Counting that
+    // as a bus timeout would put a permanent slope on a healthy install's metric.
     if (!probe) {
         tallyModbusRead(busErrors_, outcome.status);
     }
@@ -137,10 +128,9 @@ PollResult ModbusProfileDriver::poll(DeviceState& state) {
     bool   sawBadFrame = false;  // an intact frame that was not ours: addressing, not cabling
 
     // A block the device refuses (exception) or that arrives corrupt is skipped, not fatal:
-    // during bring-up the profile deliberately probes ranges that may not exist on this
-    // firmware (the 1000- vs 3000-series generation question). Only a device that answers
-    // nothing is a real failure. This also means the raw TRACE dump shows exactly the ranges
-    // this inverter actually supports.
+    // a profile may deliberately probe ranges that may not exist on this firmware (e.g. the
+    // 0-124 vs 3000 range question in profiles/growatt/mic_tl_x.toml). Only a device that
+    // answers nothing is a real failure.
     for (size_t i = 0; i < profile.blockCount && validCount < kMaxBlocks; ++i) {
         const RegBlock& b    = profile.blocks[i];
         BlockData&      data = blocks_[validCount];
@@ -187,11 +177,8 @@ PollResult ModbusProfileDriver::poll(DeviceState& state) {
             return PollResult::InvalidFrame;
         }
         // Nothing but exceptions: the device is present, correctly addressed, and refusing
-        // every range this profile asks for -- a wrong profile or unit id, not a wire fault.
-        // This used to report InvalidFrame, which pointed the field diagnosis at the cabling
-        // AND contradicted the bus counters, since an exception rightly moves none of them: the
-        // poll failed every ten seconds while all three RS485 counters read zero. SunSpec has
-        // always called this NotRegistered (failureFor()); the two Modbus drivers now agree.
+        // every range this profile asks for -- a wrong profile or unit id, not a wire fault, so
+        // no bus counter moves either. SunSpec reports the same case the same way (failureFor()).
         if (sawResponse) {
             return PollResult::NotRegistered;
         }
@@ -234,8 +221,8 @@ ProbeResult ModbusProfileDriver::probe() {
     if (transport_ == nullptr) {
         return result;
     }
-    // A single input-register read is enough to tell "a Modbus device answers at this unit id"
-    // from silence. Read-only and cheap. Deeper identification waits until the map is trusted.
+    // A single register read is enough to tell "a Modbus device answers at this unit id" from
+    // silence. Read-only and cheap.
     const RegBlock& first = options_.profile->blocks[0];
     uint16_t        scratch[125];
     const modbus::ReadStatus r =
@@ -245,11 +232,8 @@ ProbeResult ModbusProfileDriver::probe() {
         result.checksumValid  = true;
         result.confidenceScore += 40;
         result.evidence.push_back("Modbus device answered a register read with a valid CRC");
-        // The SELECTED profile's vendor, which is a statement about what was configured, not
-        // about what answered. Every Modbus RTU device on the planet replies to a register read
-        // the same way; nothing in that reply identifies a brand. Naming one vendor here used to
-        // be harmless because there was only one family of profiles -- with several vendors in
-        // the tree it would assert an identification the probe cannot make.
+        // The SELECTED profile's vendor: a statement about what was configured, not about what
+        // answered. Nothing in a Modbus register reply identifies a brand.
         result.detectedManufacturer = options_.profile->manufacturer;
     } else if (r == modbus::ReadStatus::Exception) {
         // It answered, just not for that range: still a Modbus device on this unit id.
@@ -258,11 +242,10 @@ ProbeResult ModbusProfileDriver::probe() {
         result.evidence.push_back("Modbus device answered with an exception (wrong register?)");
     } else if (r == modbus::ReadStatus::Crc) {
         // Bytes DID come back, they just did not survive the CRC. Deliberately still
-        // responded=false: the discovery engine stops sweeping the remaining serial profiles as
-        // soon as a candidate responds, and garbage that happens to frame up as a bad-CRC reply
-        // is entirely normal at the wrong line speed -- claiming a device here would abort the
-        // sweep before the right baud rate is ever tried. Only the wording changes, and that
-        // wording is shown to the user verbatim in the wizard.
+        // responded=false: the discovery engine stops sweeping serial profiles as soon as a
+        // candidate responds, and a bad-CRC reply is normal at the wrong line speed, so claiming
+        // a device here would abort the sweep before the right baud rate is tried. The evidence
+        // text is shown to the user verbatim in the wizard.
         result.sawTraffic = true;
         result.evidence.push_back(
             "replies arrived but failed their checksum: wrong line speed, two devices sharing "
@@ -279,19 +262,18 @@ DeviceIdentity ModbusProfileDriver::identity() const {
     id.model        = options_.profile->displayName;
     id.protocolName = "Modbus RTU";
     id.driverId     = descriptor().id;
-    // The unit id is what distinguishes three identical inverters on one bus, and it is known
-    // before a single byte goes out. Without it all three key the same state store.
+    // The unit id distinguishes identical inverters on one bus, and is known before a byte goes
+    // out. Without it they would all key the same state store.
     id.instanceKey  = std::to_string(options_.unitId);
-    // Serial number lives in a register block we do not map yet; it stays empty rather than
-    // being invented, so deviceId() falls back to the driver id.
+    // No serial number: it stays empty rather than being invented.
     return id;
 }
 
 /// The write row for a command, or nullptr when this profile has none it can actually serve.
 ///
-/// Four separate reasons to say no, and they are checked here so that capabilities() and
-/// execute() can never disagree about which commands exist -- a driver that ADVERTISES a
-/// setpoint and then refuses it is worse than one that never offered.
+/// Four reasons to say no, all checked here so that capabilities() and execute() agree about
+/// which commands exist. The dispatcher's own gates (read-only mode, inverter writes) sit in
+/// front of this and are not checked here.
 const WriteMapping* ModbusProfileDriver::writeFor(InverterCommandType type) const {
     for (size_t i = 0; i < options_.profile->writeCount; ++i) {
         const WriteMapping& w = options_.profile->writes[i];
@@ -299,26 +281,23 @@ const WriteMapping* ModbusProfileDriver::writeFor(InverterCommandType type) cons
             continue;
         }
         // Unverified rows are documented research, not a control surface. A row goes live only
-        // when somebody has written the register on real hardware, read it back, and confirmed
-        // against the inverter's own reported output that it took effect -- or, for that bench
-        // check itself, when the admin has opted this one device in.
+        // when it was confirmed on real hardware (write, read back, compare with the inverter's
+        // own output) or, for that bench check itself, when the admin has opted this device in.
         if (!w.verified && !options_.allowUnverifiedWrites) {
             return nullptr;
         }
         // A setpoint nobody can read back is not served, opt-in or not: neither the bench check
-        // behind `verified` nor Home Assistant can then tell what the device is actually doing.
+        // nor Home Assistant can then tell what the device is actually doing.
         if (!w.hasReadback) {
             return nullptr;
         }
-        // The Modbus client speaks FC06 only. A row needing FC16 -- more than one register, or
-        // a firmware that demands write-multiple for a single one -- cannot be served, and
-        // pretending otherwise would send a frame the device never asked for.
+        // The Modbus client speaks FC06 only. A row needing FC16 (more than one register, or a
+        // firmware that demands write-multiple for a single one) cannot be served.
         if (w.words != 1 || w.useWriteMultiple) {
             return nullptr;
         }
-        // A mode row with no modes is not a control surface. The generator will not emit one, so
-        // this guards a hand-written table -- and it keeps capabilities() from advertising a
-        // select with nothing in it, which Home Assistant would render as an empty dropdown.
+        // A mode row with no modes is not a control surface. The generator will not emit one;
+        // this guards a hand-written table and an empty select in Home Assistant.
         if (commandTakesEnumValue(w.command) && w.optionCount == 0) {
             return nullptr;
         }
@@ -333,17 +312,16 @@ InverterCapabilities ModbusProfileDriver::capabilities() const {
     caps.mpptCount  = options_.profile->mpptCount;
     caps.hasBattery = options_.profile->hasBattery;
 
-    // Advertised from the same lookup execute() uses, so the two cannot drift apart. A profile
-    // with only unverified rows reports exactly what it did before this existed: read-only.
+    // Advertised from the same lookup execute() uses. A profile with only unverified rows
+    // (and no opt-in) advertises nothing writable.
     for (size_t i = 0; i < options_.profile->writeCount; ++i) {
         const WriteMapping* w = writeFor(options_.profile->writes[i].command);
         if (w == nullptr) {
             continue;
         }
         caps.addWrite(requiredCapability(w->command));
-        // A row is one or the other, decided by the command type rather than by what the row
-        // happens to carry -- the same rule parseCommandRequest and the dispatcher use, so all
-        // three agree about which shape a command has.
+        // Numeric or enum is decided by the command type, not by what the row carries: the same
+        // rule parseCommandRequest and the dispatcher use.
         if (commandTakesEnumValue(w->command)) {
             EnumCapability& e = caps.enums[static_cast<size_t>(w->command)];
             e.supported       = true;
@@ -372,17 +350,16 @@ CommandResult ModbusProfileDriver::execute(const InverterCommand& command) {
         return CommandResult::Unsupported;
     }
     // What lands in the register, decided by the command's shape rather than by which fields the
-    // caller filled in. Both branches re-check independently of the dispatcher: the dispatcher
-    // enforces what capabilities() ADVERTISED, this enforces what the register accepts, and they
-    // agree today only because both read the same row.
+    // caller filled in. Both branches re-check what the dispatcher already checked against
+    // capabilities(): this enforces what the register accepts, and the two agree only because
+    // both read the same row.
     uint16_t raw = 0;
     if (commandTakesEnumValue(command.type)) {
         if (!command.enumValue.has_value()) {
             return CommandResult::Rejected;
         }
-        // Membership, and the option's own raw value -- never the selection index. A device that
-        // numbers its modes 0, 2, 3, 4 (as several do, with gaps where a mode was retired) would
-        // otherwise be sent 1 for "Forced" and quietly enter whatever mode 1 is.
+        // Membership, and the option's own raw value -- never the selection index: a device
+        // numbering its modes 0, 2, 3, 4 would otherwise be sent 1 for "Forced".
         const EnumOption* chosen = nullptr;
         for (size_t i = 0; i < w->optionCount; ++i) {
             if (w->options[i].value == *command.enumValue) {
@@ -402,10 +379,9 @@ CommandResult ModbusProfileDriver::execute(const InverterCommand& command) {
             return CommandResult::Rejected;
         }
         const double value = *command.numericValue;
-        // Written so a NaN fails it: `value < min || value > max` is false for NaN, which then
-        // reached the uint16_t cast below -- undefined behaviour, an arbitrary register value.
-        // The parser and the dispatcher refuse non-finite values today; this check is meant to
-        // hold on its own.
+        // Written so a NaN fails it: `value < min || value > max` is false for NaN, which would
+        // reach the uint16_t cast below (undefined behaviour). This holds on its own, whatever
+        // the parser and dispatcher refuse.
         if (!(value >= w->minimum && value <= w->maximum)) {
             return CommandResult::OutOfRange;
         }
@@ -416,11 +392,10 @@ CommandResult ModbusProfileDriver::execute(const InverterCommand& command) {
         raw = static_cast<uint16_t>(scaled + 0.5);
     }
 
-    // Skip a write the register already holds. Many inverters keep such a limit in EEPROM, and
-    // a Home Assistant automation re-sending the same value every minute would wear it out for
-    // nothing. Read live rather than taken from the last poll, which can be a cycle stale -- or
-    // set by a second controller since. A failed read is not a reason to refuse: the write
-    // still goes out and its echo is verified as before.
+    // Skip a write the register already holds: many inverters keep such a limit in EEPROM, and
+    // an automation re-sending the same value every minute would wear it out. Read live, not
+    // from the last poll, which can be a cycle stale or overwritten by a second controller. A
+    // failed read is no reason to refuse: the write still goes out and its echo is verified.
     uint16_t current = 0;
     if (readBlock(RegSpace::Holding, w->address, 1, &current, /*probe=*/false).status ==
             modbus::ReadStatus::Ok &&
@@ -439,16 +414,14 @@ CommandResult ModbusProfileDriver::execute(const InverterCommand& command) {
             return CommandResult::Ok;
         case modbus::TransactionStatus::Exception:
             // The device understood and refused: a read-only register, a value it will not take,
-            // or a mode that has to be unlocked first. Rejected, not a transport failure -- the
-            // bus worked perfectly.
+            // or a mode that has to be unlocked first. The bus worked.
             return CommandResult::Rejected;
         case modbus::TransactionStatus::Timeout:
-            // Its own result, not folded into DriverError: silence on the bus points at wiring
-            // or a unit id, and a driver fault points at this code. Two different call-outs.
+            // Its own result: silence points at wiring or a unit id, a driver fault at this code.
             return CommandResult::Timeout;
         default:
-            // Crc, Protocol, TransportError. The write may or may not have landed -- a CRC
-            // failure on the ECHO means the device answered and we could not read it. Reported
+            // Crc, Protocol, TransportError. The write may or may not have landed (a CRC failure
+            // on the echo means the device answered and we could not read it), so it is reported
             // as an error rather than guessed either way.
             return CommandResult::DriverError;
     }

@@ -28,26 +28,23 @@ const DriverDescriptor& descriptor() {
         // info layout) tell them apart automatically.
         x.probePriority           = 8;
         x.supportsAutoDetection   = true;
-        // The only driver left saying no, and unlike the others it is not saying "impossible".
-        //
-        // The mechanism EverSolar uses looks available here: same AA55 family, same broadcast
-        // offline query that a registered inverter ignores, and the same per-row assigned
-        // address. This driver has no RE_REGISTER at all, so the specific hazard that makes a
-        // second instance dangerous over there -- a starting instance telling the already-polling
-        // inverter to forget its address -- does not exist in this one.
+        // False, but not because it is impossible. The mechanism EverSolar uses looks available
+        // here: same AA55 family, same broadcast offline query that a registered inverter
+        // ignores, and the same per-row assigned address. This driver has no RE_REGISTER, so the
+        // hazard of a starting instance de-registering the already-polling inverter does not
+        // exist.
         //
         // It stays false because this driver has never exchanged a byte with a real inverter
-        // (the descriptor above says so, and the one field session returned nothing). Enabling a
-        // second instance would be building an untested path on top of an unverified one. Turn it
-        // on when a single X1 is confirmed working, not before.
+        // (the one field session, 2026-07-23, received nothing; see docs/solax-x1-protocol.md).
+        // Turn it on when a single X1 is confirmed working, not before.
         x.supportsMultipleDevices = false;
         x.supportsRead            = true;
         x.supportsWrite           = false;
         // Deliberately NOT addressOptionKey. This option is the address the bridge HANDS the
-        // inverter at registration, not one the inverter already answers at -- sweeping it would
-        // not discover anything, it would assign nine different addresses in a row and leave the
-        // device on the last one, while the report named the first. A PMU
-        // device is found by its broadcast offline query, which needs no address at all.
+        // inverter at registration, not one it already answers at: sweeping it would assign
+        // nine different addresses in a row and leave the device on the last one, while the
+        // report named the first. A PMU device is found by its broadcast offline query, which
+        // needs no address at all.
         x.options                 = {DriverOption{
             "address", "Assigned bus address",
             "Address handed to the inverter at registration (reference default 10 = 0x0A). "

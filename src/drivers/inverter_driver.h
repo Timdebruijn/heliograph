@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// The driver interface. This is the only place brand-specific code is reachable from, and
-// the only component allowed to touch the physical bus.
+// The driver interface. Brand-specific code is reachable only through it.
 
 #pragma once
 
@@ -28,10 +27,9 @@ struct ProbeResult {
     /// frame that made no sense. Deliberately separate from `responded`, which stops the profile
     /// sweep: garbage at the wrong line speed must not claim a device.
     ///
-    /// It exists because on an ADDRESS sweep the same signal means something quite different.
-    /// Two inverters left on one unit id answer together and their replies collide into a bad
-    /// checksum, so "traffic here, no device" is precisely the duplicate-address diagnosis --
-    /// and it was being thrown away with the failed probe.
+    /// On an ADDRESS sweep the same signal means something different: two inverters left on one
+    /// unit id answer together and their replies collide into a bad checksum, so "traffic here,
+    /// no device" is the duplicate-address diagnosis (DiscoveryOutcome::unidentified).
     bool sawTraffic = false;
     /// 0-100. Only meaningful relative to other drivers probed on the same bus.
     int  confidenceScore = 0;
@@ -59,16 +57,12 @@ const char* pollResultName(PollResult result);
 
 /// What the wire did, counted per transaction rather than per poll.
 ///
-/// The bus counters used to be derived from the PollResult, and a poll is a verdict over
-/// several transactions: any driver that reads more than one block reports Ok as soon as one of
-/// them decodes. A bus corrupting a third of its frames therefore polled Ok almost every time
-/// and moved the checksum counter almost never -- so the one metric that indicts the cabling
-/// caught a bus that had already failed, and stayed flat on a bus that was degrading. That is
-/// backwards for the thing an early warning is for.
+/// A poll is a verdict over several transactions: a driver that reads more than one block
+/// reports Ok as soon as one of them decodes, so a PollResult would hide a bus that corrupts a
+/// third of its frames. These counts are the early warning for the cabling.
 ///
 /// Cumulative and monotonic for the driver's lifetime. DeviceContext takes the difference
-/// across each poll, so a driver only has to count; it never has to know what the caller
-/// already saw. Unsigned arithmetic makes the difference correct across a wrap too.
+/// across each poll (unsigned, so correct across a wrap), so a driver only has to count.
 struct BusErrorCounts {
     /// Bytes came back corrupted: the wire. See docs/rs485-bus.md.
     uint32_t checksumErrors = 0;
@@ -104,12 +98,11 @@ public:
     virtual PollResult poll(DeviceState& state) = 0;
 
     /// Frame-level tallies for the metrics. Pure virtual on purpose: a default returning zero
-    /// would let a new driver ship with a permanently flat checksum counter and nothing to
-    /// notice, which is the failure mode this whole mechanism exists to remove.
+    /// would let a new driver ship with a permanently flat checksum counter.
     ///
-    /// Errors seen during probe() count too. That is invisible in practice -- DiscoveryEngine
-    /// probes through its own throwaway driver instances, never the polling one -- so a
-    /// discovery sweep across four baud rates does not land in the installation's metrics.
+    /// Errors seen during probe() count too. DiscoveryEngine probes through its own throwaway
+    /// driver instances, never the polling one, so a discovery sweep does not land in the
+    /// installation's metrics.
     virtual BusErrorCounts busErrors() const = 0;
 
     virtual DeviceIdentity       identity() const     = 0;

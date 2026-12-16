@@ -13,15 +13,16 @@
 namespace heliograph {
 
 /// Builds a driver instance. The options are the user-configured driver settings
-/// (DriverSettings::options, validated by validateDriverOptions); factories parse them via
-/// their optionsFrom() so a configured unit_id/profile/layout actually takes effect.
+/// (DriverSettings::options, validated by validateDriverOptions); factories parse them so a
+/// configured option actually takes effect.
 using DriverFactory =
     std::function<std::unique_ptr<InverterDriver>(Transport&, const DriverOptions&)>;
 
 /// Holds the drivers compiled into this firmware.
 ///
-/// Adding a driver means registering it here and nothing else: no output adapter, no REST
-/// handler and no web page may need touching. That property is what the registry exists for.
+/// Adding a driver means registering it in registerBuiltinDrivers() and nothing else: no output
+/// adapter, no REST handler and no web page may need touching. That property is what the
+/// registry exists for.
 class DriverRegistry {
 public:
     /// Later registrations of the same id replace earlier ones.
@@ -37,8 +38,8 @@ public:
 
     /// Returns nullptr for an unknown id, or when the driver does not support this
     /// transport type. `options` are the configured driver settings; omit for factory
-    /// defaults (discovery probes with defaults on purpose: it identifies hardware, and
-    /// must not inherit a stale configuration from a previously selected driver).
+    /// defaults. Discovery passes no stored configuration, at most the swept address, so it
+    /// cannot inherit a stale one from a previously selected driver.
     std::unique_ptr<InverterDriver> create(const std::string& driverId, Transport& transport,
                                            const DriverOptions& options = {}) const;
 
@@ -48,12 +49,9 @@ private:
         DriverFactory    factory;
     };
 
-    /// The one place that knows how a driver id is matched, or nullptr.
-    ///
-    /// registerDriver() and find() each walked entries_ themselves, which meant two answers to
-    /// "is this the same driver?" that happened to agree. They must agree: registerDriver()
-    /// REPLACES on a match, so a lookup that disagreed with it would quietly register a second
-    /// entry the finder could never reach.
+    /// The one place that knows how a driver id is matched, or nullptr. registerDriver() and
+    /// find() must agree on it: registerDriver() REPLACES on a match, so a lookup that disagreed
+    /// would quietly register a second entry the finder could never reach.
     Entry*       findEntry(const std::string& driverId);
     const Entry* findEntry(const std::string& driverId) const;
 

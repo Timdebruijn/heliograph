@@ -24,23 +24,20 @@ constexpr uint16_t kChunk = 100;
 modbus::ReadOutcome SunspecDriver::read(uint16_t address, uint16_t count, uint16_t* out,
                                         uint16_t capacity) {
     const modbus::ReadTiming timing{kTransactionDeadlineMs, kResponseTimeoutMs};
-    // Holding registers: SunSpec's own convention, and what every implementation this was
-    // checked against uses.
+    // Holding registers: SunSpec's own convention.
     const auto outcome = modbus::readRegisters(*transport_, options_.unitId,
                                                modbus::kReadHoldingRegisters, address, count, out,
                                                capacity, timing);
-    // Every read on the wire passes through here. A steady-state poll is ONE transaction on a
-    // device without model 123 and TWO on a device with it: the chain walk is gated on walked_
-    // and runs once per session, and model 103 and model 123 each fit inside a single chunk.
-    // The dozen-transaction case is the walk itself, where only the read that stopped it ever
-    // reached the old poll-verdict counter.
+    // Every read on the wire passes through here, so each transaction is tallied, not each
+    // poll. A steady-state poll is one transaction on a device without model 123 and two on a
+    // device with it (the chain walk is gated on walked_, and each model fits in one chunk);
+    // the walk itself takes many.
     tallyModbusRead(busErrors_, outcome.status);
     return outcome;
 }
 
-// Translates a failed read into the poll outcome that describes it accurately. Everything used
-// to become Timeout, which meant a bus with a bad ground -- CRC failures -- was invisible in the
-// one counter the alerting rules key on, and pointed the field diagnosis at the wrong thing.
+// Translates a failed read into the poll outcome that describes it accurately, so a bad ground
+// (CRC failures) shows up in the counter the alerting rules key on rather than as a Timeout.
 static PollResult failureFor(modbus::ReadStatus status) {
     switch (status) {
         case modbus::ReadStatus::Crc:
@@ -51,10 +48,8 @@ static PollResult failureFor(modbus::ReadStatus status) {
             return PollResult::TransportError;
         case modbus::ReadStatus::Protocol:
             // An intact frame that was not ours: a neighbour on the multidrop bus answering, or
-            // a short reply. Addressing or a device quirk -- which is exactly what
-            // docs/prometheus.md defines invalid frames as, and what the Growatt driver already
-            // reports for the same status. Reporting NotRegistered here instead left the two
-            // Modbus drivers describing identical bus conditions differently.
+            // a short reply. Addressing or a device quirk -- the structurally invalid frames of
+            // docs/prometheus.md, and what the profile driver reports for the same status.
             return PollResult::InvalidFrame;
         case modbus::ReadStatus::Exception:
         case modbus::ReadStatus::Ok:
@@ -71,9 +66,9 @@ bool SunspecDriver::walkChain(PollResult& outFailure) {
     inverterEntry_ = nullptr;
     commonEntry_   = nullptr;
     controlsEntry_ = nullptr;
-    // Dropped with the chain, not kept across it: a re-walk happens because the device stopped
-    // answering mid-chain, and one that came back with a different layout must not be written
-    // into using bounds read from the layout it had before.
+    // Dropped with the chain: a re-walk happens because the device stopped answering mid-chain,
+    // and one that came back with a different layout must not be written into using bounds
+    // read from the old one.
     controlsRead_  = false;
     controls_      = ControlsReadings{};
     walked_        = false;
@@ -87,8 +82,7 @@ bool SunspecDriver::walkChain(PollResult& outFailure) {
     if (marker[0] != kMarkerHigh || marker[1] != kMarkerLow) {
         log::debug("SUNSPEC no marker at %u (read %04X %04X)", options_.baseAddress, marker[0],
                    marker[1]);
-        // A healthy device that simply is not SunSpec. Saying Timeout here accused the wiring
-        // of a fault that does not exist.
+        // A healthy device that simply is not SunSpec; Timeout would accuse the wiring.
         outFailure = PollResult::NotRegistered;
         return false;
     }
@@ -96,8 +90,7 @@ bool SunspecDriver::walkChain(PollResult& outFailure) {
     uint16_t cursor = static_cast<uint16_t>(options_.baseAddress + 2);
     // Why the walk stopped, for the case where it stopped before mapping anything at all.
     // Silence there is a device that answered the marker and then went quiet; a CRC failure is
-    // a bad wire; an exception is a device refusing the range. Left unset, the caller's default
-    // reported all three as Timeout -- the exact mislabel this change exists to remove.
+    // a bad wire; an exception is a device refusing the range.
     modbus::ReadStatus stoppedBecause = modbus::ReadStatus::Timeout;
     for (size_t i = 0; i < kMaxChainEntries; ++i) {
         uint16_t   header[2]  = {};
@@ -117,8 +110,7 @@ bool SunspecDriver::walkChain(PollResult& outFailure) {
         entry.length  = header[1];
         entry.address = cursor;
         chain_.push_back(entry);
-        // No pointers taken here on purpose: every push_back can reallocate, so anything
-        // captured mid-walk is dangling by the next iteration. They are resolved once below,
+        // No pointers taken here: every push_back can reallocate. They are resolved once below,
         // after the vector has stopped growing.
 
         const uint32_t next =
@@ -130,8 +122,7 @@ bool SunspecDriver::walkChain(PollResult& outFailure) {
     }
 
     if (chain_.empty()) {
-        // The marker was there, so something SunSpec-shaped is on the bus, but not one model
-        // could be read. Report the reason the walk stopped rather than a blanket Timeout.
+        // The marker was there but not one model could be read: report why the walk stopped.
         outFailure = failureFor(stoppedBecause);
         return false;
     }
@@ -144,10 +135,9 @@ bool SunspecDriver::walkChain(PollResult& outFailure) {
             inverterEntry_ = &e;
         }
         if (controlsEntry_ == nullptr && e.modelId == kModelControls) {
-            // Only accept a block long enough to hold the points that will be written. A device
-            // advertising a truncated 123 is not one to write into on the assumption that the
-            // missing tail is where we think it is: the enable point sits at offset 9 and the
-            // scale factor at 23, so a short block puts a control write into whatever follows.
+            // Only accept a block long enough to hold the points that will be written: the
+            // enable point sits at offset 9 and the scale factor at 23, so a truncated block
+            // would put a control write into whatever follows it.
             if (static_cast<size_t>(kHeaderRegisters + e.length) >= controls::kMinRegisters) {
                 controlsEntry_ = &e;
             } else {
@@ -191,11 +181,8 @@ bool SunspecDriver::walkChain(PollResult& outFailure) {
 
 bool SunspecDriver::readModel(const ChainEntry& entry, std::vector<uint16_t>& out,
                               PollResult& outFailure) {
-    // uint32 for the sum, like walkChain() does with the same two values. entry.length comes
-    // straight off the bus and is not bounded there, so a device reporting 65534 wraps this to 0
-    // in uint16 and the read silently becomes a no-op. Not exploitable -- the loop and the
-    // decoders agree on the wrapped value and refuse it -- but it is a stale failure mode thirty
-    // lines below the place that guards against exactly it.
+    // uint32 for the sum, like walkChain(): entry.length comes straight off the bus, and a
+    // device reporting 65534 would wrap a uint16 sum to 0 and turn the read into a no-op.
     const uint32_t span = static_cast<uint32_t>(kHeaderRegisters) + entry.length;
     if (span > 0xFFFF) {
         return false;
@@ -230,12 +217,10 @@ bool SunspecDriver::begin(Transport& transport) {
     identity_.instanceKey  = std::to_string(options_.unitId);
     identity_.protocolName = descriptor().protocol;
 
-    // Configure the line, exactly as the sibling Modbus driver does and for the reason its
-    // comment records: without this, a boot that goes straight into this driver -- every
-    // reboot once it is the selected driver -- polls an unconfigured UART and hears silence
-    // forever. Discovery hides the bug, because probing happens to configure the transport.
-    // SunSpec mandates no line speed, so the descriptor's first recommendation is the default
-    // and the owner can pick the other from the settings page.
+    // Configure the line: without this, a boot that goes straight into this driver polls an
+    // unconfigured UART and hears silence forever (discovery hides that, because probing
+    // configures the transport). SunSpec mandates no line speed, so the descriptor's first
+    // recommendation is the default.
     const auto& profiles = descriptor().recommendedSerialProfiles;
     return !profiles.empty() && transport.configure(profiles.front());
 }
@@ -306,10 +291,10 @@ PollResult SunspecDriver::poll(DeviceState& state) {
     InverterReadings r;
     if (!decodeInverter(regs.data(), regs.size(), r)) {
         // Counted here, not in read(): every read succeeded with a valid CRC, so the tally in
-        // read() saw nothing wrong. The frame is intact and simply not the one this driver can
-        // use -- which is what invalidFrames means, and what the PMU drivers already count on
-        // their own decode failures. Missing it left this path failing every poll with all
-        // three bus counters flat at zero, and walked_ is not reset here, so it stays that way.
+        // read() saw nothing wrong. The frame is intact but not one this driver can use, which
+        // is what invalidFrames means (the PMU drivers count their decode failures the same way).
+        // walked_ is not reset here, so a device that keeps sending this frame keeps failing
+        // every poll; this counter is what makes that visible.
         ++busErrors_.invalidFrames;
         return PollResult::InvalidFrame;
     }
@@ -317,11 +302,9 @@ PollResult SunspecDriver::poll(DeviceState& state) {
     auto&          m  = state.measurements;
     const uint64_t ts = transport_->nowMs();
 
-    // Declare before setting: set() ignores an id that was never declared, which is what stops
-    // a driver inventing a channel. Declared on every poll rather than once at begin() because
-    // WHICH points a SunSpec device implements is only known after reading it -- and a device
-    // that publishes nothing for a point still gets the channel, left without a reading, so
-    // outputs can say "supported but no value" instead of staying silent about it.
+    // Declare before setting: set() ignores an id that was never declared. Declared on every
+    // poll rather than once at begin(), and a point the device does not implement still gets
+    // its channel, left without a reading, so outputs can say "supported but no value".
     m.declare(measurement_id::kAcPowerTotal, MeasurementType::Power, Unit::Watt, "AC Power");
     m.declare(measurement_id::kAcL1Voltage, MeasurementType::Voltage, Unit::Volt, "AC Voltage");
     m.declare(measurement_id::kAcL1Current, MeasurementType::Current, Unit::Ampere, "AC Current");
@@ -359,10 +342,9 @@ PollResult SunspecDriver::poll(DeviceState& state) {
         state.statusCodeSupported = true;
     }
 
-    // Read on every poll, not once: the limit is a control somebody else can also change --
-    // another controller on the bus, the installer's app, or the inverter's own revert timer,
-    // which model 123 defines and several devices implement. Reporting what we last WROTE
-    // rather than what the device currently holds would make those changes invisible.
+    // Read on every poll, not once: another controller, the installer's app or the inverter's
+    // own revert timer (defined by model 123) can change the limit. This is the read-back that
+    // shows what the device holds, as opposed to what we last wrote.
     if (controlsEntry_ != nullptr && refreshControls()) {
         m.declare(measurement_id::kActivePowerLimitPct, MeasurementType::Ratio, Unit::Percent,
                   "Active Power Limit");
@@ -389,8 +371,7 @@ bool SunspecDriver::refreshControls() {
     std::vector<uint16_t> regs;
     PollResult            ignored = PollResult::Timeout;
     // Best-effort, like the identity read: a controls block that does not answer must not fail
-    // a poll whose inverter readings arrived intact. It costs the control surface for this
-    // round, which the absent measurement already says.
+    // a poll whose inverter readings arrived intact.
     const bool ok = readModel(*controlsEntry_, regs, ignored);
     ControlsReadings fresh;
     if (ok && decodeControls(regs.data(), regs.size(), fresh)) {
@@ -402,12 +383,10 @@ bool SunspecDriver::refreshControls() {
     // Give up on a device that advertises the model and has NEVER served it -- but keep
     // retrying one that has.
     //
-    // Without this, such a device costs a failed transaction on every poll, forever: the full
-    // response timeout added to each cycle, and every one of those failures tallied into the
-    // bus error counters that the alerting rules watch. The inverter read still succeeds, so
-    // the poll reports Ok while the counters climb -- a healthy bus made to look like a
-    // degrading one, by a control surface nobody is using. A device that has answered before
-    // is a different case: that is a real control surface and a glitch is worth riding out.
+    // Otherwise such a device costs a failed transaction on every poll: the full response
+    // timeout added to each cycle, and every failure tallied into the bus error counters while
+    // the poll still reports Ok. A device that has answered before has a real control surface,
+    // and a glitch is worth riding out.
     if (!controlsRead_) {
         log::warn("SUNSPEC model 123 at %u advertised but unreadable -- controls disabled",
                   controlsEntry_->address);
@@ -431,10 +410,9 @@ InverterCapabilities SunspecDriver::capabilities() const {
     c.addRead(InverterCapability::ReadTemperature);
 
     // Write capabilities are the device's, not this driver's. They appear only once model 123
-    // has actually been READ -- not merely advertised on the chain -- because the bounds come
-    // from the scale factor inside it. A capability offered before that would be a control
-    // surface with invented limits, and the first thing anybody does with a power limit is
-    // drag it to a number.
+    // has actually been READ, not merely advertised on the chain, because the bounds come from
+    // the scale factor inside it; before that there would be a control surface with invented
+    // limits.
     //
     // And only for a device the admin has opted in: see SunspecOptions::allowUnverifiedWrites.
     if (!controlsRead_ || !options_.allowUnverifiedWrites) {
@@ -494,9 +472,9 @@ CommandResult SunspecDriver::writeControl(size_t pointOffset, uint16_t value) {
 }
 
 CommandResult SunspecDriver::execute(const InverterCommand& command) {
-    // Every gate is a real one: the capability set above is what the dispatcher checks, and it
-    // is absent unless this device published a model 123 that could be read. The checks here
-    // are the driver's own, for a caller that reached execute() another way.
+    // The dispatcher checks the capabilities() set above, which is empty unless this device
+    // published a readable model 123 and opted in. These are the driver's own checks, for a
+    // caller that reached execute() another way.
     if (controlsEntry_ == nullptr || !controlsRead_ || !options_.allowUnverifiedWrites) {
         return CommandResult::Unsupported;
     }
@@ -508,15 +486,14 @@ CommandResult SunspecDriver::execute(const InverterCommand& command) {
             }
             uint16_t raw = 0;
             if (!encodePowerLimitPct(*command.numericValue, controls_.limitScale, raw)) {
-                // Refused rather than clamped: see encodePowerLimitPct. A caller that asked for
-                // 150% has made a mistake, and running the inverter at 100% instead would hide
-                // it behind an apparently successful command.
+                // Refused rather than clamped: a caller that asked for 150% has made a mistake,
+                // and running at 100% instead would hide it behind a successful command.
                 return CommandResult::OutOfRange;
             }
             // Skip a limit the device already holds AND has armed: many keep it in EEPROM, and an
-            // automation re-sending the same value every minute would wear it for nothing. Read
-            // live (WMaxLimPct..WMaxLim_Ena, one transaction), not from the last poll. A failed
-            // read is no reason to refuse -- the writes go out and their echoes are checked.
+            // automation re-sending the same value every minute would wear it. Read live
+            // (WMaxLimPct..WMaxLim_Ena, one transaction), not from the last poll. A failed read
+            // is no reason to refuse: the writes go out and their echoes are checked.
             constexpr size_t kSpan = controls::kWMaxLim_Ena - controls::kWMaxLimPct + 1;
             uint16_t         now[kSpan] = {};
             const auto       at =
@@ -527,9 +504,8 @@ CommandResult SunspecDriver::execute(const InverterCommand& command) {
                           static_cast<unsigned>(raw));
                 return CommandResult::Ok;
             }
-            // Value first, enable second. The other order arms whatever limit the register
-            // happened to be holding -- possibly one set by somebody else, possibly the 0% that
-            // a device ships with -- for however long the two writes are apart.
+            // Value first, enable second: the other order arms whatever limit the register held
+            // (possibly the 0% a device ships with) for as long as the two writes are apart.
             const CommandResult set = writeControl(controls::kWMaxLimPct, raw);
             if (set != CommandResult::Ok) {
                 return set;

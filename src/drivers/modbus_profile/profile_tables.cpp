@@ -5,7 +5,7 @@
 #include <cstring>
 
 // The profile tables (register maps, read blocks) live in profiles_generated.cpp, emitted
-// at build time from profiles/growatt/*.toml. This file keeps only the decode logic.
+// at build time from profiles/<vendor>/*.toml. This file keeps only the decode logic.
 
 namespace heliograph::profile {
 
@@ -28,22 +28,18 @@ bool profileMaps(const DeviceProfile& profile, const char* id) {
     return false;
 }
 
-/// dc.power.total for a profile that reads power per string but has no total register --
-/// several inverters simply do not report one, and four shipped profiles were publishing their
-/// strings with no total beside them.
-///
+/// dc.power.total for a profile that reads power per string but has no total register.
 /// A device-reported total is never overruled: if the profile maps one, this does nothing.
 ///
-/// The profile must map power for every tracker it declares (`mppts`). A profile that declares
-/// three and maps two would otherwise publish two strings' worth as the whole array. That is
-/// the most a profile can vouch for: the Deye profile says outright that larger units in the
-/// family have a third or fourth string it does not map, so on such a unit the sum is of the
-/// strings this map reads -- which is what the display name says, and why it is marked derived.
+/// The profile must map power for every tracker it declares (`mppts`); one that declares three
+/// and maps two would otherwise publish two strings' worth as the whole array. That is the most
+/// a profile can vouch for: profiles/deye/sun_xk_sg.toml notes a third string on some units that
+/// it does not map, so there the sum is of the strings this map reads -- which is what the
+/// display name says, and why it is marked derived.
 ///
-/// Every string the profile maps must have been read in THIS poll (timestamp == ts). A block
-/// that was skipped leaves its channels holding the previous reading, so summing whatever is
-/// valid would add two moments together and publish a total that never existed. One string
-/// missing means no total, not a smaller one.
+/// Every string the profile maps must have been read in THIS poll (timestamp == ts). A skipped
+/// block leaves its channels holding the previous reading, so summing whatever is valid would
+/// add two moments together. One string missing means no total, not a smaller one.
 void deriveDcTotal(const DeviceProfile& profile, MeasurementSet& measurements, uint64_t ts) {
     if (profileMaps(profile, measurement_id::kDcPowerTotal)) {
         return;
@@ -116,9 +112,8 @@ void applyProfile(const DeviceProfile& profile, const BlockData* blocks, size_t 
             if (!findRegister(blocks, blockCount, mp.space, mp.address + 1, second)) {
                 continue;
             }
-            // `hi` is whatever sits at the mapping's own address; which HALF that is depends on
-            // the device. Naming the locals after position rather than significance is deliberate
-            // -- the bug this guards against is exactly the one where the two get conflated.
+            // `hi` is whatever sits at the mapping's own address; which half of the 32-bit value
+            // that is depends on the device (lowWordFirst).
             const uint16_t high = mp.lowWordFirst ? second : hi;
             const uint16_t low  = mp.lowWordFirst ? hi : second;
             raw = (static_cast<int64_t>(high) << 16) | low;

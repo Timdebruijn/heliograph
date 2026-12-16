@@ -23,42 +23,35 @@ bool probesAgree(const ProbeResult& a, const ProbeResult& b) {
 /// The bus addresses one driver is probed at, in order, as option values.
 ///
 /// The driver's own default always comes first and is always included, whatever the sweep set
-/// says: SolaX assigns 10 by default, which is outside 1..8, and a wizard that stopped finding
-/// the device it used to find would be a regression dressed as a feature.
+/// says: a driver's default may lie outside the swept 1..8 and must still be found.
 ///
-/// A single empty string means "no address option": probe once, with no options, exactly as
-/// before. That is every driver in Quick mode, and drivers whose protocol addresses devices
-/// itself in any mode.
+/// A single empty string means "no address option": probe once, with no options. That is every
+/// driver in Quick mode, and drivers whose protocol addresses devices itself in any mode.
 std::vector<std::string> addressesFor(const DriverDescriptor& descriptor, DiscoveryMode mode,
                                       const DiscoveryConfig& config) {
-    // Quick mode probes with NO options at all, exactly as it always has. Passing the driver's
-    // own default looks equivalent -- same value, same probe -- but it makes every quick
-    // candidate claim an address it did not discover, and the wizard prefers a discovered
-    // address over the stored configuration. A bridge configured at unit id 7 would have had
-    // quick discovery quietly propose 1.
+    // Quick mode probes with NO options at all. Passing the driver's own default looks
+    // equivalent, but it would make every quick candidate claim an address it did not discover,
+    // and the wizard prefers a discovered address over the stored configuration: a bridge
+    // configured at unit id 7 would have quick discovery quietly propose 1.
     if (mode != DiscoveryMode::Extended || !descriptor.hasSweepableAddress()) {
         return {std::string{}};
     }
     const auto               bounds = descriptor.addressRange();
     std::vector<std::string> out;
     // The driver's own default first -- but only if the driver would accept it. A default
-    // outside its own declared bounds would be probed, reported, offered by the wizard, and
-    // then refused by the PATCH gate: a dead end on the confirm step.
+    // outside its own declared bounds would be offered by the wizard and then refused by the
+    // PATCH gate: a dead end on the confirm step.
     //
-    // The PARSED value is pushed, not the declared string. Same thing for every driver today
-    // ("1", "10", "40000"), but a default written "007" would otherwise be offered verbatim --
-    // and the PATCH gate refuses a padded number precisely so a typed value is never silently
-    // rewritten, so the wizard would propose an address the confirm step then rejects. That is
-    // the dead end the paragraph above exists to prevent. It also keeps the dedupe below
-    // correct: the sweep compares against std::to_string(address), so "007" and "7" would have
-    // been probed as two separate candidates for one address.
+    // The PARSED value is pushed, not the declared string: a default written "007" would
+    // otherwise be offered verbatim and refused by the PATCH gate (which rejects padded
+    // numbers), and the dedupe below compares against std::to_string(address), so "007" and "7"
+    // would be probed as two candidates for one address.
     long parsedDefault = 0;
     if (descriptor.numericOption(DriverOptions{}, descriptor.addressOptionKey, parsedDefault)) {
         out.push_back(std::to_string(parsedDefault));
     }
     for (const int address : config.sweepAddresses) {
-        // Outside what the driver declares is not a gap in the sweep, it is a value the driver
-        // would refuse anyway -- the option bounds are the protocol's.
+        // Outside the declared bounds is a value the driver would refuse anyway.
         if (address < bounds.first || address > bounds.second) {
             continue;
         }
@@ -77,11 +70,10 @@ std::vector<std::string> addressesFor(const DriverDescriptor& descriptor, Discov
 /// or one still answering on an address it was moved off. Reported once, at the lowest address,
 /// with the fact recorded -- two entries for one device would have the owner configure it
 /// twice, and two configured devices that resolve to one physical inverter is the collision the
-/// boot loop exists to refuse.
+/// boot loop refuses.
 ///
-/// "Lowest", numerically, and not "the first one probed": the driver's own default is probed
-/// first and is not necessarily the lowest, so keeping the first would report a device at the
-/// higher of the two addresses while claiming the lower.
+/// "Lowest" numerically, not "the first one probed": the driver's own default is probed first
+/// and is not necessarily the lowest.
 void mergeDuplicateSerials(std::vector<DiscoveryCandidate>& candidates) {
     const auto lower = [](const std::string& a, const std::string& b) {
         return std::strtol(a.c_str(), nullptr, 10) < std::strtol(b.c_str(), nullptr, 10);
@@ -144,11 +136,8 @@ DiscoveryOutcome DiscoveryEngine::run(DiscoveryMode mode, const DiscoveryConfig&
             profiles.resize(1);
         }
 
-        // Every address the driver could be answering at, not just its default. On a chain of
-        // identical inverters only the one at the default address was ever a candidate, and the
-        // wizard's answer to "which inverters are on this bus" was "there is one at address 1".
-        // The address is also the field a typo makes invisible, which is the failure this
-        // is meant to head off.
+        // Every address the driver could be answering at, not just its default, so a chain of
+        // identical inverters yields one candidate per inverter.
         const std::vector<std::string> addresses = addressesFor(descriptor, mode, config);
 
         for (const auto& profile : profiles) {
@@ -166,21 +155,17 @@ DiscoveryOutcome DiscoveryEngine::run(DiscoveryMode mode, const DiscoveryConfig&
                 if (!driver->begin(transport_)) {
                     continue;
                 }
-                // Re-applied, because begin() configures the line to the driver's OWN first
-                // choice. That is correct at boot -- a driver started straight from config must
-                // not depend on a discovery run having configured the UART, which was a real
-                // bug -- but here it silently undid the sweep: every iteration probed at the
-                // driver's default, so the second and later profiles were never actually tried.
-                // A device shipped at the family's other baud rate could not be found, and the
-                // failure looked exactly like bad wiring.
+                // Re-applied: begin() configures the line to the driver's own first choice, so
+                // a driver started straight from config does not depend on discovery having set
+                // up the UART. Without this second call, begin() would undo the profile being
+                // swept here.
                 transport_.configure(profile);
 
                 tick();
                 ProbeResult first = driver->probe();
                 if (!first.responded) {
-                    // Bytes that identified nothing are the duplicate-address signal, and the
-                    // only one there is: two units on one id answer together and collide. Kept
-                    // rather than discarded with the probe -- but only when an address was
+                    // Bytes that identified nothing are the duplicate-address signal: two units
+                    // on one id answer together and collide. Kept only when an address was
                     // actually selected, since at the wrong baud rate the same garbage is
                     // routine and says nothing about addressing.
                     if (first.sawTraffic && !address.empty()) {
@@ -234,9 +219,9 @@ DiscoveryOutcome DiscoveryEngine::run(DiscoveryMode mode, const DiscoveryConfig&
                      });
 
     if (outcome.candidates.empty()) {
-        // Traffic without an identification is a different fault from silence, and pointing at
-        // the wiring when the bus is demonstrably alive sends someone to re-crimp a cable that
-        // is fine. Two units left on one address is what this usually is.
+        // Traffic without an identification is a different fault from silence: the bus is
+        // alive, so blaming the wiring would be wrong. Two units left on one address is what
+        // this usually is.
         if (!outcome.unidentified.empty()) {
             outcome.reason = "no device could be identified, but address " +
                              outcome.unidentified.front().address +
@@ -271,11 +256,10 @@ DiscoveryOutcome DiscoveryEngine::run(DiscoveryMode mode, const DiscoveryConfig&
                          "' disagreed; confirm manually";
         return outcome;
     }
-    // The runner-up has to be a DIFFERENT driver. Three identical inverters on one bus are now
-    // three candidates with the same driver id and near-identical scores, and reading that as
-    // "too close to call" would have made the sweep defeat auto-selection exactly on the bus it
-    // was built for -- the ambiguity this rule guards against is which PROTOCOL a device speaks,
-    // never how many devices answered it.
+    // The runner-up has to be a DIFFERENT driver. Three identical inverters on one bus are
+    // three candidates with the same driver id and near-identical scores, and that must not
+    // read as "too close to call": the ambiguity this rule guards against is which PROTOCOL a
+    // device speaks, never how many devices answered it.
     const auto runnerUp =
         std::find_if(outcome.candidates.begin(), outcome.candidates.end(),
                      [&best](const DiscoveryCandidate& c) {
@@ -307,8 +291,7 @@ DiscoveryOutcome DiscoveryEngine::run(DiscoveryMode mode, const DiscoveryConfig&
     if (!best.address().empty()) {
         outcome.reason += " at address " + best.address();
     }
-    // Said here rather than left to be counted off the candidate list: the wizard configures
-    // ONE device, and on a bus of three the other two are the ones the owner has to remember.
+    // The wizard configures ONE device; say so when others answered the same driver.
     if (sameDriver > 1) {
         outcome.reason += "; " + std::to_string(sameDriver) +
                           " devices answered it -- add the others under Settings, Extra devices";

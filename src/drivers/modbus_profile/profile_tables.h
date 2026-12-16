@@ -4,8 +4,7 @@
 // table rather than a new driver.
 //
 // Platform independent: no Arduino/ESP-IDF, so the register→canonical mapping is host-tested.
-// The IO (Modbus transactions) lives in modbus_profile_driver.cpp; this file only says how a
-// raw register word becomes a canonical measurement.
+// The IO (Modbus transactions) lives in modbus_profile_driver.cpp.
 //
 // The tables themselves are NOT hand-written: they are generated at build time from the TOML
 // device profiles in profiles/<vendor>/ (tools/gen_profiles.py → profiles_generated.cpp).
@@ -29,10 +28,8 @@ enum class RegSpace : uint8_t { Input, Holding };
 /// Low and High are for a device that puts two small readings in one word.
 enum class RegByte : uint8_t { Whole, Low, High };
 
-/// How far a register map has been proven. Deliberately the same rungs as DriverSupportLevel:
-/// "how much should I trust this" has one answer shape, whether it is asked about code or about
-/// a table. Kept a separate type because a profile is not a driver -- conflating them is exactly
-/// the mistake this field exists to prevent.
+/// How far a register map has been proven. The same rungs as DriverSupportLevel, but a separate
+/// type because a profile is not a driver.
 enum class ProfileStatus : uint8_t {
     /// Transcribed from a vendor document or a mature open-source map. Never met the device.
     Experimental,
@@ -59,33 +56,24 @@ struct RegisterMapping {
     uint8_t         words;       ///< 1 = 16-bit, 2 = 32-bit (high word first)
     double          scale;       ///< raw * scale + offset = value
     bool            isSigned;    ///< interpret the raw integer as two's-complement
-    /// Added to the scaled value. Zero for almost every register, and not zero for the ones that
-    /// matter: several vendors store temperature biased so it never goes negative on the wire,
-    /// reporting 1000 for 0 °C. Without this the only options were publishing 100 °C or not
-    /// publishing temperature at all, and temperature is not an optional channel.
-    ///
-    /// Defaulted so it can be appended here without touching hand-written aggregate initialisers.
+    /// Added to the scaled value. Zero for almost every register; several vendors store
+    /// temperature biased so it never goes negative on the wire, reporting 1000 for 0 °C.
     double offset = 0.0;
     /// True when a 32-bit value stores its LOW word at the lower address. Ignored for `words == 1`.
-    ///
-    /// Nearly every Modbus inverter is high-word-first, which is why that is the default and was
-    /// the only option for a long time. But at least one vendor datasheet specifies the other
-    /// order for a register it also recommends over the alternative -- so "open an issue rather
-    /// than mapping it wrong" meant declining to read the register the manufacturer points you
-    /// at. Getting this wrong is not a rounding error: a 2 kW reading decodes as roughly 34
-    /// megawatts, and the reverse decodes as zero.
+    /// Nearly every Modbus inverter is high-word-first, hence the default. Getting this wrong is
+    /// not a rounding error: a 2 kW reading decodes as roughly 34 megawatts, and the reverse
+    /// decodes as zero.
     bool lowWordFirst = false;
     /// A raw value that means "this reading is not available", or absent when the device has no
     /// such convention. Compared against the assembled raw BEFORE sign extension, so a profile
     /// writes the bit pattern its documentation gives (0xFFFF, 0x7FFF, 0xFFFFFFFF...).
     ///
-    /// Some vendors do not answer an unavailable channel with an exception or a zero -- they
-    /// answer with a sentinel. Without this the sentinel decodes as a reading: an inverter asleep
-    /// at night publishes 3276.7 °C, and a hybrid map pointed at a device with no battery
-    /// publishes 6553.5 % state of charge. Both look like data.
+    /// Some vendors answer an unavailable channel with a sentinel rather than an exception or
+    /// a zero. Without this it decodes as a reading: an inverter asleep at night would publish
+    /// 3276.7 °C.
     ///
-    /// A matching register is left UNDECLARED, exactly as an unread block is -- the project's
-    /// "missing is not zero" rule, applied to a device that says "missing" in numbers.
+    /// A matching register is left UNDECLARED, exactly as an unread block is: unknown is never
+    /// zero.
     bool     hasInvalid = false;
     uint32_t invalidRaw = 0;
     /// One bit of a 16-bit flag register, or -1 for a whole-register value. When set, the
@@ -109,22 +97,21 @@ struct RegBlock {
     uint16_t start;
     uint16_t count;
     /// A block read only to answer a bring-up question, mapping nothing. Its silence is a fact
-    /// about the register map, not about the wire, so it must not move the RS485 bus counters:
-    /// otherwise a profile probing a range this model does not implement would put a permanent
-    /// slope on the timeout metric of a perfectly wired installation -- ~360 an hour at the
-    /// default poll interval, forever, on hardware with nothing wrong with it.
+    /// about the register map, not about the wire, so it must not move the RS485 bus counters
+    /// (a range this model does not implement would otherwise count a timeout on every poll).
     bool probe = false;
 };
 
 /// A writable numeric setpoint register, declared in a profile's [[write]] section.
 ///
 /// A profile row alone must never make a device writable. `verified` must also be true --
-/// hardware-confirmed on a real device, per row -- so the table can hold register research that
-/// has been recorded and reviewed but not yet proven. No profile in the tree sets it today.
+/// hardware-confirmed on a real device, per row -- or the device must opt in with
+/// allow_unverified_writes, so the table can hold register research that has been recorded and
+/// reviewed but not yet proven. No profile in the tree sets `verified` today.
 ///
-/// The driver's write path itself exists: execute() writes one holding register over FC06 and
-/// checks the device's echo. What it deliberately cannot do (32-bit setpoints, FC16, enum modes)
-/// is in docs/device-profiles/write-path.md, together with why.
+/// execute() writes one holding register over FC06 and checks the device's echo. What it cannot
+/// do (32-bit setpoints, FC16, part-register modes) is in docs/device-profiles/write-path.md,
+/// together with why.
 struct WriteMapping {
     InverterCommandType command;      ///< canonical numeric setpoint this register implements
     const char*         displayName;
@@ -133,15 +120,15 @@ struct WriteMapping {
     uint8_t             words;        ///< 1 = 16-bit, 2 = 32-bit (high word first)
     bool                useWriteMultiple;  ///< FC 0x10 even for one word (some firmwares demand it)
     double              scale;        ///< raw = value / scale
-    double              minimum;      ///< bounds in canonical units, enforced by the dispatcher
+    double              minimum;      ///< canonical units, enforced by dispatcher and driver
     double              maximum;
     double              step;
     Unit                unit;
-    bool                verified;     ///< confirmed on hardware; unverified rows stay dormant
+    bool                verified;     ///< confirmed on hardware; else dormant unless opted in
     /// The selectable modes, for a row whose command carries an enum rather than a number
-    /// (a battery work mode, an EMS mode). Null and zero for a numeric setpoint, which is
-    /// every row that existed before this field. Points at compile-time data in
-    /// profiles_generated.cpp, so handing the pointer out through EnumCapability is safe.
+    /// (a battery work mode, an EMS mode). Null and zero for a numeric setpoint. Points at
+    /// compile-time data in profiles_generated.cpp, so handing the pointer out through
+    /// EnumCapability is safe.
     ///
     /// Whole registers only. Several vendors pack a mode into part of a register alongside
     /// unrelated flags, and setting that needs read-modify-write: FC06 writes all sixteen bits,
@@ -151,9 +138,9 @@ struct WriteMapping {
     size_t            optionCount = 0;
     /// The profile also READS this setpoint back, as the command's canonical measurement
     /// (gen_profiles.py's READBACK table). A control that cannot be read back cannot be verified
-    /// and cannot be shown accurately in Home Assistant -- only what it was last asked to do --
-    /// so the driver does not serve a row without one, opt-in or not, and the generator refuses
-    /// `verified = true` on one. Computed by the generator, never hand-set in a profile.
+    /// and cannot be shown accurately in Home Assistant, so the driver does not serve a row
+    /// without one, opt-in or not, and the generator refuses `verified = true` on one. Computed
+    /// by the generator, never hand-set in a profile.
     bool hasReadback = false;
 };
 
@@ -183,8 +170,7 @@ struct DeviceProfile {
     const RegisterMapping* mappings;
     size_t                 mappingCount;
 
-    // Schema v2 additions (defaulted so older aggregate initializers stay valid).
-    const WriteMapping* writes     = nullptr;  ///< dormant until verified + driver write path
+    const WriteMapping* writes     = nullptr;  ///< served only per the driver's writeFor()
     size_t              writeCount = 0;
     bool                supportsRtu = true;
     bool                supportsTcp = false;  ///< declared for future TCP transport; no consumer yet
@@ -194,19 +180,16 @@ struct DeviceProfile {
     bool          hasSerial = false;
     SerialProfile serial{};
 
-    /// How far THIS MAP has been proven, which is not the same question as how far the driver
-    /// has been proven. One driver reads every table here, so its DriverSupportLevel can only
-    /// ever describe the least-proven profile in the build. Without a per-profile answer, the
-    /// first map confirmed on hardware would promote the driver and silently carry every
-    /// unconfirmed map up with it -- a Huawei table that has never met a Huawei, wearing the
-    /// same "beta" badge as one somebody actually watched all day.
+    /// How far THIS MAP has been proven, which is not how far the driver has been proven: one
+    /// driver reads every table, so its DriverSupportLevel can only describe the least-proven
+    /// profile in the build.
     ///
     /// Defaults to Experimental, the lowest rung, so a profile that forgets to declare it
     /// understates what we know rather than overstating it.
     ProfileStatus status = ProfileStatus::Experimental;
 
-    /// Null when the profile maps no status register, which was every profile before the field
-    /// existed: the device then reports no status at all rather than a default one.
+    /// Null when the profile maps no status register: the device then reports no status at all
+    /// rather than a default one.
     const StatusRegister* statusRegister = nullptr;
 };
 
@@ -220,11 +203,9 @@ const DeviceProfile* findProfile(const char* id);
 const DeviceProfile& defaultProfile();
 
 /// Enumerates the compiled-in profiles, so the descriptor can offer them as the option's
-/// allowed values instead of accepting free-form text. With more than one profile in the
-/// build, a typo that falls back to the default silently applies ANOTHER family's register
-/// map — readings that look plausible and are wrong. Rejecting the value at configuration
-/// time is the only point where that is still visible to the user.
-/// Both implemented in profiles_generated.cpp.
+/// allowed values instead of accepting free-form text: a typo that fell back to the default
+/// would silently apply another family's register map, with readings that look plausible and
+/// are wrong. Both implemented in profiles_generated.cpp.
 size_t                profileCount();
 const DeviceProfile& profileAt(size_t index);
 

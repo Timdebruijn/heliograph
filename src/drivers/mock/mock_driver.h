@@ -23,20 +23,14 @@ struct MockOptions {
     /// Grants write capabilities. Used to test that the dispatcher rejects on capability
     /// rather than on driver identity.
     bool writable = false;
-    /// Length of the simulated solar day.
-    ///
-    /// Ten minutes, not 24 hours. The curve is driven by uptime, so a realistic day would sit
-    /// at midnight for the first six hours after boot -- producing 0 W and making the driver
-    /// useless for the demonstrating and testing it exists to do. Configurable via the
+    /// Length of the simulated solar day. Ten minutes, not 24 hours: a realistic day would be
+    /// dark for hours at a time and useless for demonstrating and testing. Configurable via the
     /// "day_length_minutes" driver option.
     uint64_t dayLengthMs = 10ULL * 60 * 1000;
     /// Which simulated inverter this is, 1..kMaxDevices.
     ///
-    /// The whole reason this exists: identity. Every mock used to report the same hardcoded
-    /// serial, so deviceId() -- which prefers the serial -- was identical for every instance,
-    /// and a second one configured under `additional_devices` was dropped at boot as a
-    /// duplicate. The descriptor claimed supportsMultipleDevices and no two instances could
-    /// actually differ in anything, which made that claim empty.
+    /// It sets the identity: deviceId() prefers the serial, so instances must report different
+    /// serials or a second mock under `additional_devices` is dropped at boot as a duplicate.
     ///
     /// It also staggers the simulated day, so several instances produce DIFFERENT non-zero
     /// values at the same moment. Without that a fleet of mocks is one curve multiplied by N,
@@ -45,9 +39,9 @@ struct MockOptions {
     uint8_t instance = 1;
 };
 
-/// Serial number a given instance reports. Instance 1 yields "MOCK-0000000001", byte-identical
-/// to the constant every mock used to report -- so an existing single-mock install keeps its
-/// device id, its MQTT topics and its Home Assistant entities across this change.
+/// Serial number a given instance reports. Instance 1 yields "MOCK-0000000001", the serial a
+/// lone mock has always had, so an existing single-mock install keeps its device id, its MQTT
+/// topics and its Home Assistant entities.
 std::string mockSerialNumber(uint8_t instance);
 
 /// Maps generic string options onto this driver's settings, like every driver does.

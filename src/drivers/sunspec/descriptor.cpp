@@ -10,8 +10,7 @@ const DriverDescriptor& descriptor() {
         DriverDescriptor x;
         x.id          = "sunspec";
         x.displayName = "SunSpec Modbus (generic)";
-        // Named after the protocol, not a manufacturer, because that is exactly what it is:
-        // the first driver here that is not tied to one vendor's map.
+        // Named after the protocol, not a manufacturer: no vendor map is involved.
         x.manufacturer = "SunSpec";
         x.protocol     = "SunSpec Modbus RTU";
         x.description =
@@ -31,25 +30,18 @@ const DriverDescriptor& descriptor() {
         // any register-shape heuristic, so when a device answers it, it is not a guess.
         x.probePriority           = 20;
         x.supportsAutoDetection   = true;
-        // Modbus RTU addresses by unit id, so several SunSpec devices on one bus is the
-        // ordinary arrangement rather than an exception -- and this driver already carries what
-        // that needs: a unit_id option and an addressOptionKey. The sibling Modbus driver says
-        // true for the same reason.
-        //
-        // It used to say false. Traced: the line arrived uncommented with the driver's
-        // first commit, docs/sunspec.md says nothing about it, and no later commit ever set it
-        // over a finding. Every neighbouring decision in this file carries its reasoning; this
-        // one carried none, which is what made it look like an oversight rather than a limit.
+        // Modbus RTU addresses by unit id, so several SunSpec devices on one bus is the ordinary
+        // arrangement, and the driver carries what that needs (a unit_id option and an
+        // addressOptionKey). The sibling Modbus driver says true for the same reason.
         //
         // NOT hardware-verified. Two SunSpec devices have never shared a real bus here -- the
         // driver is Experimental and has only ever met one. What is verified is that the plan
         // starts both rows (test/test_device_plan) and that the protocol permits it.
         x.supportsMultipleDevices = true;
         x.supportsRead            = true;
-        // The driver has a write path; whether a given DEVICE has one is a separate question,
-        // answered by capabilities() after model 123 has been read. This flag is the static
-        // claim about the driver, so it says yes -- a UI that hid the control surface here
-        // would hide it for the devices that do publish 123 as well.
+        // The driver has a write path; whether a given DEVICE has one is answered by
+        // capabilities() after model 123 has been read (and allow_unverified_writes is on).
+        // This flag is the static claim about the driver.
         x.supportsWrite           = true;
         x.addressOptionKey        = "unit_id";
         x.options                 = {
@@ -62,11 +54,8 @@ const DriverDescriptor& descriptor() {
                                          "would cost a discovery round trip, so this is set rather than searched.",
                                          "40000",
                                          {},
-                                         // Matches what optionsFrom() below actually accepts.
-                                         // Declaring 1 here made the descriptor stricter than
-                                         // its own parser and locked out base 0, which is one
-                                         // of the standard SunSpec bases. The marker is two
-                                         // registers, so 65534 still fits.
+                                         // Base 0 is accepted; the marker is two registers,
+                                         // so 65534 is the last base that still fits.
                                          0, 65534},
             allowUnverifiedWritesOption()};
         return x;
@@ -79,10 +68,7 @@ std::unique_ptr<InverterDriver> factory(Transport& transport, const DriverOption
     const DriverDescriptor& d = descriptor();
     SunspecOptions          o;
 
-    // Both ranges come from the descriptor's own DriverOption rows. They used to be restated
-    // here as literals, and had already drifted: base_address was accepted up to 0xFFFF here
-    // while the declaration says 65534, for the documented reason that the 'SunS' marker is
-    // two registers wide. The declaration wins.
+    // Both ranges come from the descriptor's own DriverOption rows, not from literals here.
     long unit = 0;
     if (d.numericOption(options, "unit_id", unit)) {
         o.unitId = static_cast<uint8_t>(unit);

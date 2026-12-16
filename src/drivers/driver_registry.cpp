@@ -61,11 +61,9 @@ bool validateDriverOptions(const DriverDescriptor& descriptor, const DriverOptio
         if (option->isNumeric()) {
             // Refused, not clamped: a value the user typed and a value we invented must not
             // both end up stored as if they were the same decision.
-            // strtol skips leading whitespace and accepts a leading '+' and leading zeros, so
-            // " 7", "+7" and "007" all parse -- and were then STORED verbatim, which is how
-            // "007" slipped past a duplicate-address check that compares strings. Rejected
-            // rather than normalised: silently rewriting what someone typed is the same class
-            // of substitution this bound exists to remove.
+            // strtol also accepts " 7", "+7" and "007", and a stored "007" would slip past a
+            // duplicate-address check that compares strings. Rejected rather than normalised:
+            // silently rewriting what someone typed is the same kind of substitution.
             const bool clean = !value.empty() &&
                                value.find_first_not_of("0123456789") == std::string::npos &&
                                (value.size() == 1 || value[0] != '0');
@@ -109,12 +107,8 @@ const DriverRegistry::Entry* DriverRegistry::findEntry(const std::string& driver
     return it == entries_.end() ? nullptr : &*it;
 }
 
-// The non-const overload in terms of the const one, rather than a second copy of the search.
-// Writing the loop twice would have put a fresh duplicate in the change whose whole point is
-// removing one -- and the two could then disagree, which is exactly the failure being fixed.
-//
-// The const_cast is the safe direction of the standard idiom: *this is genuinely non-const
-// here, so casting away a constness this function itself added removes nothing real.
+// The non-const overload goes through the const one so the two cannot disagree. The const_cast
+// is the safe direction of the standard idiom: *this is genuinely non-const here.
 DriverRegistry::Entry* DriverRegistry::findEntry(const std::string& driverId) {
     return const_cast<Entry*>(std::as_const(*this).findEntry(driverId));
 }

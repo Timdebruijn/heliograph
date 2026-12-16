@@ -2,19 +2,17 @@
 //
 // SolarMax driver: MaxTalk over RS485, read-only.
 //
-// The vendor went bankrupt and the monitoring went with it, which is the case this firmware was
-// built for. The protocol framing lives in protocols/maxtalk/ and names no brand; everything
-// brand-specific -- which query code carries which measurement, and what to divide it by -- is
-// here, because that is where brand knowledge belongs.
+// The vendor went bankrupt and its monitoring portal went with it. The protocol framing lives in
+// protocols/maxtalk/ and names no brand; which query code carries which measurement, and what to
+// divide it by, is here.
 //
 // Read-only by protocol: neither source documents a write or control command, so execute()
-// returns Unsupported and the dispatcher's capability gate refuses writes with no special
-// handling.
+// returns Unsupported and the dispatcher's capability gate refuses writes.
 //
-// NOT CONFIRMED ON HARDWARE. Nobody on this project owns a SolarMax. The framing is agreed by two
-// independent sources; several scaling factors rest on one, and one of them is actively
-// contested. See the protocol notes under docs/ for which is which, and readCodes() below for the
-// two the driver deliberately does not publish because of it.
+// NOT CONFIRMED ON HARDWARE: no SolarMax has ever answered this driver. The framing is agreed by
+// two independent sources; several scaling factors rest on one, and one is contested. See
+// docs/solarmax-protocol.md for which is which, and kMappings in solarmax_driver.cpp for the two
+// codes the driver deliberately does not publish because of it.
 
 #pragma once
 
@@ -30,10 +28,9 @@ const DriverDescriptor&         descriptor();
 std::unique_ptr<InverterDriver> factory(Transport& transport, const DriverOptions& options);
 
 struct SolarmaxOptions {
-    /// The inverter's own address, as set in its display menu. There is no registration
-    /// handshake in this protocol and nothing is assigned over the wire: the device answers at
-    /// whatever address its operator configured, so this has to be told to us rather than
-    /// discovered. Several inverters on one bus is the ordinary arrangement.
+    /// The inverter's own address, as set in its display menu. Nothing is assigned over the
+    /// wire: the device answers at whatever address its operator configured, so this has to be
+    /// told to us.
     uint8_t address = 1;
 };
 
@@ -58,7 +55,7 @@ private:
     /// Sends one request for `codes` and decodes the reply.
     ///
     /// A single frame carries many codes and gets many answers, so a whole poll is one
-    /// transaction rather than one per channel -- which matters on a shared half-duplex bus.
+    /// transaction, which matters on a shared half-duplex bus.
     maxtalk::ParseResult readCodes(const char* const* codes, size_t codeCount,
                                    maxtalk::Reading* out, size_t outCapacity, size_t& outCount);
 
