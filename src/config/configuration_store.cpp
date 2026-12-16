@@ -13,15 +13,13 @@
 namespace heliograph {
 namespace {
 
-/// The driver id rename in config version 2. Kept next to the migration that applies it so the
-/// pair cannot drift: the OLD id is a string that exists nowhere else in the firmware any more.
+/// The driver id rename in config version 2, kept next to the migration that applies it: the
+/// OLD id exists nowhere else in the firmware any more.
 ///
-/// The legacy value contains a vendor name, which tools/check_layering.sh rule 1 otherwise
-/// forbids outside src/drivers/ -- hence the marker below, which that check looks for. The
-/// exemption is deliberate and narrow: this is not brand KNOWLEDGE (no register, no framing, no
-/// protocol quirk), it is a dead identifier that has to be recognised once, on load, forever.
-/// Spelling it any other way -- concatenation, a hash -- would hide it from exactly the grep
-/// that is supposed to find brand names.
+/// The legacy value contains a vendor name, which tools/check_layering.sh forbids outside
+/// src/drivers/ -- hence the marker below, which that check looks for (exactly one is allowed).
+/// This is not brand knowledge, only a dead identifier that stored configs may still carry, so
+/// it is spelled out rather than obfuscated, where the check can see it.
 constexpr const char* kLegacyProfileDriverId = "growatt_modbus";  // LEGACY-CONFIG-ID
 constexpr const char* kProfileDriverId       = "modbus_profile";
 
@@ -45,10 +43,9 @@ bool migrate(JsonDocument& doc, uint16_t from) {
 
     if (version == 1) {
         // The table-driven driver's id stopped naming a single vendor. Both places a driver id
-        // can be stored have to move: the primary driver, and every additional device row.
-        // Missing the second would leave a multi-inverter bus with its first unit migrated and
-        // the rest silently dropped at startup -- the worst shape of this bug, because the
-        // dashboard still shows an inverter.
+        // is stored have to move: the primary driver and every additional device row. Missing
+        // the second would leave the first unit migrated and the rest silently dropped at
+        // startup.
         renameDriverId(doc["driver"]["id"]);
         if (JsonArray extra = doc["additional_devices"].as<JsonArray>(); !extra.isNull()) {
             for (JsonVariant device : extra) {
@@ -117,8 +114,8 @@ void buildStorageDocument(JsonDocument& doc, const Configuration& config) {
     doc["version"] = kConfigVersion;
     config_sections::writeCommon(doc, config);
 
-    // The credentials, which is the whole of what this document has that the API view does not.
-    // Storage only, never a response body.
+    // The credentials: all this document has that the API view does not. Never a response
+    // body.
     doc["wifi"]["password"] = config.wifi.password;
     doc["mqtt"]["username"] = config.mqtt.username;
     doc["mqtt"]["password"] = config.mqtt.password;
@@ -166,8 +163,8 @@ void salvageIdentity(const JsonDocument& doc, Configuration& out) {
         take(wifi["password"], out.wifi.password, 64);
         take(wifi["hostname"], out.wifi.hostname, 63);  // DNS label limit
         // The static address, because a bridge that comes back on a DHCP lease after a rollback
-        // is at an address nobody is looking at: a bookmark, a reverse proxy, a Home Assistant
-        // integration and a firewall rule all point at the old one. 15 = "255.255.255.255".
+        // is at an address that bookmarks, proxies, integrations and firewall rules do not
+        // point at. 15 = "255.255.255.255".
         take(wifi["ip"], out.wifi.ip, 15);
         take(wifi["gateway"], out.wifi.gateway, 15);
         take(wifi["subnet"], out.wifi.subnet, 15);
@@ -197,9 +194,8 @@ LoadResult deserializeConfigFromStorage(const std::string& json, Configuration& 
         // Written by newer firmware -- the OTA-rollback direction. Reinterpreting feature
         // fields we do not understand is worse than defaults, because the result looks
         // plausible. But the network identity (WiFi credentials, hostname, static address and
-        // the admin account) is salvaged into the caller's config: without it, the rollback safety
-        // net dropped the device into the setup AP at a customer's house -- unreachable at
-        // exactly the moment the net fired.
+        // the admin account) is salvaged into the caller's config: without it, an OTA rollback
+        // would drop the device into the setup AP, unreachable exactly when the rollback fired.
         salvageIdentity(doc, out);
         return LoadResult::FutureVersion;
     }
@@ -298,9 +294,9 @@ LoadResult deserializeConfigFromStorage(const std::string& json, Configuration& 
         if (serial["baud_rate"].is<uint32_t>()) parsed.serial.profile.baudRate = serial["baud_rate"].as<uint32_t>();
         if (serial["data_bits"].is<uint8_t>()) parsed.serial.profile.dataBits = serial["data_bits"].as<uint8_t>();
         if (serial["stop_bits"].is<uint8_t>()) parsed.serial.profile.stopBits = serial["stop_bits"].as<uint8_t>();
-        // An unparseable parity leaves the default rather than guessing. The value came out of
-        // our own NVS, so this only fires on a corrupted or hand-edited blob -- and silently
-        // becoming "none" there would configure a line nobody chose.
+        // An unparseable parity leaves the default rather than guessing: it only fires on a
+        // corrupted or hand-edited blob, and silently becoming "none" would configure a line
+        // nobody chose.
         if (serial["parity"].is<const char*>()) {
             SerialParity p{};
             if (parseParity(serial["parity"].as<const char*>(), p)) parsed.serial.profile.parity = p;
@@ -342,10 +338,9 @@ LoadResult ConfigurationStore::load(Configuration& out) {
     std::string                 blob;
     salvageNotes_.clear();
     // Only the current namespace is read. Before 0.5.0 the configuration lived under the
-    // project's previous name and load() used to adopt it from there. That fallback is gone
-    // because factoryReset() erases only this namespace: on a board that had ever run 0.4.x,
-    // the next boot quietly adopted the old configuration again -- a factory reset that
-    // brought back a pre-0.5.0 WiFi and admin password.
+    // project's previous name, but adopting it from there is gone: factoryReset() erases only
+    // this namespace, so a board that had ever run 0.4.x would adopt the old WiFi and admin
+    // password again after a factory reset.
     if (!backend_.read(kStorageKeyConfig, blob) || blob.empty()) {
         return LoadResult::NotFound;
     }
@@ -354,9 +349,9 @@ LoadResult ConfigurationStore::load(Configuration& out) {
     if (result == LoadResult::Ok || result == LoadResult::Migrated) {
         out = parsed;
     } else if (result == LoadResult::FutureVersion || result == LoadResult::Corrupt) {
-        // The refused document may still have yielded a salvaged network identity (WiFi,
-        // hostname, static address, admin credentials -- see salvageIdentity). Carry those over
-        // so a rollback keeps the device reachable; everything else stays at defaults.
+        // Carry over the network identity salvaged from the refused document (see
+        // salvageIdentity) so an OTA rollback keeps the device reachable; everything else
+        // stays at defaults.
         const Configuration defaults = out;
         out.wifi.ssid                = parsed.wifi.ssid;
         out.wifi.password            = parsed.wifi.password;
@@ -367,15 +362,13 @@ LoadResult ConfigurationStore::load(Configuration& out) {
                                            : parsed.security.adminUsername;
         out.security.adminPassword   = parsed.security.adminPassword;
 
-        // Only as much as passes validate(): save() refuses anything that does not, so a
-        // salvaged field that fails it would make every later save fail -- the operator could
-        // not change a single setting until they found and fixed a field they never touched.
+        // Only as much as passes validate(): save() refuses anything that does not, so a bad
+        // salvaged field would make every later save fail.
         //
         // First the fields whose rules can differ between firmware versions (hostname, admin
-        // username), one at a time and only the one validate() names: resetting a field that
-        // was fine would not make the result savable. Before the address, so a bad hostname
-        // cannot sink a good address. The SSID and both passwords carry no rule here beyond
-        // the length salvageIdentity already applied.
+        // username), one at a time and only the one validate() names. Before the address, so a
+        // bad hostname cannot sink a good address. The SSID and both passwords carry no rule
+        // here beyond the length salvageIdentity already applied.
         ConfigError error;
         for (int pass = 0; pass < 2 && !validate(out, error); ++pass) {
             std::string*       field    = nullptr;
@@ -395,11 +388,9 @@ LoadResult ConfigurationStore::load(Configuration& out) {
             *field = *fallback;
         }
         // Then the static address, whole or not at all (a gateway without its address is not an
-        // address), checked next to the defaults it now sits beside. Those are the defaults and
-        // not the refused document's own settings, which are not reinterpreted: with no DNS
-        // configured, the default NTP server (a name) makes validate() refuse a static address,
-        // so such a bridge still comes up on DHCP. A static address without a resolver would be
-        // half-dead anyway.
+        // address), validated beside the defaults, not the refused document's own settings,
+        // which are not reinterpreted: with no DNS configured, the default NTP server (a name)
+        // makes validate() refuse a static address, so such a bridge comes up on DHCP.
         if (parsed.wifi.staticIp()) {
             Configuration withAddress = out;
             withAddress.wifi.ip       = parsed.wifi.ip;
@@ -434,12 +425,10 @@ bool ConfigurationStore::save(const Configuration& config) {
 
 namespace {
 
-/// Reads the device list out of whichever shape this key is in.
-///
-/// Two legacy shapes, both still readable. A bare string is the oldest: it predates the primary
-/// flag and always meant non-primary, which is how it is read. An object with `id`/`primary` is
-/// the second. Neither carries the topic tree it was announced under, which is what the
-/// enclosing object adds.
+/// Reads the device list out of whichever shape this key is in. Two legacy shapes are still
+/// readable: a bare string (predates the primary flag, read as non-primary) and an object with
+/// `id`/`primary`. Neither carries the topic tree it was announced under; the enclosing object
+/// adds that.
 void readDeviceArray(JsonArrayConst arr, std::vector<mqtt::AnnouncedDevice>& out) {
     for (JsonVariantConst v : arr) {
         if (v.is<const char*>()) {
@@ -464,8 +453,7 @@ mqtt::AnnouncementRecord ConfigurationStore::announcement() {
         return out;  // unreadable bookkeeping is simply forgotten, never fatal
     }
     // A bare array is the pre-0.16 shape: the ids were recorded, the tree they went to was not.
-    // Left with empty prefixes, which means UNKNOWN rather than "the default" -- nothing may
-    // conclude from such a record that the topics did or did not move.
+    // Left with empty prefixes, which mean UNKNOWN rather than "the default".
     if (doc.is<JsonArray>()) {
         readDeviceArray(doc.as<JsonArrayConst>(), out.devices);
         return out;
@@ -486,10 +474,9 @@ bool ConfigurationStore::setAnnouncement(const mqtt::AnnouncementRecord& record)
     std::lock_guard<std::mutex> lock(mutex_);
     JsonDocument doc;
     JsonObject   root = doc.to<JsonObject>();
-    // The tree these ids were announced under. Recorded because every topic MqttOutput builds
-    // comes from the CURRENT configuration: once base_topic or discovery_prefix changes, nothing
-    // is left that knows where the previous tree was, and its retained payloads are stranded
-    // with no way to name them. Written here so that a later boot can at least SAY so.
+    // The tree these ids were announced under. Every topic MqttOutput builds comes from the
+    // CURRENT configuration, so once base_topic or discovery_prefix changes nothing else knows
+    // where the previous tree was and its retained payloads are stranded.
     root["base"]      = record.baseTopic;
     root["prefix"]    = record.discoveryPrefix;
     JsonArray devices = root["devices"].to<JsonArray>();
@@ -520,16 +507,15 @@ bool ConfigurationStore::saveKeepingUndo(const Configuration& config, bool& undo
                  backend_.write(kStorageKeyRollback, current);
     if (backend_.write(kStorageKeyConfig, blob)) {
         // The restore happened without its undo copy. One left over from an earlier restore
-        // is now two configurations back, and undo would go there while the answer said no
-        // undo was stored. Emptied rather than left, as far as the flash allows: an empty value
+        // is now two configurations back, so it is emptied rather than left: an empty value
         // should fit where a copy did not, and if that is refused too the old copy stays.
         if (!undoStored && !earlierUndo.empty()) {
             backend_.write(kStorageKeyRollback, "");
         }
         return true;
     }
-    // The restore did not happen, so the undo copy must not say it did. Best effort: this is a
-    // write to a flash that has just refused one.
+    // The restore did not happen, so the undo copy must not say it did. Best effort: the
+    // flash has just refused a write.
     if (undoStored) {
         backend_.write(kStorageKeyRollback, earlierUndo);
         undoStored = false;
@@ -570,26 +556,23 @@ LoadResult ConfigurationStore::rollback(Configuration& out) {
     if (!backend_.read(kStorageKeyRollback, previous) || previous.empty()) {
         return LoadResult::NotFound;
     }
-    // Parsed BEFORE anything is written. The blob has been through validate() once already --
-    // save() refuses to persist a configuration it would not load -- but a firmware update
-    // between the stash and the rollback can tighten a range, and swapping first and
-    // discovering that second would leave the bridge running the very configuration this call
-    // exists to escape.
+    // Parsed BEFORE anything is written. The blob passed validate() when it was saved, but a
+    // firmware update since can tighten a range, and swapping first would leave the bridge on
+    // the very configuration this call exists to escape.
     Configuration parsed;
     const auto    result = deserializeConfigFromStorage(previous, parsed);
     if (result != LoadResult::Ok && result != LoadResult::Migrated) {
         return result;
     }
-    // The swap. The current blob is read rather than re-serialised from `out`: it is the exact
-    // bytes that are live, which is what a redo has to put back.
+    // The swap. The current blob is read rather than re-serialised: it is the exact bytes that
+    // are live, which is what a redo has to put back.
     std::string current;
     backend_.read(kStorageKeyConfig, current);
     if (!backend_.write(kStorageKeyConfig, previous)) {
         return LoadResult::Corrupt;  // nothing has moved; the live config is untouched
     }
-    // A failed second half leaves the rollback slot holding what is now ALSO live. Harmless:
-    // the next rollback is then a no-op rather than a surprise, which beats leaving the slot
-    // pointing at a configuration nobody is running.
+    // A failed second half leaves the rollback slot holding what is now ALSO live, so the next
+    // rollback is a no-op (peekRollback reports it as sameAsLive).
     if (!current.empty()) {
         backend_.write(kStorageKeyRollback, current);
     }

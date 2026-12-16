@@ -21,11 +21,8 @@ namespace heliograph {
 
 /// Bumped when the stored layout changes. ConfigurationStore migrates on load.
 ///
-/// 2: the table-driven Modbus driver's id became `modbus_profile`. It used to name a single
-///    vendor, which was accurate while every profile it served was that vendor's map; once
-///    profiles for other vendors arrived, a stored id naming one brand would have pointed at a
-///    driver that no longer existed, and the device would have come up with no inverter at all.
-///    The rename itself lives in configuration_store.cpp's migration chain.
+/// 2: the table-driven Modbus driver's id became `modbus_profile`; it used to name a single
+///    vendor. The rename lives in configuration_store.cpp's migration chain.
 inline constexpr uint16_t kConfigVersion = 2;
 
 /// The shortest admin password a patch may SET. Not a validate() rule: see applyConfigPatch for
@@ -41,13 +38,12 @@ struct WifiConfig {
     std::string password;  ///< never serialised, never logged
     std::string hostname = "heliograph";
 
-    /// Static addressing. An empty `ip` means DHCP, and that is the whole switch -- there is no
-    /// separate enable flag, because a flag and an address can disagree and then something has
-    /// to decide which one wins while the operator is looking at the other.
+    /// Static addressing. An empty `ip` means DHCP, and that is the whole switch: a separate
+    /// enable flag could disagree with the address.
     ///
-    /// Kept as text rather than packed integers to match the rest of the config model, to make
-    /// a backup file readable, and because "what did I type" is the question an operator asks
-    /// when a bridge does not come back. validate() refuses anything that does not parse.
+    /// Kept as text rather than packed integers so a backup file stays readable and "what did I
+    /// type" can be answered when a bridge does not come back. validate() refuses anything that
+    /// does not parse.
     std::string ip;
     std::string gateway;
     std::string subnet;
@@ -75,22 +71,16 @@ struct ModbusSettings {
     uint8_t  unitId            = 1;
     uint8_t  diagnosticsUnitId = 250;
     /// How many TCP clients may be connected at once. Past this, eModbus accepts the socket
-    /// and closes it again without answering -- correct, but invisible from the outside, which
-    /// is how six clients came back as four on the hardware.
-    ///
-    /// Four is enough for Home Assistant plus a scraper, and stops being enough the moment a
-    /// SCADA poller and a laptop join. Every slot costs a socket and a per-connection buffer,
-    /// so this is bounded rather than free -- see validate() for where the ceiling comes from.
+    /// and closes it again without answering -- invisible from the outside (observed on the
+    /// hardware: six clients came back as four). Every slot costs a socket and a
+    /// per-connection buffer, so this is bounded; see validate() for the ceiling.
     uint8_t  maxClients = 4;
     /// Seconds a connected client may stay silent before the server drops it. 0 disables the
-    /// timeout entirely (eModbus treats 0 as "never"), which is a real choice for a bus with
-    /// one long-lived client and no others waiting for the slot.
-    ///
-    /// Directly coupled to maxClients: a client that connects and goes quiet holds a slot for
-    /// this long, so a generous limit with no timeout is how you run out of slots.
+    /// timeout (eModbus treats 0 as "never"). Coupled to maxClients: a client that connects
+    /// and goes quiet holds a slot for this long.
     uint32_t idleTimeoutSeconds = 20;
-    /// Stays false. There is no writable driver; the field exists so the default is explicit
-    /// and documented rather than merely absent.
+    /// The Modbus TCP SERVER accepting writes from its clients. Always false: validate()
+    /// refuses true. Not the inverter write path, which is control.inverterWritesEnabled.
     bool writeEnabled = false;
 };
 
@@ -99,42 +89,33 @@ struct PollingSettings {
 };
 
 struct DriverSettings {
-    /// Empty means "let the application pick": the highest-priority driver compiled in.
-    /// Not a hardcoded id -- a default naming one manufacturer is that manufacturer leaking
-    /// into the config model.
+    /// Empty means "let the application pick": the highest-priority driver compiled in. Not a
+    /// hardcoded id, which would put brand knowledge in the config model.
     std::string id;
     /// Driver-specific settings, opaque here. The driver declares which keys exist and what
     /// they accept (DriverDescriptor::options); validateDriverOptions checks them against it.
     DriverOptions options;
-    /// What the operator calls this inverter: "Schuur", "Balkon". Optional, and empty means
-    /// exactly what it means today -- every surface falls back to the registered id.
+    /// What the operator calls this inverter: "Schuur", "Balkon". Optional; empty means every
+    /// surface falls back to the registered id.
     ///
-    /// DISPLAY ONLY. It must never reach an identifier: not the registered device id, not a
-    /// REST path, not an MQTT topic, not a Home Assistant unique_id. Those are keys, and a
-    /// rename would silently strand every entity's history behind a new one. It is stored here,
-    /// beside the device row, rather than on DeviceIdentity for the same reason -- deviceId()
-    /// lives on that struct, and a label in scope there is one line away from ending up in it.
-    ///
-    /// Home Assistant is the exception that proves the rule: discovery announces it as the
-    /// device NAME, which HA is free to change on an existing device, while the unique_id it
-    /// keys entities by stays derived from the id.
+    /// DISPLAY ONLY. It must never reach an identifier (registered device id, REST path, MQTT
+    /// topic, Home Assistant unique_id): a rename would strand every entity's history behind a
+    /// new key. That is also why it lives here and not on DeviceIdentity, which owns deviceId().
+    /// Home Assistant discovery announces it as the device NAME, which HA may change on an
+    /// existing device; the unique_id stays derived from the id.
     std::string label;
 
     friend bool operator==(const DriverSettings& a, const DriverSettings& b) {
-        // label included deliberately: it is applied when the device is created in setup() and
-        // announced to Home Assistant at connect, so a changed label needs a restart like every
-        // other property of a device row. Leaving it out would make the settings page report no
-        // restart needed and then show the old name until the next reboot anyway.
+        // label is included: it is applied when the device is created in setup() and announced
+        // to Home Assistant at connect, so a changed label needs a restart.
         return a.id == b.id && a.label == b.label && a.options == b.options;
     }
     friend bool operator!=(const DriverSettings& a, const DriverSettings& b) { return !(a == b); }
 };
 
-// There is deliberately no RS485/serial section here. Line settings are a property of the
-// protocol: every driver configures the UART itself (from its descriptor or device profile).
-// A user-facing rs485 section existed, was validated, persisted, rendered -- and read by
-// nothing. Removed 0.4.14; stored configs carrying the old key load fine (unknown keys are
-// ignored).
+// Line settings are a property of the protocol: every driver configures the UART itself (from
+// its descriptor or device profile). The only user-set exception is SerialOverride below. A
+// stored `rs485` key from older firmware is ignored on load (unknown keys are ignored).
 
 struct NtpSettings {
     bool enabled = true;
@@ -156,10 +137,9 @@ struct NtpSettings {
 };
 
 struct RelaySettings {
-    /// Master enable for the board's relays (DRM curtailment contacts). Off by default:
-    /// a relay board with factory settings must be inert. Boards without relays ignore
-    /// this entirely. Note the double gate: security.readOnlyMode must ALSO be off before
-    /// a relay moves -- enabling relays alone is not enough, by design.
+    /// Switch for the DRM relay path. Off by default: a relay board with factory settings must
+    /// be inert. Boards without relays ignore it. Not sufficient alone: security.readOnlyMode
+    /// (the master switch) must ALSO be off before a relay moves.
     bool enabled = false;
     /// Per-relay DRM role ("none", or "drm0".."drm8"), index-aligned with the board's
     /// relays. Entries beyond the board's relay count are ignored; missing entries mean
@@ -172,8 +152,9 @@ struct RelaySettings {
 ///
 /// security.readOnlyMode is the master switch and refuses everything. Under it, each control
 /// path has its own enable, so opening one does not open the other: an installation that
-/// curtails over DRM relays must not also start accepting Modbus/SunSpec setpoints because the
-/// master switch went off. Off by default, like every other gate.
+/// curtails over DRM relays must not also start accepting setpoints because the master switch
+/// went off. Off by default. A setpoint is further gated per driver and profile row; see
+/// AGENTS.md.
 struct ControlSettings {
     bool inverterWritesEnabled = false;
 };
@@ -182,13 +163,10 @@ struct ControlSettings {
 ///
 /// The check runs in the BROWSER, not on the bridge: the page fetches a small JSON from the
 /// project's GitHub Pages site and compares it with the version this bridge reports. The device
-/// itself never opens an outbound connection, which is what keeps "runs entirely on your own
-/// network" true even with this on.
+/// itself never opens an outbound connection.
 ///
-/// On by default, because an update nobody hears about is an update nobody installs -- and the
-/// request comes from a browser that is already on the internet. Off means the dashboard shows
-/// nothing and asks nobody; the manual "check now" button still works, because that is a
-/// deliberate act rather than something happening in the background.
+/// On by default. Off means the dashboard shows nothing and asks nobody; the manual "check
+/// now" button still works, because that is a deliberate act.
 struct UpdateSettings {
     bool checkEnabled = true;
 };
@@ -196,32 +174,29 @@ struct UpdateSettings {
 struct SecuritySettings {
     std::string adminUsername = "admin";
     std::string adminPassword;  ///< never serialised, never logged; empty = mutations refused
-    /// Global kill switch, independent of driver capabilities.
+    /// Master switch, on by default (the UI shows it inverted as "Allow control"): while true,
+    /// every control path -- DRM relays and inverter writes -- is refused. Each path then has
+    /// its own switch, relays.enabled and control.inverterWritesEnabled.
     bool readOnlyMode = true;
 };
 
 /// A line-settings override that survives a reboot.
 ///
 /// Normally the driver picks the line: every driver advertises the profiles plausible for its
-/// protocol and configures the first one in begin(). That is right until EXTENDED discovery
+/// protocol and configures the first one in begin(). That is wrong when EXTENDED discovery
 /// finds the device at one of the other profiles it tried -- a Modbus inverter answering at
-/// 115200 when its driver leads with 9600, say. (Quick discovery only tries the first profile,
-/// so it cannot find such a device at all.) The wizard showed which profile answered and then
-/// threw it away, so the selection was saved, the bridge rebooted onto the driver's default,
-/// and the device it had just positively identified went silent with nothing to explain it.
+/// 115200 when its driver leads with 9600, say. (Quick discovery only tries the first profile.)
+/// Without a saved override the bridge would reboot onto the driver's default and lose the
+/// device it had just identified.
 ///
 /// Off unless something set it, so a healthy install keeps following its driver and a device
 /// profile that declares its own [serial] block still wins by default. Applied after every
-/// begin(), which means at boot AND after a discovery run -- missing the second one silently
-/// undid the override on a running bridge.
+/// begin(), so at boot AND after a discovery run.
 ///
 /// responseTimeoutMs within `profile` is carried but does not govern anything: it reaches
 /// uart_.setTimeout() in Rs485Transport::configure(), and that setting only bounds readBytes(),
 /// which read() calls exclusively when the bytes are already available. Read deadlines are
-/// per-driver compile-time constants and read() takes its timeout from the caller. Exposing it
-/// would have been a control that changes nothing. (A sibling `retries` field was carried the
-/// same way with nothing reading it at all, and was removed rather than left to look like a
-/// setting.)
+/// per-driver compile-time constants and read() takes its timeout from the caller.
 struct SerialOverride {
     bool          enabled = false;
     SerialProfile profile{};
@@ -233,15 +208,13 @@ struct Configuration {
     MqttSettings     mqtt;
     ModbusSettings   modbus;
     PollingSettings  polling;
-    /// Device 1. Kept as its own field rather than folded into a list: every existing config,
-    /// every REST client and the whole settings page address it by this name, and renaming it
-    /// would be a migration with no benefit to show for it.
+    /// Device 1. Kept as its own field rather than folded into a list: stored configs, REST
+    /// clients and the settings page all address it by this name.
     DriverSettings   driver;
-    /// Devices 2..N on the same bus, in poll order. Empty on every single-inverter install,
-    /// which is what keeps this invisible until someone actually chains a second unit.
+    /// Devices 2..N on the same bus, in poll order. Empty on a single-inverter install.
     ///
-    /// Deliberately NOT called `devices`: a field of that name sitting next to `driver` reads
-    /// as "all of them", and a client that iterated it would silently skip the first inverter.
+    /// Deliberately NOT called `devices`: next to `driver` that name reads as "all of them", and
+    /// a client that iterated it would silently skip the first inverter.
     std::vector<DriverSettings> additionalDevices;
     RelaySettings    relays;
     ControlSettings  control;
@@ -280,9 +253,9 @@ inline constexpr size_t kMaxConfigResponseBytes = 4096;
 ///
 /// `security.admin_username` is omitted on the same grounds but has NO `*_set` companion --
 /// validate() refuses an empty one, so the flag could only ever be true. This endpoint is
-/// unauthenticated, so serving that name reduced guessing an admin login with no brute-force
-/// protection to guessing only the password. Nothing else in the firmware can read it back
-/// either; that is deliberate, and docs/security.md tells the owner to write it down.
+/// unauthenticated, so serving the name would leave an attacker only the password to guess.
+/// Nothing else in the firmware can read it back either; docs/security.md tells the owner to
+/// write it down.
 ///
 /// Non-credential config (SSID, broker host, topics) stays readable because the UI needs it
 /// and it is not a secret.
@@ -299,10 +272,11 @@ bool serializeConfig(const Configuration& config, std::string& out,
                      const bool* rebootRequired = nullptr);
 
 /// True when moving from `before` to `after` changes any setting the firmware reads only at
-/// boot (WiFi, MQTT, Modbus, polling interval, driver, NTP), so the change is stored but does
-/// not take effect until a restart. The complement -- bridge_name, relays, security,
-/// logging level -- is applied live by the REST layer and returns false. Kept in lockstep
-/// with the RESTART_NEEDED map in the web UI.
+/// boot (WiFi, MQTT, Modbus, polling interval, drivers, serial override, NTP), so the change is
+/// stored but does not take effect until a restart. The complement -- bridge_name, relays,
+/// control, security, updates, logging level -- is applied live and returns false. The web UI
+/// uses only this answer; its RESTART_NEEDED map (index_html.h) holds labels for the subset its
+/// own forms send, so a setting only reachable through the API needs no entry there.
 bool configChangeRequiresReboot(const Configuration& before, const Configuration& after);
 
 /// Resolves a driver id to its descriptor, or nullptr when the id names no compiled-in driver.
@@ -318,10 +292,9 @@ using DriverLookupFn = std::function<const DriverDescriptor*(const std::string& 
 ///
 /// `lookupDriver` is optional. When supplied, a stored driver option that the *resulting* driver
 /// does not declare and that this patch did not itself supply is dropped, because it can only be
-/// an orphan left behind by a previous driver. Options are scoped to the driver that declares
-/// them, and the merge has no other way to remove a key -- an orphan otherwise fails every later
-/// PATCH once the REST layer validates options against the descriptor, which is what made
-/// switching drivers impossible.
+/// an orphan left behind by a previous driver. The merge has no other way to remove a key, and an
+/// orphan would fail every later PATCH once the REST layer validates options against the
+/// descriptor.
 ///
 /// Deliberately narrow: a key this patch DID supply is never dropped, so a typo'd option is
 /// still reported rather than silently swallowed, and nothing is dropped when lookupDriver

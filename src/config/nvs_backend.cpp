@@ -8,10 +8,9 @@
 
 namespace heliograph {
 
-// NOTE: NVS is not encrypted unless flash encryption is enabled. The stored blob therefore
-// contains the WiFi and MQTT passwords in clear text, readable by anyone who can dump the
-// flash over USB. Documented in docs/security.md rather than papered over -- physical access
-// to the board is outside this threat model, but the user should know.
+// NVS is not encrypted unless flash encryption is enabled, so the stored blob holds the WiFi,
+// MQTT and admin passwords in clear text, readable by anyone who can dump the flash over USB.
+// Physical access is outside the threat model; see docs/security.md.
 
 bool NvsBackend::read(const std::string& key, std::string& value) const {
     Preferences prefs;
@@ -24,9 +23,8 @@ bool NvsBackend::read(const std::string& key, std::string& value) const {
     }
     value = prefs.getString(key.c_str(), "").c_str();
     prefs.end();
-    // The key exists (checked above), so report found even if the stored value is empty --
-    // the contract is "true iff the key exists". Gating on non-empty would make a legitimately
-    // empty value indistinguishable from a missing key, a trap for any future empty-valued key.
+    // True iff the key exists, even when the stored value is empty, so an emptied slot stays
+    // distinguishable from a missing one.
     return true;
 }
 

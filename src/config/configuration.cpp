@@ -88,18 +88,14 @@ bool patchNumber(JsonVariantConst v, T& target, const char* field, ConfigError& 
         error = {field, "expected an integer"};
         return false;
     }
-    // Range-checked BEFORE the narrowing cast. Casting first silently wrapped a value into
-    // something the later validate() was perfectly happy with, so the config that got stored was
-    // not the one that was asked for and nothing said so: port 65537 became 1 -- a privileged
-    // port -- and unit_id 259 became 3. Whether a bad value was caught depended entirely on
-    // where the wrap happened to land.
+    // Range-checked BEFORE the narrowing cast: a wrapped value (port 65537 -> 1, unit_id 259 ->
+    // 3) can pass validate() and be stored as something nobody asked for.
     const long long raw = v.as<long long>();
     if (raw < static_cast<long long>(std::numeric_limits<T>::min()) ||
         raw > static_cast<long long>(std::numeric_limits<T>::max())) {
-        // Deliberately says "out of range for this field" rather than naming numbers: the only
-        // bounds available here are the C type's, and quoting those would be its own plausible
-        // lie -- polling.interval_seconds would advertise 4294967295 where validate() allows
-        // 3600. The narrower rule reports itself one step later, in its own words.
+        // Names no numbers: the only bounds known here are the C type's, and quoting those
+        // would mislead (polling.interval_seconds would advertise 4294967295 where validate()
+        // allows 3600). The narrower rule reports itself in validate().
         error = {field, "value is out of range for this field"};
         return false;
     }
@@ -142,26 +138,18 @@ bool checkLength(const std::string& value, size_t max, const char* field, Config
     return true;
 }
 
-/// A device label is free text, with one restriction: no control characters.
-///
-/// Not squeamishness. The label is announced to Home Assistant as a device name, written into
-/// log lines and rendered on the dashboard, and a stray newline or NUL splits a log line in two
-/// or truncates the name at a point nobody chose. Everything printable is allowed, accents and
-/// emoji included -- "Schuur" and "Balkon achter" are the point of the feature.
+/// A device label is free text, with one restriction: no control characters. The label is
+/// announced to Home Assistant as a device name, written into log lines and rendered on the
+/// dashboard, and a stray newline or NUL splits a log line or truncates the name. Everything
+/// printable is allowed, accents and emoji included.
 bool checkLabel(const std::string& value, const char* field, ConfigError& error) {
     // Counted in CHARACTERS, not bytes, because that is what the message promises and what the
-    // person typing sees. checkLength counts bytes, which is right for an SSID or a hostname --
-    // those are ASCII by specification -- and wrong here: this field exists to hold names like
-    // "Schuur" and "Zonnepaneel achter", and a review found "at most 32 characters" refusing a
-    // name of 20 once accents brought it past 32 bytes.
-    //
-    // A UTF-8 continuation byte is 0b10xxxxxx; every other byte starts a character. Counting
-    // the non-continuation bytes is the whole rule, and needs no decoder.
+    // person typing sees; checkLength's byte count would refuse a 20-character name with
+    // accents. A UTF-8 continuation byte is 0b10xxxxxx and every other byte starts a character,
+    // so counting the non-continuation bytes needs no decoder.
     size_t characters = 0;
     for (const unsigned char c : value) {
-        // < 0x20 and 0x7F are the C0 controls and DEL. Everything printable is allowed,
-        // including multi-byte UTF-8 -- a newline would split a log line in two and truncate a
-        // Home Assistant device name at a point nobody chose, an accent would not.
+        // The C0 controls and DEL.
         if (c < 0x20 || c == 0x7F) {
             error = {field, "must not contain control characters"};
             return false;
@@ -181,13 +169,9 @@ bool checkLabel(const std::string& value, const char* field, ConfigError& error)
 
 namespace {
 
-/// Every way a static address can be wrong that we can see from here.
-///
-/// This is the cheapest place in the whole system to catch these, and the most expensive place
-/// to miss them: a refusal at PATCH time costs the operator a corrected form, while a stored
-/// mistake costs a bridge that never comes back and a walk to wherever it is mounted. So the
-/// rules are deliberately strict, and each one refuses a configuration that would have been
-/// accepted, stored, and then silently unreachable.
+/// Every way a static address can be wrong that we can see from here. A refusal at PATCH time
+/// costs the operator a corrected form; a stored mistake costs a bridge that never comes back,
+/// so each rule refuses a configuration that would otherwise be stored and then be unreachable.
 bool validateStaticIp(const Configuration& config, ConfigError& error) {
     const auto& w = config.wifi;
 
@@ -262,26 +246,19 @@ bool validateStaticIp(const Configuration& config, ConfigError& error) {
         }
     }
 
-    // There is no DHCP on a static address, so ntp.use_dhcp cannot supply anything.
-    //
+    // There is no DHCP on a static address, so ntp.use_dhcp cannot supply a server.
     // esp_sntp_servermode_dhcp() puts the lease-provided server at index 0 and the configured
-    // one at index 1 as fallback. With no lease, index 0 is never filled -- and if ntp.server is
-    // empty, index 1 is never set either. The result is NTP enabled with no server at all: the
-    // clock never syncs, every log line stays stamped from uptime, and nothing reports an error.
-    // The DHCP path is allowed to leave the server empty precisely because the lease covers it;
-    // that reasoning does not survive here.
+    // one at index 1 as fallback. With no lease and an empty ntp.server, NTP is enabled with no
+    // server at all: the clock never syncs and nothing reports an error.
     if (config.ntp.enabled && config.ntp.server.empty()) {
         error = {"ntp.server", "required with a static address: there is no DHCP lease to "
                                "provide one"};
         return false;
     }
 
-    // The rule that keeps a static bridge from being quietly half-dead.
-    //
-    // With no DNS server the stack resolves nothing. The bridge still boots, still answers on
-    // its address, and still looks healthy -- while NTP never syncs and an MQTT broker named
-    // rather than numbered is never found. Nothing throws; the clock simply stays wrong and the
-    // logs stay stamped from uptime. Refusing here is the only point at which anyone is looking.
+    // With no DNS server the stack resolves nothing: the bridge boots and answers on its
+    // address while NTP never syncs and a named (not numbered) MQTT broker is never found.
+    // Nothing reports an error, so refuse here.
     if (w.dns1.empty() && w.dns2.empty()) {
         if (config.ntp.enabled && !config.ntp.server.empty() &&
             !net::looksLikeIpLiteral(config.ntp.server)) {
@@ -358,21 +335,18 @@ bool validate(const Configuration& config, ConfigError& error) {
         error = {"modbus.diagnostics_unit_id", "must differ from modbus.unit_id"};
         return false;
     }
-    // 0 would leave a server running that accepts nothing and says nothing about why; someone
-    // who wants no Modbus has modbus.enabled for that. The ceiling of 8 is a deliberate choice
-    // rather than a measured heap limit: it is double eModbus's own default and comfortably
-    // above the worst case the issue names (Home Assistant, a scraper, a SCADA poller and a
-    // laptop). Every slot costs a socket and a per-connection buffer, and the boards without
-    // PSRAM have no room to discover the real ceiling the hard way -- a refused connection is
-    // a far better failure than a heap exhausted mid-poll.
+    // 0 would leave a server running that accepts nothing and says nothing about why; use
+    // modbus.enabled for that. The ceiling of 8 is a deliberate choice, not a measured heap
+    // limit: every slot costs a socket and a per-connection buffer, and boards without PSRAM
+    // cannot find the real ceiling the hard way -- a refused connection is a far better
+    // failure than a heap exhausted mid-poll.
     if (config.modbus.maxClients == 0 || config.modbus.maxClients > 8) {
         error = {"modbus.max_clients", "must be between 1 and 8"};
         return false;
     }
-    // 0 is meaningful, not absent: eModbus skips the check entirely, so idle clients are never
-    // dropped. Anything else is bounded below because a timeout shorter than a client's poll
-    // interval disconnects it between polls -- it reconnects, so nothing breaks, but the slot
-    // churns and the connection counter fills with noise.
+    // 0 is meaningful: eModbus skips the check, so idle clients are never dropped. Anything
+    // else is bounded below because a timeout shorter than a client's poll interval
+    // disconnects it between polls: it reconnects, but the slot churns.
     if (config.modbus.idleTimeoutSeconds != 0 &&
         (config.modbus.idleTimeoutSeconds < 5 || config.modbus.idleTimeoutSeconds > 3600)) {
         error = {"modbus.idle_timeout_seconds", "must be 0 (never) or between 5 and 3600"};
@@ -461,11 +435,8 @@ bool validate(const Configuration& config, ConfigError& error) {
         }
         // 8 only. The transport maps a SerialProfile onto the ESP32's SERIAL_* constants and
         // handles the 8-bit combinations; anything else falls through to SERIAL_8N1, which
-        // loses the data bits AND the parity while configure() still reports success. That
-        // fallthrough was harmless while only drivers picked the line -- every driver ships
-        // 8 bits -- and this override is what made it reachable from the API and the settings
-        // form. Refused here rather than coerced silently, because the symptom of the coercion
-        // is a dead bus and a log line stating the setting that was NOT applied.
+        // loses the data bits AND the parity while configure() still reports success. Refused
+        // here rather than coerced silently.
         if (p.dataBits != 8) {
             error = {"serial.data_bits", "must be 8; 7-bit framing is not supported"};
             return false;
@@ -503,9 +474,8 @@ void writeCommon(JsonDocument& doc, const Configuration& config) {
     JsonObject wifi  = doc["wifi"].to<JsonObject>();
     wifi["ssid"]     = config.wifi.ssid;
     wifi["hostname"] = config.wifi.hostname;
-    // Addressing is not a credential, so it is the same in both documents. Always emitted,
-    // empty or not: a client has to be able to tell "this bridge uses DHCP" from "this firmware
-    // has no idea about static addressing", and an absent key says only the second.
+    // Addressing is not a credential, so it is the same in both documents. Always emitted, so
+    // a client can tell "uses DHCP" from "firmware knows nothing of static addressing".
     wifi["ip"]      = config.wifi.ip;
     wifi["gateway"] = config.wifi.gateway;
     wifi["subnet"]  = config.wifi.subnet;
@@ -591,18 +561,14 @@ bool serializeConfig(const Configuration& config, std::string& out, size_t maxBy
     // Not the password, not a mask of it. Only whether one is stored.
     doc["wifi"]["password_set"] = !config.wifi.password.empty();
 
-    // The username is half of a credential pair -- omitted like the password, with only a
-    // *_set flag. It is not needed to identify the broker (host/topic do that) and handing
-    // an unauthenticated LAN reader half the login is a leak worth closing.
+    // The username is half of a credential pair: omitted like the password, with only a *_set
+    // flag. The broker is identified by host/topic, not by it.
     doc["mqtt"]["username_set"] = !config.mqtt.username.empty();
     doc["mqtt"]["password_set"] = !config.mqtt.password.empty();
 
     JsonObject security = doc["security"].to<JsonObject>();
-    // The admin username is omitted for the same reason mqtt.username is, above: it is half of
-    // a credential pair, this endpoint is unauthenticated, and Basic has no brute-force
-    // protection. Serving it turned guessing the login into guessing only the password. Unlike
-    // the MQTT one it needs no *_set flag -- validate() requires it to be non-empty, so "is one
-    // set" is always yes and would say nothing.
+    // The admin username is omitted for the same reason mqtt.username is, above, and needs no
+    // *_set flag: validate() requires it to be non-empty. See serializeConfig in configuration.h.
     security["password_set"]   = !config.security.adminPassword.empty();
     security["read_only_mode"] = config.security.readOnlyMode;
 
@@ -622,10 +588,9 @@ bool configChangeRequiresReboot(const Configuration& a, const Configuration& b) 
     //
     // Deliberately NOT here (applied live by ctx.applyConfig): bridge_name (read fresh on
     // every status), relays.* and control.* (gates re-applied immediately), security.* (read
-    // per request), logging.level (setLevel called from applyConfig), updates.check_enabled (the dashboard
-    // reads it when it renders, and the check runs in the browser -- the firmware never acts on
-    // it). timezone_name and write_enabled carry no runtime effect. This set mirrors
-    // RESTART_NEEDED in the web UI.
+    // per request and re-applied to the gates), logging.level (setLevel), updates.check_enabled
+    // (the check runs in the browser; the firmware never acts on it). timezone_name and
+    // write_enabled carry no runtime effect.
     return a.wifi.ssid != b.wifi.ssid || a.wifi.password != b.wifi.password ||
            a.wifi.hostname != b.wifi.hostname ||
            // Addressing is applied once, between WiFi.mode() and WiFi.begin(). Changing it
@@ -650,9 +615,8 @@ bool configChangeRequiresReboot(const Configuration& a, const Configuration& b) 
            a.driver.id != b.driver.id || a.driver.options != b.driver.options ||
            // Field by field here, NOT via DriverSettings::operator==, so a new field on that
            // struct does not silently join this list. The label is applied when the device is
-           // created in setup(), so it belongs -- and a test caught that adding it to
-           // operator== alone was not enough, because additionalDevices uses the operator and
-           // `driver` does not.
+           // created in setup(), so it belongs. Only additionalDevices is compared with the
+           // operator.
            a.driver.label != b.driver.label ||
            // The drivers and their poll contexts are built once, in setup(). Adding or
            // removing an inverter therefore changes nothing until the next boot.
@@ -661,8 +625,7 @@ bool configChangeRequiresReboot(const Configuration& a, const Configuration& b) 
            a.ntp.server != b.ntp.server || a.ntp.timezone != b.ntp.timezone ||
            // The line is configured once, in setup(), right after the driver's begin(). Nothing
            // reconfigures a live UART mid-poll, so a changed override only takes effect on the
-           // next boot -- and saying otherwise would leave someone watching a bus that is still
-           // running at the old rate while the page claims the new one is in force.
+           // next boot.
            a.serial.enabled != b.serial.enabled ||
            (b.serial.enabled && !(a.serial.profile == b.serial.profile));
 }
@@ -744,31 +707,25 @@ bool applyConfigPatch(const std::string& json, Configuration& config, ConfigErro
         }
     }
     // Heal driver options the resulting driver cannot accept, so that a stored value can never
-    // make the configuration permanently unsaveable. Two shapes of that:
-    //   - a key the driver does not declare at all -- an orphan from a previous driver, which
-    //     the merge has no way to delete;
-    //   - a declared key holding a value outside the driver's allowed set, which happens without
-    //     anyone editing it when a firmware update renames or drops a choice. Not theoretical:
-    //     a driver whose option values are generated from the shipped device profiles narrows
-    //     that list whenever a profile is renamed or removed.
-    // Either one makes the REST layer's validateDriverOptions refuse EVERY later PATCH, including
-    // ones that touch nothing driver-related -- the lockout this batch exists to remove, which
-    // shipped in 0.12.0 as the orphan case.
+    // make the configuration permanently unsaveable. Three shapes of that:
+    //   - a key the driver does not declare -- an orphan from a previous driver, which the merge
+    //     has no way to delete;
+    //   - a declared key holding a value outside the driver's allowed set, which happens when a
+    //     firmware update renames or drops a choice (e.g. option values generated from the
+    //     shipped device profiles);
+    //   - a numeric value outside the option's bounds (see healOptions).
+    // Any of them makes the REST layer's validateDriverOptions refuse EVERY later PATCH,
+    // including ones that touch nothing driver-related.
     //
     // Runs on every patch, not only one that touches `driver`: a bridge already carrying a bad
-    // value must heal on the next save it makes, otherwise it stays stuck forever.
+    // value must heal on the next save it makes.
     //
     // Only values this request did NOT assert are touched. "Asserted" means the patch supplied
-    // the key AND changed it -- a caller echoing back what it just read (the obvious
-    // read-modify-write script) is asking for nothing and must not thereby pin a broken value,
-    // while a genuine new value is left alone so the REST layer reports the mistake instead of
-    // this code silently swallowing it. And nothing at all happens when the id resolves to no
-    // driver: that would orphan every option at once, and a typo'd DRIVER id has to stay
-    // recoverable by correcting it.
+    // the key AND changed it: a caller echoing back what it just read must not pin a broken
+    // value, while a genuine new value is left alone so the REST layer reports the mistake. And
+    // nothing happens when the id resolves to no driver: that would orphan every option at
+    // once, and a typo'd DRIVER id has to stay recoverable by correcting it.
     //
-    // An earlier attempt simply cleared the map whenever the id changed. Review showed that
-    // silently wiped a working setup on a discovery-wizard click, on a typo, and on an empty id,
-    // and never repaired an already-stuck config.
     // Heals one option map against what its driver declares. `assertedKey` decides which
     // entries are off limits -- a value this request asked for is reported, never rewritten.
     const auto healOptions = [](const DriverDescriptor& target, DriverOptions& options,
@@ -794,11 +751,8 @@ bool applyConfigPatch(const std::string& json, Configuration& config, ConfigErro
                           it->second) == declared->allowedValues.end()) {
                 it->second = declared->defaultValue;
             }
-            // The third shape, and the one this loop was missing. A numeric option only gained
-            // bounds in this release, so a value that was perfectly legal before is refused
-            // now -- and because the REST gate validates the MERGED map, that made every later
-            // PATCH fail, including one that touches nothing driver-related. Exactly the
-            // lockout the branches above exist to prevent, reopened for a new shape.
+            // A numeric value outside the bounds the driver declares, e.g. one stored before the
+            // option gained bounds.
             if (declared->isNumeric()) {
                 char*      end    = nullptr;
                 const long parsed = std::strtol(it->second.c_str(), &end, 10);
@@ -877,11 +831,9 @@ bool applyConfigPatch(const std::string& json, Configuration& config, ConfigErro
         extraDevicesSupplied     = true;
     }
 
-    // The extra devices get the same healing, and they need it more: nothing healed them at
-    // all before, so any stored value their driver stopped accepting made the whole
-    // configuration unsaveable with no way to see which row was at fault. Nothing here is ever
-    // "asserted" -- the list travels whole or not at all, and when it travels the caller's
-    // values are validated by the REST layer rather than rewritten here.
+    // The extra devices get the same healing. Nothing here is ever "asserted": the list travels
+    // whole or not at all, and when it travels the caller's values are validated by the REST
+    // layer rather than rewritten here.
     if (lookupDriver && !extraDevicesSupplied) {
         for (auto& dev : merged.additionalDevices) {
             if (const DriverDescriptor* d = lookupDriver(dev.id)) {
@@ -919,16 +871,12 @@ bool applyConfigPatch(const std::string& json, Configuration& config, ConfigErro
 
     // A line override belongs to the driver it was derived from. The wizard pins one only when
     // the device answered at a profile that driver does not lead with, so carrying it across to
-    // a DIFFERENT driver forces line settings that were never measured against it -- and every
-    // driver in this build leads with 9600 8N1, so the carried value is wrong by construction.
-    // The symptom is a silent bus right after a restart the Driver card asked for, with the
-    // cause sitting in a different card further up the page.
+    // a DIFFERENT driver forces line settings that were never measured against it, and the
+    // result is a silent bus after the next restart. Clearing degrades to "the driver decides"
+    // and discovery can re-derive it.
     //
-    // Only when this patch did not supply `serial` itself. The wizard sends driver AND serial
-    // together, and clearing what the caller just asked for is the mistake the driver-option
-    // rule above already had to be redesigned to avoid. Clearing degrades to "the driver
-    // decides", which is where every healthy install already is, is visible in Settings, and
-    // is re-derived by running discovery again -- so the recovery does not need a factory reset.
+    // Only when this patch did not supply `serial` itself: the wizard sends driver AND serial
+    // together, and what the caller just asked for is never cleared.
     if (!serialSupplied && merged.driver.id != config.driver.id && merged.serial.enabled) {
         merged.serial.enabled = false;
     }
@@ -952,10 +900,10 @@ bool applyConfigPatch(const std::string& json, Configuration& config, ConfigErro
         if (!patchSecret(security, "admin_password", merged.security.adminPassword, "security.admin_password", error)) return false;
         // Rules for a NEW admin password only, checked here and deliberately not in validate().
         // validate() also runs on the stored document at every boot, and a document it refuses
-        // is dropped down to WiFi and admin credentials (configuration_store.cpp, load). Raising
-        // the bar there would wipe the settings of every bridge whose existing password is
-        // shorter, on the first boot of the new firmware. Here it applies to the moment a
-        // password is set: provisioning, a PATCH from the settings page or the API.
+        // is dropped down to the salvaged WiFi and admin credentials (configuration_store.cpp,
+        // load). Raising the bar there would wipe the settings of every bridge whose existing
+        // password is shorter. Here it applies only when a password is set: provisioning, a
+        // PATCH from the settings page or the API.
         if (hasKey(security, "admin_password") &&
             merged.security.adminPassword != config.security.adminPassword) {
             if (merged.security.adminPassword.empty()) {
@@ -976,9 +924,8 @@ bool applyConfigPatch(const std::string& json, Configuration& config, ConfigErro
     }
 
     if (JsonObjectConst updates = doc["updates"]; !updates.isNull()) {
-        // Into `merged`, like every other section here, and through the same helper. Writing
-        // to `config` directly looks equivalent and is not: the merged copy is assigned over
-        // it once validation passes, so the value would be silently discarded.
+        // Into `merged`, like every other section: `config` is overwritten by the merged copy
+        // once validation passes.
         if (!patchBool(updates["check_enabled"], merged.updates.checkEnabled,
                        "updates.check_enabled", error))
             return false;

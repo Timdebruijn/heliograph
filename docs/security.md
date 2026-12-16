@@ -81,10 +81,10 @@ browser keys those to the bridge's own name), so it reaches only what needs none
 GETs, and the setup portal's provision and restore routes while no admin password exists, which
 anyone on the open setup AP can reach anyway.
 
-**NVS is not encrypted.** The stored configuration contains the wifi and MQTT password in
-plain text. Anyone who can read the flash over USB can read them. Flash encryption would solve
-this but makes OTA and recovery considerably more complex; given the threat model (LAN, no
-physical access) this has not been done. Be aware of it.
+**NVS is not encrypted.** The stored configuration contains the WiFi, MQTT and admin
+passwords in plain text. Anyone who can read the flash over USB can read them. Flash encryption
+would solve this but makes OTA and recovery considerably more complex; given the threat model
+(LAN, no physical access) this has not been done. Be aware of it.
 
 **The setup AP is open**, and it is not limited to first boot: the bridge raises it again on
 an already-configured device after repeated WiFi failures (a router reboot reaches that in

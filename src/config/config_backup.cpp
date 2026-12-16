@@ -13,17 +13,16 @@
 
 namespace heliograph {
 
-// The relationship between the two bounds, pinned here rather than in config_backup.h so that
-// header keeps its light include set -- rest_payloads.h pulls it in, and reaching for
-// kMaxStoredConfigBytes there would drag configuration_store.h's <map>, <mutex> and the MQTT
-// announced-devices header along behind it.
+// This bound is asserted here rather than in config_backup.h, which rest_payloads.h includes:
+// referencing kMaxStoredConfigBytes there would drag configuration_store.h and its includes
+// along.
 static_assert(kMaxBackupBytes > kMaxStoredConfigBytes,
               "a backup must have room for the largest configuration plus its envelope");
 
 namespace {
 
-/// Keys whose value must never be rendered or exported. A rule, not a list: a credential
-/// added to the config model later is covered without anyone having to remember this file.
+/// Keys whose value must never be rendered or exported. A rule, not a list, so a credential
+/// added later is covered automatically.
 bool isSecretKey(const char* key) {
     if (key == nullptr) return false;
     const size_t n = std::strlen(key);
@@ -34,8 +33,7 @@ bool isSecretKey(const char* key) {
 }
 
 /// The storage document, as a parsed tree. Goes through serializeConfigForStorage rather than
-/// rebuilding the field list, which is the whole point -- see the header. The extra
-/// serialise/parse round trip costs a millisecond on a path a human triggers by hand.
+/// rebuilding the field list (see the header).
 bool storageDocument(const Configuration& config, JsonDocument& out) {
     std::string blob;
     if (!serializeConfigForStorage(config, blob)) {
@@ -44,8 +42,7 @@ bool storageDocument(const Configuration& config, JsonDocument& out) {
     return deserializeJson(out, blob) == DeserializationError::Ok;
 }
 
-/// Removes every secret-named key, at any depth. Recursive because the config document is
-/// nested and a top-level sweep would miss wifi.password.
+/// Removes every secret-named key, at any depth: the document is nested (wifi.password).
 void stripSecrets(JsonVariant node) {
     if (node.is<JsonObject>()) {
         JsonObject           obj = node.as<JsonObject>();
@@ -68,8 +65,7 @@ void stripSecrets(JsonVariant node) {
     }
 }
 
-/// Renders a leaf for the diff. Bool as true/false rather than 1/0 -- this is read by a person
-/// deciding whether a restore does what they expect.
+/// Renders a leaf for the diff, for a person deciding whether to restore: bool as true/false.
 std::string renderValue(JsonVariantConst v) {
     if (v.isNull()) return "(absent)";
     if (v.is<bool>()) return v.as<bool>() ? "true" : "false";
@@ -80,7 +76,7 @@ std::string renderValue(JsonVariantConst v) {
     if (v.is<JsonArrayConst>() || v.is<JsonObjectConst>()) {
         std::string compact;
         serializeJson(v, compact);
-        // Bounded: additional_devices with eight entries would otherwise dominate the table.
+        // Bounded so a long array would not dominate the table.
         if (compact.size() > 120) {
             compact.resize(117);
             compact += "...";
@@ -95,21 +91,13 @@ std::string renderValue(JsonVariantConst v) {
 void walkDiff(JsonObjectConst before, JsonObjectConst after, const std::string& prefix,
               std::vector<ConfigDiffEntry>& out, bool showChangedSecrets);
 
-/// Arrays element by element, `prefix[i]`, descending into each one exactly as objects already
-/// were.
+/// Arrays element by element as `prefix[i]`, descending into each one as walkDiff does for
+/// objects, so one added device reads field by field rather than as a blob of JSON.
 ///
-/// Before this, an array fell through to renderValue() and became one serialised blob -- a
-/// restore that added a single device rendered as a hundred-odd characters of JSON on one row,
-/// which is the shape somebody is supposed to read before deciding whether to apply it. The
-/// truncation guard above was written FOR that case ("additional_devices with eight entries
-/// would otherwise dominate the table") and it does bound the damage, but bounding an
-/// unreadable row does not make it readable.
-///
-/// Indexed by POSITION, which is all an anonymous array can offer. Insert a device at
-/// the front and every following index reports a change; that is what happened, even if a human
-/// would call it a move. Matching elements by some identifying field would read better in that
-/// one case and would require this walker to know what identifies a device -- exactly the
-/// hand-written per-field knowledge that diffConfigurations was built to avoid.
+/// Indexed by POSITION, which is all an anonymous array offers: inserting a device at the front
+/// reports a change at every following index. Matching on an identifying field would read
+/// better there but would make this walker know what identifies a device, which is the
+/// per-field knowledge diffConfigurations avoids.
 void walkDiffArray(JsonArrayConst before, JsonArrayConst after, const std::string& prefix,
                    std::vector<ConfigDiffEntry>& out, bool showChangedSecrets) {
     const size_t count = std::max(before.size(), after.size());
@@ -155,11 +143,11 @@ void walkDiff(JsonObjectConst before, JsonObjectConst after, const std::string& 
                 out.push_back({path, was, now});
             } else if (showChangedSecrets && std::strcmp(now, "(set)") == 0 &&
                        std::strcmp(old.as<const char*>(), kv.value().as<const char*>()) != 0) {
-                // Set on both sides, and not the same. That it changes is not the secret, and
-                // leaving it out made a restore or an undo that replaces the admin password look
-                // like one that leaves it alone -- found out at the next login.
+                // Set on both sides and different. That it changes is not the secret, and
+                // omitting it would make a restore or undo that replaces the admin password
+                // look like one that leaves it alone.
                 //
-                // Only for a caller who has signed in. To anyone else this row answers "is the
+                // Only for a caller who has signed in: to anyone else this row answers "is the
                 // stored password the one I just sent?", which is a way to guess it.
                 out.push_back({path, was, "(set, but different)"});
             }
@@ -186,9 +174,7 @@ void walkDiff(JsonObjectConst before, JsonObjectConst after, const std::string& 
         if (isSecretKey(kv.key().c_str())) {
             out.push_back({path, "(set)", "(not set)"});
         } else if (kv.value().is<JsonObjectConst>()) {
-            // A whole section the restore drops still reports field by field. Rendering it as
-            // one blob here would have been the same unreadable row the array case had, just
-            // reached from the other direction.
+            // A whole section the restore drops still reports field by field.
             walkDiff(kv.value().as<JsonObjectConst>(), JsonObjectConst(), path, out, showChangedSecrets);
         } else if (kv.value().is<JsonArrayConst>()) {
             walkDiffArray(kv.value().as<JsonArrayConst>(), JsonArrayConst(), path, out, showChangedSecrets);
@@ -246,8 +232,7 @@ bool buildConfigBackup(const Configuration& config, const BackupOptions& options
     doc["format_version"] = kBackupFormatVersion;
     if (!options.firmwareVersion.empty()) doc["firmware_version"] = options.firmwareVersion;
     if (!options.exportedAt.empty()) doc["exported_at"] = options.exportedAt;
-    // Recorded so the restore preview can say "this file carries no passwords" before the
-    // operator commits, rather than leaving them to discover it from the diff.
+    // Lets the restore preview say "this file carries no passwords" before the operator commits.
     doc["includes_secrets"] = options.includeSecrets;
     // A name for the human sorting through a downloads folder. Not read back on restore.
     doc["bridge_name"]      = config.bridgeName;
@@ -256,8 +241,7 @@ bool buildConfigBackup(const Configuration& config, const BackupOptions& options
     if (doc.overflowed()) {
         return false;
     }
-    // Pretty-printed on purpose. This file is meant to be opened, read and occasionally
-    // hand-edited; the compact form the device stores is not.
+    // Pretty-printed: the file is meant to be read and occasionally hand-edited.
     out.resize(measureJsonPretty(doc) + 1);
     out.resize(serializeJsonPretty(doc, out.data(), out.size()));
     return true;
@@ -313,9 +297,8 @@ BackupResult parseConfigBackup(const std::string& json, BackupContents& out,
     out.hasMqttPassword  = inner["mqtt"]["password"].is<const char*>();
     out.hasAdminPassword = inner["security"]["admin_password"].is<const char*>();
 
-    // Back through the store's own reader: it owns the version check, the migration chain and
-    // the validation, and a second implementation of any of those is a second place to be
-    // wrong about someone's configuration.
+    // Back through the store's own reader, which owns the version check, the migration chain
+    // and the validation.
     std::string blob;
     serializeJson(inner, blob);
     Configuration parsed;

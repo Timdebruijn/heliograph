@@ -69,13 +69,11 @@ namespace {
 
 // Single source of truth for the firmware version. The three numbers feed the Modbus
 // diagnostic registers (820-822); the string -- built from the same numbers plus a
-// compile-time build stamp -- feeds the REST/MQTT API and the boot banner. Deriving the
-// string from the numbers means they can never drift, which they had: bridgeInfo() only ever
-// set the string, so the Modbus registers reported the 0.1.0 struct default for every release.
+// compile-time build stamp -- feeds the REST/MQTT API and the boot banner, so the two cannot
+// drift.
 //
 // Keep in lockstep with the git tag (tools/check_version.sh): the release workflow builds from
-// the tag, so a stale value ships a firmware that misreports its own version. What each release
-// changed belongs in its release notes, not here.
+// the tag, so a stale value ships a firmware that misreports its own version.
 #define HELIOGRAPH_VERSION_MAJOR 0
 #define HELIOGRAPH_VERSION_MINOR 41
 #define HELIOGRAPH_VERSION_PATCH 0
@@ -102,19 +100,14 @@ std::unique_ptr<mqtt::MqttOutput> g_mqtt;
 std::unique_ptr<rest::RestApi>    g_rest;
 
 /// One entry per configured device, in poll order. Element 0 is the `driver` section; the rest
-/// come from `additional_devices`. Held as parallel owning vectors rather than one struct so
-/// the existing single-device call sites (g_driver / g_context below) keep meaning
-/// exactly what they meant: the FIRST device.
+/// come from `additional_devices`. Parallel owning vectors rather than one struct, so g_driver
+/// and g_context below can stay plain pointers to the FIRST device.
 std::vector<std::unique_ptr<InverterDriver>> g_drivers;
 std::vector<std::unique_ptr<DeviceContext>>  g_contexts;
 
-/// The first device, or nullptr. What is left that still speaks about "the" inverter: the
-/// boot-confirm check, the REST /status device block, and the "is anything polling at all"
-/// guard in the poll loop. Naming them rather than indexing at each call site keeps the
-/// remaining single-device assumptions countable -- every use of g_driver/g_context is a place
-/// that has not been taught about the others. The outputs no longer belong on that list: MQTT,
-/// REST, Modbus TCP and Prometheus all carry every device. (g_state, the first device's store,
-/// is gone: its last use was the guard that kept every output from running without a device.)
+/// The first device, or nullptr. Used where the code speaks about "the" inverter: the line
+/// profile (effectiveSerialProfile, applySerialOverride) and the poll-request guard
+/// (ctx.requestPoll). The outputs carry every device and do not use these.
 InverterDriver* g_driver  = nullptr;
 DeviceContext*  g_context = nullptr;
 
@@ -147,12 +140,10 @@ std::vector<std::string> g_deviceProblems;
 
 /// The started device at each CONFIGURED position, empty where one did not start.
 ///
-/// This is what the Modbus unit ids are keyed on, and it exists because g_deviceIds is
-/// compacted: a device that fails to start is simply absent from it, so keying unit ids on that
-/// list would silently move every later inverter down one unit id. A client reading unit 2
-/// would get inverter 3's watts with no way to notice, and unit ids are a wire contract nobody
-/// re-derives after bring-up. Keyed on the configuration instead, an unstarted device's unit id
-/// answers "offline, no data" -- which is the truth, and the same thing the Devices tab shows.
+/// The Modbus unit ids are keyed on this, not on g_deviceIds: that one is compacted, so keying
+/// on it would move every later inverter down one unit id when an earlier device fails to
+/// start, and a unit id is a wire contract. Keyed on the configuration, an unstarted device's
+/// unit answers "offline, no data" instead.
 std::vector<DeviceId> g_configSlotIds;
 
 bool g_outputsStarted = false;
@@ -163,39 +154,30 @@ bool g_outputsStarted = false;
 /// are serialized with the writer by the library's single event task.
 std::mutex g_configMutex;
 
-/// When to reboot, or 0. See requestReboot below.
-// Atomic, not just volatile: written by the AsyncTCP task, read by the Arduino loop task, and
-// a 64-bit load/store is not a single instruction on this 32-bit MCU -- volatile alone allows
-// a torn read. Consistent with g_manualPollRequested.
+/// When to reboot (nowMs() time), or 0. See ctx.requestReboot. Atomic, not just volatile: the
+/// AsyncTCP task writes it, the loop task reads it, and a 64-bit access is not a single
+/// instruction on this 32-bit MCU, so volatile alone allows a torn read.
 std::atomic<uint64_t> g_rebootAtMs{0};
 /// Set by the REST poll action, consumed by rs485Task: the task owns the bus, the web thread
 /// only ever asks. See the note at ctx.requestPoll.
 std::atomic<bool> g_manualPollRequested{false};
 
-/// esp_timer, NOT millis(): millis() is uint32 and wraps every 49.7 days, and casting the
-/// wrapped value to uint64 does not un-wrap it. Every `now < deadline` comparison downstream
-/// (MQTT reconnect back-off, WiFi retry schedule, poll due-time, relay rate limiter) would
-/// see time jump backwards once per wrap and could stall until the next one — on a device
-/// that is up for months, that is a scheduled outage. esp_timer_get_time() is a true 64-bit
-/// microsecond counter: monotonic for ~292k years. Same fix in Rs485Transport::nowMs() and
-/// the log-timestamp provider.
+/// esp_timer, NOT millis(): millis() is uint32 and wraps every 49.7 days, and widening the
+/// wrapped value does not un-wrap it, so every `now < deadline` comparison downstream (MQTT
+/// reconnect back-off, WiFi retry schedule, poll due-time, relay rate limiter) would see time
+/// jump backwards once per wrap. esp_timer_get_time() is a monotonic 64-bit microsecond
+/// counter. Rs485Transport::nowMs() and the log timestamps use the same source.
 uint64_t nowMs() { return static_cast<uint64_t>(esp_timer_get_time() / 1000); }
 
-/// The crash dump the previous boot left behind, read ONCE in setup().
+/// The crash dump the previous boot left behind, read ONCE in setup(): reading it verifies a
+/// checksum over the whole stored image, and a new dump is only written by a panic, which does
+/// not come back here.
 ///
-/// Not per request: reading it verifies a checksum over the whole stored image. A new dump is
-/// only written by a panic, and a panic does not come back here, so a cached copy is not merely
-/// an optimisation -- it is the accurate model.
-///
-/// One thing DOES change it: the erase action clears it in place. That makes it exactly the
-/// hazard g_configMutex was written for, and it went unguarded for the same reason it was easy to
-/// miss -- the sentence above named the mutation and then reasoned about the common case.
-///
-/// The erase runs on the AsyncTCP task; bridgeInfo() reads taskName (a std::string) and the
-/// backtrace from loop(), rs485Task AND the AsyncTCP task. Assigning over a std::string while
-/// another core copies it is not a stale read, it is a use-after-free waiting for the two to
-/// line up -- and bridgeInfo() runs about four times a second, so the window is not narrow.
-std::mutex            g_coredumpMutex;
+/// The erase action clears it in place, on the AsyncTCP task, while bridgeInfo() copies
+/// taskName (a std::string) and the backtrace from loop(), rs485Task and AsyncTCP. Assigning
+/// over a std::string while another core copies it is a use-after-free, so both sides hold
+/// g_coredumpMutex.
+std::mutex            g_coredumpMutex;  // guards g_coredump
 diag::CoredumpSummary g_coredump;
 
 /// The bridge's DRM relays (empty on boards without them). Commands arrive on two tasks
@@ -204,14 +186,12 @@ diag::CoredumpSummary g_coredump;
 RelayController g_relays{nowMs};
 std::mutex      g_relayMutex;
 
-/// The write path's gate and its request slot -- wired ahead of any driver that can accept a
-/// command the gate would otherwise let through. Which drivers decline is in docs/security.md;
-/// two of them do not. Its setReadOnlyMode() is fed from g_config.security.readOnlyMode at
+/// The write path's gate and its request slot. Which drivers accept writes is in
+/// docs/security.md. Its setReadOnlyMode() is fed from g_config.security.readOnlyMode at
 /// exactly the same two sites as g_relays', so the one kill switch covers both, and its
 /// setWritesEnabled() from control.inverter_writes_enabled beside it. REST and MQTT both submit
-/// here (submitCommand below); rs485Task
-/// drains it alongside discovery and capture, the same "request only, the bus owner runs it"
-/// shape as everywhere else on this bus.
+/// here (submitCommand below); rs485Task drains it alongside discovery and capture, the same
+/// "request only, the bus owner runs it" shape as everywhere else on this bus.
 CommandDispatcher     g_commandDispatcher{nowMs};
 CommandQueue          g_commandQueue;
 std::atomic<uint32_t> g_commandRequestCounter{0};
@@ -236,7 +216,7 @@ std::optional<std::string> submitCommand(const std::string& deviceId, InverterCo
 
 /// BOOT-hold factory reset and the status LED, on boards that carry them (board::kHasBootButton
 /// / kHasStatusLed). Both are sampled from loop() only, so no locking: g_bootPressed and
-/// g_statusLedColor are atomics purely so bridgeInfo() (loop + rs485Task) can read them for the
+/// g_statusLedColor are atomics purely so bridgeInfo() can read them from other tasks for the
 /// REST payload. 5 s hold, long enough that a factory reset is never one accidental brush.
 status::HoldDetector        g_bootHold{5000};
 std::atomic<bool>           g_bootPressed{false};
@@ -267,31 +247,21 @@ std::string selectedDriverId() {
     return available.empty() ? std::string{} : available.front().id;
 }
 
-/// Puts the stored line-settings override back on the UART, and says what the line is either
-/// way.
+/// The line settings this boot applied, frozen at setup() by applySerialOverride(true).
 ///
-/// Called after EVERY begin(): at boot, and again after a discovery run, because begin()
-/// unconditionally configures the driver's own first profile. Missing the second call meant
-/// running discovery from the web UI on a healthy bridge silently reset the line and the
-/// inverter went quiet until the next power cycle -- the same failure the override exists to
-/// prevent, on the one path that reconfigures the line at runtime.
-/// The line the bus is actually running at.
-///
-/// Two sources and no third: the override THIS BOOT APPLIED when there is one, otherwise the
-/// profile the driver's begin() put on the UART -- the first of its recommended profiles, which
-/// is exactly what applySerialOverride() below declines to replace. A driver capture reports
-/// this because the idle gap derives from it, and because nobody can check the framing against
-/// a protocol document a day later without knowing what the line was.
-///
-/// It reads the frozen boot values, not the live config, for the same reason applySerialOverride
-/// does. Reading the live config here meant a capture started after a saved-but-unapplied
-/// profile change stamped the PENDING line into its report while the UART still ran the old one
-/// -- so the report described a conversation that never happened at that framing, which is the
-/// one thing this field exists to prevent.
-///
+/// Frozen rather than read from the live g_config: `serial` is a restart-required setting
+/// (configChangeRequiresReboot), and restoreDriverLine() reapplies the override after a
+/// discovery or capture. Reading the live config would put a saved but not yet applied profile
+/// on the UART at some unrelated later moment, and let a driver capture report a line the UART
+/// is not running.
 SerialProfile g_bootSerialProfile;
 bool          g_bootSerialOverride = false;
 
+/// The line the bus is actually running at: the override this boot applied, otherwise the
+/// first of the driver's recommended profiles, which is what its begin() puts on the UART. A
+/// driver capture reports it because the idle gap derives from it and the framing cannot be
+/// checked against a protocol document later without knowing what the line was.
+///
 /// Caller holds g_configMutex.
 SerialProfile effectiveSerialProfile() {
     if (g_bootSerialOverride) {
@@ -306,20 +276,13 @@ SerialProfile effectiveSerialProfile() {
     return SerialProfile{};
 }
 
-/// The line this boot actually brought up, frozen at setup().
+/// Puts the boot-time line-settings override back on the UART, and logs what the line is either
+/// way. Called after EVERY begin(): at boot, and again from restoreDriverLine(), because
+/// begin() configures the driver's own first profile unconditionally.
 ///
-/// applySerialOverride() used to read the LIVE g_config every time, and restoreDriverLine()
-/// calls it after a discovery or a capture. So a serial profile saved through the web UI did
-/// nothing at all until some unrelated action happened to run discovery -- possibly days later
-/// -- and then the UART jumped to it without warning. That is worse than not applying: the
-/// change and its effect were separated far enough that nobody would connect them.
-///
-/// `serial` is not in configChangeRequiresReboot(), so the UI never told the operator to
-/// restart either. Until it is applied live properly, a saved profile should take effect at the
-/// next boot and not before -- which is what freezing this makes true.
-/// `captureBoot` is true only for the call in setup(). That call reads the stored config and
-/// remembers what it applied; every later call -- restoreDriverLine(), after a discovery or a
-/// capture -- replays the remembered line instead of whatever has since been saved.
+/// `captureBoot` is true only for the call in setup(): it reads the stored config and
+/// remembers what it applied. Every later call replays that remembered line instead of
+/// whatever has since been saved.
 void applySerialOverride(bool captureBoot = false) {
     if (captureBoot) {
         std::lock_guard<std::mutex> lock(g_configMutex);
@@ -327,9 +290,8 @@ void applySerialOverride(bool captureBoot = false) {
         g_bootSerialProfile  = g_config.serial.profile;
     }
     if (!g_bootSerialOverride) {
-        // Logged even when nothing is overridden. Most bridges follow their driver, and without
-        // this line an owner has no way to learn what the bus is actually running at -- which
-        // matters the day a firmware update changes a driver's recommendation under them.
+        // Logged even with no override: otherwise an owner cannot learn what the bus runs at,
+        // which matters the day a firmware update changes a driver's recommendation.
         if (g_driver) {
             Serial.println("[serial] line follows the driver's own profile");
         }
@@ -341,10 +303,9 @@ void applySerialOverride(bool captureBoot = false) {
                       static_cast<unsigned>(p.baudRate), static_cast<unsigned>(p.dataBits),
                       parityName(p.parity), static_cast<unsigned>(p.stopBits));
     } else {
-        // configure() opens the UART before the direction-pin setup that is the only thing
-        // that can fail, so on this path the line IS at the override's speed and framing --
-        // what is missing is half-duplex direction control. Saying "the line is still at the
-        // driver's setting" would have sent the reader to the wrong hypothesis entirely.
+        // configure() opens the UART before the direction-pin setup, the only part that can
+        // fail, so on this path the line IS at the override's speed and framing; what is missing
+        // is half-duplex direction control.
         Serial.printf("[serial] override applied at %u baud, but RS485 direction control "
                       "failed to configure; transmissions may collide\n",
                       static_cast<unsigned>(p.baudRate));
@@ -354,25 +315,24 @@ void applySerialOverride(bool captureBoot = false) {
 // RTC-domain SRAM for the fault-frame ring and the reset breadcrumbs: both survive a reset,
 // neither a power loss. The types must stay trivially default constructible or the object
 // gets zeroed on every boot -- breadcrumbs.h explains why, and each header asserts it for its
-// own block. Measured, in case someone reaches for one: a `{}` here is harmless (constant
-// initialisation, no startup write); it is an initialiser on a MEMBER that generates the
-// .init_array entry which defeats the whole point.
+// own block. Measured: a `{}` on the variable is harmless (constant initialisation, no startup
+// write);
+// an initialiser on a MEMBER generates the .init_array entry that defeats the whole point.
 //
-// ONE OBJECT, BECAUSE THE ORDER OF TWO IS THE LINKER'S CHOICE. As separate RTC_NOINIT
+// ONE OBJECT, because the order of two RTC_NOINIT variables is the linker's choice. As two
 // variables the ring, added in 0.34.0, was placed in front of the breadcrumbs and moved them
-// 0x4b0 bytes up. The image that booted after that update looked for its boot history at an
-// address nothing had written, failed the CRC and started counting from one. A block that
-// moves is a block that is lost, and the ring exists to carry evidence across an update.
+// 0x4b0 bytes, so the image booting after that update looked for its boot history at an
+// address nothing had written, failed the CRC and started counting from one.
 //
-// The member order below is the layout 0.34.0 shipped, so adopting this struct moved nothing
-// (measured on the rs485-can image: the object starts where the ring did). Add new blocks at
-// the END, never as a second RTC_NOINIT variable. Resizing the ring moves the breadcrumbs
-// behind it and costs one boot history; the assert makes that a decision instead of a surprise.
+// The member order below is the layout 0.34.0 shipped (measured on the rs485-can image: the
+// object starts where the ring did). Add new blocks at the END, never as a second RTC_NOINIT
+// variable. Resizing the ring moves the breadcrumbs behind it and costs one boot history; the
+// assert makes that a decision instead of a surprise.
 //
-// What the struct does NOT fix is where the object itself starts. That is the start of
-// .rtc_noinit, and it holds only while this is the one object in that section and the RTC
-// memory the SDK reserves in front of it (CONFIG_ULP_COPROC_RESERVE_MEM) keeps its size. A
-// toolchain or sdkconfig change can move both blocks at once, and nothing here detects it.
+// What the struct does NOT fix is where the object itself starts: the start of .rtc_noinit.
+// That holds only while this is the one object in that section and the RTC memory the SDK
+// reserves in front of it (CONFIG_ULP_COPROC_RESERVE_MEM) keeps its size. A toolchain or
+// sdkconfig change can move both blocks at once, and nothing here detects it.
 struct RtcStore {
     faultlog::Storage    faults;
     breadcrumbs::Storage crumbs;
@@ -475,12 +435,9 @@ BridgeInfo bridgeInfo() {
         }
     }
     {
-        // From the LIVE configuration, not the boot-time count. A device added on the settings
-        // page takes effect at the next restart, so between save and reboot the boot count says
-        // "1 configured, 1 polling" and the page cheerfully reports that everything is
-        // accounted for -- while the configuration it just stored asks for two. Reading it here
-        // makes the same screen say "polling 1 of 2", which is both true and the nudge to
-        // restart.
+        // From the LIVE configuration, not the boot-time count: a device added on the settings
+        // page only starts at the next restart, so until then this makes the page say "polling
+        // 1 of 2" instead of reporting everything as accounted for.
         std::lock_guard<std::mutex> lock(g_configMutex);
         info.devicesConfigured =
             (g_config.driver.id.empty() ? 0 : 1) + g_config.additionalDevices.size();
@@ -497,11 +454,10 @@ BridgeInfo bridgeInfo() {
     return info;
 }
 
-/// Applies a named DRM mode: the role's relays energised, everything else released.
-/// The controller applies the pattern atomically behind its gates, charging ONE rate-limit
-/// token for the whole mode switch. Charging per relay (the previous shape) made any role
-/// spanning more relays than the burst impossible to assert, ever: the tail ONs always hit
-/// the throttle and the rollback released the mode again.
+/// Applies a named DRM mode: the role's relays energised, everything else released. The
+/// controller applies the pattern atomically behind its gates and charges ONE rate-limit token
+/// for the whole mode switch, so a role spanning more relays than the burst can still be
+/// asserted.
 CommandResult applyDrmMode(const std::string& mode) {
     std::vector<std::string> roles;
     {
@@ -520,11 +476,11 @@ CommandResult applyDrmMode(const std::string& mode) {
 std::string scanNetworksJson() {
     const int n = WiFi.scanNetworks();
 
-    // One entry per SSID, strongest BSSID wins. A multi-AP network (UniFi and friends)
-    // returns every access point separately, which showed the same name three times in the
-    // picker -- pointless, since joining is by SSID and the firmware picks the strongest
-    // BSSID itself at connect time (WIFI_CONNECT_AP_BY_SIGNAL). Hidden networks (empty
-    // SSID) are skipped: an unnameable entry cannot be chosen from a list anyway.
+    // One entry per SSID, strongest BSSID wins. A multi-AP network returns every access point
+    // separately, which would list the same name several times; joining is by SSID and the
+    // firmware picks the strongest BSSID itself at connect time (WIFI_CONNECT_AP_BY_SIGNAL).
+    // Hidden networks (empty SSID) are skipped: an unnameable entry cannot be chosen from a
+    // list.
     struct Network {
         String  ssid;
         int32_t rssi;
@@ -578,8 +534,8 @@ std::string scanNetworksJson() {
 }
 
 // --- Onboard indicators (BOOT-hold factory reset, status LED, buzzer) ----------------------
-// All guarded by the board flags: on a board without them (the RS485-CAN, the 1CH) these are
-// dead code the compiler drops, and no pin is touched. Sampled from loop() only.
+// Guarded by the board flags: on a board without one of them its code is dead and the compiler
+// drops it, and no pin is touched. Sampled from loop() only.
 
 void initOnboardIndicators() {
     if (board::kHasBootButton) {
@@ -633,11 +589,11 @@ void driveStatusLed(const status::LedIndication& ind) {
     }
     // Channel order: this WS2812 lights the RED element from rgbLedWrite's SECOND argument,
     // not the first -- a plain "green" (0,40,0) came out red on the first 6CH hardware run.
-    // So swap red and green here; blue is unaffected. rgbLedWrite's own GRB
-    // timing conversion is fine, it is the element mapping on this board that is transposed.
+    // So swap red and green here; blue is unaffected. rgbLedWrite's own GRB timing conversion
+    // is fine, it is the element mapping on this board that is transposed.
     //
     // rgbLedWrite, not neopixelWrite: the latter is [[deprecated]] in Arduino core 3.x and is
-    // now a thin forwarder to this one. Same signature, same behaviour.
+    // a thin forwarder to this one.
     rgbLedWrite(board::kStatusLedPin, g, r, b);
 }
 
@@ -672,18 +628,14 @@ void serviceOnboard() {
         }
         in.factoryResetHolding = holding;
         in.wifiConnected       = g_wifi.connected();
-        // "A device was configured", not "a device started". The old expression was
-        // `g_driver != nullptr`, and the multi-device loop destroys the unique_ptr when begin()
-        // fails -- so a bridge whose only configured driver refused to start went from RED to
-        // GREEN, reporting "all healthy" while polling nothing.
+        // "A device was configured", not "a device started": a bridge whose only configured
+        // driver refused to start must show RED, not GREEN while polling nothing.
         in.inverterExpected    = g_devicesConfigured > 0;
         in.mqttConnected       = g_mqtt && g_mqtt->connected();
         in.modbusListening      = g_modbus.running();
-        // Worst-of across every polled device, not the first one. The LED is on the bridge, so
-        // it reports the bridge: with three inverters on one bus it showed device 1 and stayed
-        // green while the other two were dead -- the same defect as the web header on
-        // the indicator someone standing at the bus is actually looking at. Its three states
-        // are kept: red when any device is offline, amber when any is stale or invalid.
+        // Worst-of across every polled device, not the first one: the LED is on the bridge, so
+        // it reports the bridge. Red when any device is offline, amber when any is stale or
+        // invalid.
         in.inverterOnline = !g_deviceIds.empty();
         in.dataValid      = true;
         in.dataStale      = false;
@@ -730,9 +682,8 @@ void startOutputs() {
                       listening ? "listening" : "failed to start", cfg.port, cfg.inverterUnitId,
                       g_modbus.unitIdFor(g_modbus.servedDevices() - 1));
         }
-        // Which unit is which inverter, once, at boot. Without it the only way to find out is
-        // to read modbus.unit_id, fetch /api/v1/devices and count positions -- and on a bus of
-        // identical inverters the per-device lines above are indistinguishable.
+        // Which unit is which inverter, once, at boot: on a bus of identical inverters the
+        // per-device lines above cannot be told apart.
         for (size_t i = 0; i < g_configSlotIds.size() && i < g_modbus.servedDevices(); ++i) {
             log::info("modbus: unit %u -> %s", static_cast<unsigned>(g_modbus.unitIdFor(i)),
                       g_configSlotIds[i].empty() ? "(configured device did not start)"
@@ -799,17 +750,14 @@ void startRestApi() {
     ctx.config      = &g_config;
     // The one sanctioned write path to g_config after boot. The AsyncTCP task publishes a
     // whole new Configuration here while loop()/rs485Task read string members via
-    // bridgeInfo(); without the lock that is a use-after-free waiting on a settings save
-    // landing mid-poll.
+    // bridgeInfo(); without the lock a settings save landing mid-poll is a use-after-free.
     ctx.applyConfig = [](const Configuration& c) {
         {
             std::lock_guard<std::mutex> lock(g_configMutex);
             g_config = c;
         }
-        // Log level is live, not boot-only: the logger is a global whose level is a plain
-        // setter. Without this a level change reported "Saved and applied" in the UI but did
-        // nothing until a reboot -- and configChangeRequiresReboot() correctly omits it only
-        // because this line makes the claim true.
+        // Log level is live, not boot-only, which is why configChangeRequiresReboot() omits it:
+        // the logger's level is a plain setter on a global.
         log::setLevel(c.logLevel);
         // The relay gates follow the config immediately -- no restart. Closing EITHER
         // gate also releases every relay: with the gate closed, no command -- not even
@@ -849,11 +797,10 @@ void startRestApi() {
         return -1;
     };
     ctx.saveConfig  = [](const Configuration& c) { return g_store.save(c); };
-    // Request only -- the poll itself runs on rs485Task, exactly like discovery. Running
-    // pollOnce() here executed a seconds-long bus transaction inside an AsyncTCP callback and
-    // raced the periodic poll for the bus lock: with the mock (no bus) it always won, against
-    // the real inverter the wizard's test poll lost and got 409 "bus_busy". Found live during
-    // same seam class as the deferred reboot above.
+    // Request only -- the poll itself runs on rs485Task, exactly like discovery. A pollOnce()
+    // here would run a seconds-long bus transaction inside an AsyncTCP callback and race the
+    // periodic poll for the bus lock: the mock has no bus and always won, but against a real
+    // inverter the wizard's test poll lost and got 409 "bus_busy".
     ctx.requestPoll = [] {
         if (!g_context) {
             return false;
@@ -870,16 +817,16 @@ void startRestApi() {
         // Hand it to loop() instead, with enough time for the socket to flush.
         g_rebootAtMs = nowMs() + 1500;
     };
-    // Symmetric with requestCapture below, and it has to be: rs485Task checks discovery FIRST,
-    // so a discovery accepted while a capture was merely pending would jump the queue and the
-    // capture would then record the tail of the probe run -- exactly what the guard on the
-    // other side exists to prevent. Guarding one direction only left that hole open.
+    // Discovery, capture, driver capture, register read and driver query refuse one another:
+    // each checks the other four with busy() (pending, and for the longer runs also running).
+    // The guards must mirror each other because rs485Task takes discovery FIRST, so a discovery
+    // accepted while a capture was merely pending would jump the queue and the capture would
+    // then record the tail of the probe run.
     ctx.requestDiscovery = [](bool extended) {
-        // A driver capture is refused here too, and for a reason the other two do not have. It
-        // does not want the bus -- it would happily keep recording through a probe sweep. That
-        // is the problem: a sweep re-registers every inverter and walks eight addresses, so the
-        // recording would be of something no driver ever does, filed under a report that claims
-        // to show the driver's own conversation.
+        // A driver capture is refused for a different reason than the rest: it does not want
+        // the bus and would happily record through a probe sweep, but a sweep re-registers
+        // every inverter, which no driver does in normal operation, so the report would not
+        // show the driver's own conversation.
         if (g_capture.busy() || g_driverCapture.busy() || g_registerReader.busy() ||
             g_driverQuery.busy()) {
             return false;
@@ -887,9 +834,8 @@ void startRestApi() {
         return g_discovery.request(extended);
     };
     ctx.discoveryReport     = [] { return g_discovery.report(); };
-    // Refused while discovery is pending or running as well as while another capture is: both
-    // want exclusive use of the same bus. A driver capture blocks it too -- this one takes the
-    // bus away from the driver, which is precisely the traffic the other is recording.
+    // Both discovery and a driver capture exclude it: it takes the bus away from the driver,
+    // which is exactly the traffic a driver capture records.
     ctx.requestCapture = [](const diag::CaptureConfig& config, const SerialProfile& profile) {
         if (g_discovery.busy() || g_driverCapture.busy() || g_registerReader.busy() ||
             g_driverQuery.busy()) {
@@ -898,9 +844,9 @@ void startRestApi() {
         return g_capture.request(config, profile);
     };
     ctx.captureReport = [] { return g_capture.report(); };
-    // The mirror of the two above. Nothing else may be holding or about to hold the bus: a
-    // recording of a probe sweep or of a passive window (in which the bridge says nothing at
-    // all) is not what this report claims to contain.
+    // Nothing else may hold or be about to hold the bus: a recording of a probe sweep or of a
+    // passive window (in which the bridge says nothing at all) is not what this report claims
+    // to contain.
     ctx.requestDriverCapture = [](const diag::TapConfig& config) {
         // A waiting register read too: it would land inside the window and be filed as the
         // driver's own traffic.
@@ -908,17 +854,16 @@ void startRestApi() {
             g_driverQuery.busy()) {
             return false;
         }
-        // The line is not the operator's to choose here -- there is a working driver and it is
-        // already talking. Read from the bridge rather than taken from the request, so the
-        // report cannot end up describing a line the capture did not run at.
+        // The line is not the operator's to choose here: there is a working driver already
+        // talking. Read from the bridge rather than taken from the request, so the report
+        // cannot describe a line the capture did not run at.
         std::lock_guard<std::mutex> lock(g_configMutex);
         return g_driverCapture.request(config, effectiveSerialProfile());
     };
     ctx.driverCaptureReport = [] { return g_driverCapture.report(); };
-    // Refused while anything else holds or is about to hold the bus, for the reasons the three
-    // above give each other: a read inside a probe sweep, a passive window or a driver capture
-    // either goes out on a line it was not meant for or lands in a recording that claims to be
-    // something else.
+    // Refused while anything else holds or is about to hold the bus: a read inside a probe
+    // sweep, a passive window or a driver capture either goes out on a line it was not meant
+    // for or lands in a recording that claims to be something else.
     ctx.requestRegisterRead = [](const RegisterReadRequest& request) {
         if (g_discovery.busy() || g_capture.busy() || g_driverCapture.busy() ||
             g_driverQuery.busy()) {
@@ -934,8 +879,8 @@ void startRestApi() {
         }
         return registerReadFitsBus(drivers);
     };
-    // A driver query goes out on the bus like a register read, so it waits its turn behind the
-    // same four, and they wait behind it.
+    // A driver query goes out on the bus like a register read, so it excludes and is excluded
+    // by the same four.
     ctx.requestDriverQuery = [](const std::string& deviceId, const std::string& query) {
         if (g_discovery.busy() || g_capture.busy() || g_driverCapture.busy() ||
             g_registerReader.busy()) {
@@ -955,9 +900,8 @@ void startRestApi() {
         return catalog;
     };
     ctx.faultFrames = [] { return g_faultLog.snapshot(); };
-    // From the web task, while the bus task polls. Safe for the reason the catalog above is:
-    // g_contexts is complete before any output starts, and decodeFaultFrame() is a const pure
-    // function that reads nothing a poll writes.
+    // From the web task, while the bus task polls. Safe because g_contexts is complete before
+    // any output starts and decodeFaultFrame() is a const function of its arguments.
     ctx.decodeFaultFrame = [](const std::string& deviceId, const std::vector<uint8_t>& frame) {
         for (size_t i = 0; i < g_deviceIds.size() && i < g_contexts.size(); ++i) {
             if (faultlog::storedId(g_deviceIds[i]) == deviceId) {
@@ -1025,14 +969,13 @@ void startRestApi() {
 void reconcileAnnouncedDevices(const BridgeInfo& bridge) {
     // Only when every configured device actually started. g_deviceIds holds the devices that
     // STARTED; one skipped for a duplicate id, a driver that is not compiled in or a full slot
-    // table is still configured, and tearing its Home Assistant entities down over a typo that
+    // table is still configured, and tearing down its Home Assistant entities over a typo that
     // gets corrected in a minute is worse than leaving them one boot longer. Nothing here can
-    // know the id of a device that never got a driver -- the id comes from the driver -- so the
-    // right move is to defer the whole reconciliation and leave the bookkeeping untouched.
-    // A bridge with devices configured and none started stops here too.
-    // One with NO devices configured passes (0 of 0), and that is right: whatever non-primary
-    // device trees an earlier configuration announced are now genuinely removed, and the
-    // bridge-scoped tree is never cleared by devicesToForget.
+    // know the id of a device that never got a driver (the id comes from the driver), so the
+    // whole reconciliation is deferred and the bookkeeping left untouched. A bridge with
+    // devices configured and none started stops here too. One with NO devices configured passes
+    // (0 of 0): whatever non-primary device trees an earlier configuration announced are now
+    // genuinely removed, and the bridge-scoped tree is never cleared by devicesToForget.
     if (g_deviceIds.size() != g_devicesConfigured) {
         log::warn("MQTT: not clearing retained device topics this boot -- %u of %u configured "
                   "devices started; fix them and reboot",
@@ -1042,26 +985,21 @@ void reconcileAnnouncedDevices(const BridgeInfo& bridge) {
         return;
     }
 
-    // What the running MQTT output actually announced under, not the live configuration. The
-    // live one is the wrong source twice over: a base topic saved since boot has not been
-    // announced yet (MQTT picks it up at the next restart), so recording it would make the next
-    // boot believe the move already happened; and reading its strings here, on rs485Task, raced
-    // a PATCH replacing the whole object on the AsyncTCP task (see g_configMutex). The output's
-    // own copy is fixed for its lifetime, so it needs no lock.
+    // What the running MQTT output actually announced under, not the live configuration: a
+    // base topic saved since boot has not been announced yet, so recording it would make the
+    // next boot believe the move already happened, and reading the live strings here, on
+    // rs485Task, would race a PATCH replacing the whole object on the AsyncTCP task (see
+    // g_configMutex). The output's own copy is fixed for its lifetime, so it needs no lock.
     const std::string& baseTopic       = g_mqtt->baseTopic();
     const std::string& discoveryPrefix = g_mqtt->discoveryPrefix();
 
     const auto previous = g_store.announcement();
     // Say it, once, if the tree moved. Nothing is cleared automatically: the retained payloads
-    // under an old base topic are litter, but the discovery configs under an old prefix are the
-    // live Home Assistant entities if only the base topic changed -- deviceUniqueBase() does not
-    // include it, so those configs are OVERWRITTEN in place rather than orphaned. An automatic
-    // sweep that gets that distinction wrong deletes a working device from someone's dashboard
-    // while nobody is watching, which is why no comparable project does this in firmware either
-    // (ESPHome ships `esphome clean-mqtt` as a first-party subcommand; Tasmota has none of its
-    // own and points at Tasmota Device Manager, a community tool -- both host-side, both run
-    // deliberately by a human). What the bridge CAN do that an external script cannot is know where
-    // its own topics used to be, so it names them. See docs/mqtt.md and issue #41.
+    // under an old base topic are litter, but if only the base topic changed the discovery
+    // configs under the old prefix are the live Home Assistant entities (deviceUniqueBase()
+    // does not include it, so they are OVERWRITTEN in place, not orphaned). An automatic sweep
+    // that gets that distinction wrong deletes a working device from a dashboard unattended;
+    // the bridge names the old topics instead. See docs/mqtt.md.
     if (previous.prefixesKnown()) {
         if (previous.baseTopic != baseTopic) {
             log::warn("MQTT: base topic changed %s -> %s; retained payloads under "
@@ -1120,11 +1058,9 @@ void restoreDriverLine() {
         d->begin(g_transport);
     }
     if (!g_drivers.empty()) {
-        // begin() has just put the line back on the driver's own first profile, exactly as it
-        // does at boot. Without this, running discovery from the web UI on a healthy bridge
-        // silently undid the stored override and the inverter went quiet until the next power
-        // cycle -- the same failure that override exists to prevent, on the one path that
-        // reconfigures the line at runtime.
+        // begin() has just put the line back on the driver's own first profile, as at boot.
+        // Without this the stored override is undone and the inverter goes quiet until the next
+        // power cycle.
         applySerialOverride();
     }
 }
@@ -1132,8 +1068,8 @@ void restoreDriverLine() {
 /// Moves what a device's driver kept after a poll into the log, and says so per record.
 ///
 /// Two lines, because the logger clips a message at 219 characters and one line with both the
-/// header and the bytes loses the end of the frame. On its own line a frame of up to 68 bytes
-/// is whole; a longer one is clipped here and whole in the log ring.
+/// header and the bytes would lose the end of the frame. With a timestamp, up to 69 bytes fit;
+/// a longer frame is clipped here and kept whole (up to faultlog::kFrameBytes) in g_faultLog.
 void recordFaultFrames(size_t index) {
     for (const FaultRecord& rec : g_contexts[index]->driver().takeFaultRecords()) {
         std::string hex;
@@ -1154,25 +1090,18 @@ void recordFaultFrames(size_t index) {
 
 void rs485Task(void* /*arg*/) {
     for (;;) {
-        // One feed per iteration. The 120 s budget covers a normal iteration; an extended
-        // discovery run no longer fits inside one feed and provides its own, per probe -- see
-        // the call below and the watchdog setup in setup().
+        // One feed per iteration; the 120 s budget (see the watchdog setup in setup()) covers a
+        // normal one. An extended discovery run does not fit in one feed and feeds per probe.
         esp_task_wdt_reset();
-        // Own stack headroom into diagnostics: the 8192 sizing rests on one measured crash;
-        // this keeps creeping growth visible in the API instead of leaving
-        // the canary as the only witness. ESP-IDF returns BYTES (StackType_t is uint8_t
-        // on xtensa); the scan only walks the unused region -- microseconds.
+        // Own stack headroom into diagnostics: the 8192 sizing rests on one measured crash, and
+        // this keeps creeping growth visible in the API. ESP-IDF returns BYTES (StackType_t is
+        // uint8_t on xtensa); the scan only walks the unused region.
         g_diagnostics.recordRs485StackFree(
             static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr)));
-        // The driver capture, and note that it does NOT `continue`. Every other branch in this
-        // loop takes the iteration away from polling because it needs the bus to itself; this
-        // one arms a recorder and gets out of the way, because the poll further down is the
-        // thing it exists to record. Taking the iteration would reproduce exactly the bug that
-        // issue #62 is about -- a capture that records nothing because it paused the driver
-        // whose traffic it wanted.
-        //
-        // It is also first, so that a capture armed this iteration covers the poll in the same
-        // iteration rather than starting one cycle late.
+        // The driver capture does NOT `continue`. Every other branch here takes the iteration
+        // away from polling because it needs the bus to itself; this one arms a recorder and
+        // gets out of the way, because the poll further down is the traffic it records. It is
+        // first so that a capture armed this iteration covers the poll in the same iteration.
         switch (g_driverCapture.service(g_transport)) {
             case DriverCaptureService::Armed:
                 log::info("driver capture: recording the bus for %u s",
@@ -1194,9 +1123,9 @@ void rs485Task(void* /*arg*/) {
         // Discovery first, and instead of polling this cycle: probing re-registers every
         // inverter on the bus, so the two must never interleave. This task owns the bus, which
         // is why the web handler only ever *requests* a run.
-        // The watchdog is fed per PROBE, not once per iteration: an extended run now sweeps
-        // eight addresses per driver per profile, and on a silent bus every one of those is a
-        // response timeout. The one feed above covered a run that was a handful of probes long.
+        // The watchdog is fed per PROBE, not once per iteration: an extended run sweeps many
+        // addresses per driver per profile, and on a silent bus every probe is a response
+        // timeout.
         if (g_discovery.runIfRequested(g_transport, [] { esp_task_wdt_reset(); })) {
             Serial.printf("[discovery] %s\n", g_discovery.report().outcome.reason.c_str());
             // The probe left the bus re-registered and the line on the driver's default; make
@@ -1205,13 +1134,12 @@ void rs485Task(void* /*arg*/) {
             vTaskDelay(pdMS_TO_TICKS(250));
             continue;
         }
-        // A capture, on exactly the same terms: instead of this cycle's poll, not alongside it.
-        // That is the whole concurrency answer -- there is no iteration in which the bus is
-        // being listened to AND polled, so the two cannot interleave by construction.
+        // A capture, on exactly the same terms: instead of this cycle's poll, never alongside
+        // it, so the bus is never listened to AND polled at once.
         //
         // The watchdog is fed per read iteration, not once here: a window is tens of seconds
-        // inside this single iteration, which the 120 s budget above would not survive on its
-        // own at the maximum window length.
+        // inside this single iteration, which the 120 s budget would not survive at the
+        // maximum window length.
         if (g_capture.runIfRequested(g_transport, [] { esp_task_wdt_reset(); })) {
             const auto report = g_capture.report();
             log::info("capture: %u frames, %u bytes, %u with a valid Modbus CRC",
@@ -1219,20 +1147,19 @@ void rs485Task(void* /*arg*/) {
                       static_cast<unsigned>(report.totalBytes),
                       static_cast<unsigned>(report.modbusFrames));
             // Only when the line was actually changed. The capture listens at settings the
-            // operator chose, which for an unidentified device is precisely NOT the driver's,
-            // so leaving them in place would silence a working inverter until the next reboot.
-            // But a run that could not take the bus never got that far, and re-running begin()
-            // on every driver is a registration handshake on the AA55 family -- real traffic,
-            // on a bus that just said it was busy.
+            // operator chose, which for an unidentified device is NOT the driver's, so leaving
+            // them in place would silence a working inverter until the next reboot. But a run
+            // that could not take the bus never got that far, and re-running begin() on every
+            // driver is a registration handshake on the AA55 family -- real traffic, on a bus
+            // that just said it was busy.
             if (report.lineReconfigured) {
                 restoreDriverLine();
             }
             vTaskDelay(pdMS_TO_TICKS(250));
             continue;
         }
-        // A register read, on the same terms: one transaction in place of this cycle's poll.
-        // It goes out on the line the driver is using, which is the line the device on the
-        // other end is listening at.
+        // A register read, on the same terms: one transaction in place of this cycle's poll,
+        // on the line the driver is using, which is the line the device is listening at.
         if (g_registerReader.runIfRequested(g_transport)) {
             const auto report = g_registerReader.report();
             log::info("register read: unit %u fn 0x%02X %u+%u -> status %u",
@@ -1256,16 +1183,12 @@ void rs485Task(void* /*arg*/) {
             continue;
         }
         // A queued write command, on the same terms as discovery and capture above: instead of
-        // this cycle's poll, not alongside it. dispatch() may run a real RS485 transaction
-        // (execute() on a writable driver), so it gets the same exclusive slot a poll would --
-        // there must never be an iteration that both polls a device and dispatches a command,
-        // for the same bus-ownership reason discovery and capture cannot overlap a poll either.
+        // this cycle's poll, never alongside it. dispatch() may run a real RS485 transaction
+        // (execute() on a writable driver), so it gets the same exclusive slot a poll would.
         //
-        // REST and MQTT both reach g_commandQueue today (see submitCommand() above) -- what
-        // still does NOT exist is a driver that accepts anything put here: every shipping
-        // driver's execute() returns CommandResult::Unsupported, so this drains a queue that
-        // can genuinely fill but can never yet succeed, following the same request/consume
-        // shape already established above for discovery and capture.
+        // REST and MQTT both reach g_commandQueue (see submitCommand() above). A driver that
+        // does not declare the capability is refused by dispatch() before execute() runs; see
+        // docs/security.md for which drivers accept writes.
         std::optional<CommandQueue::Request> expired;
         if (auto request = g_commandQueue.take(nowMs(), &expired)) {
             DeviceContext* target = nullptr;
@@ -1296,14 +1219,11 @@ void rs485Task(void* /*arg*/) {
         // pass keeps the loop's timing independent of how many inverters are chained, and the
         // cursor keeps a device whose backoff has expired from always losing to the one before
         // it in the list.
-        //
-        // The manual-poll request is honoured by whichever device comes up first. exchange()
-        // clears the flag, so one request is still one poll.
         if (!g_contexts.empty()) {
-            // A manual poll always goes to device 1, never to whichever device the cursor
-            // happens to sit on. The wizard's test poll and POST /actions/poll are both read
-            // back through /api/v1/status, which serves the FIRST device -- so sending the poll
-            // anywhere else made the button report that nothing had happened.
+            // A manual poll always goes to the first started device, never to whichever device
+            // the cursor sits on: the wizard's test poll and POST /actions/poll are both read
+            // back through /api/v1/status, which serves the FIRST device. exchange() clears the
+            // flag, so one request is one poll.
             if (g_manualPollRequested.exchange(false)) {
                 const uint64_t   pollStart = nowMs();
                 const PollResult r         = g_contexts.front()->pollOnce();
@@ -1327,19 +1247,17 @@ void rs485Task(void* /*arg*/) {
                 const PollResult r         = ctx.pollOnce();
                 recordFaultFrames(index);
                 if (r == PollResult::Ok) {
-                    // Wall time of the whole transaction as this task experienced it --
-                    // preemption included, which is the point: this is the number that moves
-                    // when something else contends for the core or the bus stalls short of a
-                    // timeout. Failures are excluded; the snapshot field's comment says why.
+                    // Wall time of the whole transaction as this task experienced it,
+                    // preemption included: this is the number that moves when something else
+                    // contends for the core or the bus stalls short of a timeout. Failures are
+                    // excluded; the snapshot field's comment says why.
                     g_diagnostics.recordPollDuration(
                         static_cast<uint32_t>(nowMs() - pollStart));
                 }
                 if (r != PollResult::Ok) {
-                    // Bounded: one line per attempt, no payload, no growth over time. The device
-                    // ID rather than a position: a position among the STARTED devices is not the
-                    // position in the config, so "device 2" would name the wrong inverter as
-                    // soon as one failed to start -- and it carries the address, which is what
-                    // someone standing at the bus actually needs.
+                    // One line per attempt, no payload. The device ID rather than a position:
+                    // a position among the STARTED devices is not the position in the config,
+                    // and the ID carries the address someone standing at the bus needs.
                     log::warn("poll %s: %s", g_deviceIds[index].c_str(), pollResultName(r));
                 }
                 g_pollCursor = (index + 1) % g_contexts.size();
@@ -1350,12 +1268,11 @@ void rs485Task(void* /*arg*/) {
         // id, Modbus TCP by unit id, Prometheus by a `device` label. docs/architecture.md has
         // the table of what each one did about backwards compatibility for device 1.
         //
-        // Unconditionally, and that is the point: this block used to sit under a guard that was
-        // true only once some device had started. A relay board with no inverter, or a bridge
-        // whose configured devices all failed to start, ran no output at all -- MQTT never said
-        // `online` and never subscribed to the relay/DRM topics. With no device the views are
-        // empty: MQTT announces the bridge alone, and Modbus TCP, which updates a unit's map only
-        // for a device that started, keeps every unit at its "unknown" sentinels as before.
+        // Unconditionally: with no device started (a relay board with no inverter, or every
+        // configured device failed) MQTT must still say `online` and subscribe to the relay/DRM
+        // topics. The views are then empty: MQTT announces the bridge alone, and Modbus TCP,
+        // which updates a unit's map only for a device that started, keeps every unit at its
+        // "unknown" sentinels.
         {
             const auto bridge = bridgeInfo();
             const auto diag   = g_diagnostics.snapshot();
@@ -1375,15 +1292,10 @@ void rs485Task(void* /*arg*/) {
                 }
             }
             // Every device, one Modbus unit id each: configuration slot i is served at
-            // inverterUnitId + i.
-            //
-            // Keyed on g_configSlotIds -- the CONFIGURED positions -- not on g_deviceIds, which
-            // is compacted. A device that failed to start is absent from the latter, so keying
-            // on it moved every later inverter down a unit id: a client reading unit 2 would
-            // get inverter 3's watts with no way to notice, and a unit id is a wire contract
-            // nobody re-derives after bring-up. A slot with no device is passed as null;
-            // refresh() leaves its map at the constructed sentinels, so that unit answers
-            // offline with no readings rather than someone else's.
+            // inverterUnitId + i. Keyed on g_configSlotIds, not on the compacted g_deviceIds
+            // (see its declaration). A slot with no device is passed as null; refresh() leaves
+            // its map at the constructed sentinels, so that unit answers offline with no
+            // readings rather than someone else's.
             std::vector<const DeviceState*> modbusDevices;
             modbusDevices.reserve(g_configSlotIds.size());
             for (const auto& slotId : g_configSlotIds) {
@@ -1414,9 +1326,8 @@ void rs485Task(void* /*arg*/) {
 }  // namespace
 
 void setup() {
-    // No GPIO forcing here. Earlier revisions drove GPIO47 low first thing, believing this
-    // board was the Relay-1CH and that pin its relay. The real board (RS485-CAN) has no
-    // relay, and the safest state for a pin with no known function is untouched hi-Z.
+    // No GPIO is driven here: the safest state for a pin with no known function is untouched
+    // hi-Z. Relay pins are configured further down, on the boards that have them.
     // First thing, before anything that could crash: a boot that dies during setup still
     // leaves its predecessor's death recorded, and its own becomes the next entry.
     g_bootRecord = breadcrumbs::begin(
@@ -1431,8 +1342,8 @@ void setup() {
     }
     // Headless operation is the normal state: no USB host for months. HWCDC's default TX
     // timeout is 100 ms PER WRITE once the 256-byte ring fills with nobody draining it, and
-    // the logger runs on rs485Task too -- every log line would then stall polling for up to
-    // that timeout. Zero means drop-when-full: the REST log ring keeps every line anyway.
+    // the logger runs on rs485Task too, so every log line would stall polling for up to that
+    // timeout. Zero means drop-when-full: the REST log ring keeps every line anyway.
     Serial.setTxTimeoutMs(0);
 
     Serial.printf("\nHeliograph %s\nboard: %s\nreset reason: %d\n", kFirmwareVersion,
@@ -1448,14 +1359,13 @@ void setup() {
 
     // TZ before the FIRST log:: call, not merely before the RTC restore. formatLogTimestamp
     // renders through localtime_r, so a stamped line written while TZ is unset comes out in
-    // UTC with nothing saying so. That is not hypothetical: a warm reset (OTA reboot, the
-    // reboot action) keeps the system clock across the restart, so the clock is already valid
-    // here and the config line below shipped an hour or two in the past on every OTA -- the
-    // exact boot whose log gets read. A cold start hid it: the
-    // clock is not valid yet at this point, so the line carries an uptime stamp instead.
+    // UTC with nothing saying so. A warm reset (OTA reboot, the reboot action) keeps the system
+    // clock, so the clock is already valid here and the config line below was stamped in UTC on
+    // every OTA boot, the one whose log gets read; a cold start has no valid clock yet and
+    // carries an uptime stamp instead.
     //
-    // This is as early as it can go. The zone comes out of the stored configuration, so the
-    // load above has to have happened -- which is fine, because nothing on that path logs.
+    // This is as early as it can go: the zone comes out of the stored configuration, so the
+    // load above has to have happened, and nothing on that path logs.
     setenv("TZ", g_config.ntp.timezone.c_str(), 1);
     tzset();
 
@@ -1499,11 +1409,11 @@ void setup() {
             log::info("rtc: clock restored: %s (awaiting ntp for drift correction)",
                       n > 0 ? buf : "?");
         } else {
-            // Deliberately does not name a cause. readUtc() refuses for five distinct reasons
-            // -- oscillator stopped, a byte that is not valid BCD, a field out of range, a
-            // year outside 2024-2099, or a date that does not exist -- and only the first is
-            // "flat backup cell". Naming that one sent someone to replace a battery over what
-            // was actually a wiring or I2C fault.
+            // Deliberately does not name a cause. readUtc() refuses for several distinct
+            // reasons -- I2C read failed, oscillator stopped, a byte that is not valid BCD, a
+            // field out of range, a year outside 2024-2099, a date that does not exist -- and
+            // only the oscillator one means "flat backup cell"; naming it would send someone to
+            // replace a battery over a wiring or I2C fault.
             log::warn("rtc: present but gave no usable time; running without it until ntp "
                       "(flat backup cell, or a bad read -- check the I2C wiring if it persists)");
         }
@@ -1533,14 +1443,12 @@ void setup() {
     g_commandDispatcher.setReadOnlyMode(g_config.security.readOnlyMode);
     g_commandDispatcher.setWritesEnabled(g_config.control.inverterWritesEnabled);
 
-    // BOOT button, status LED and buzzer on boards that have them (6CH). No-op elsewhere.
+    // BOOT button, status LED and buzzer, on the boards that have each. No-op elsewhere.
     initOnboardIndicators();
 
-    // A factory-fresh device gets a UNIQUE default hostname (heliograph-a1b2c3, from the
-    // MAC) instead of the shared "heliograph": two bridges on one LAN -- configuring a
-    // second unit at home before installing it elsewhere is the normal way to deploy one --
-    // otherwise fight over the same mDNS name. Provisioned devices keep whatever hostname
-    // they were given; this only upgrades the never-configured default.
+    // A factory-fresh device gets a UNIQUE default hostname (heliograph-a1b2c3, from the MAC)
+    // instead of the shared "heliograph": two bridges on one LAN would otherwise fight over the
+    // same mDNS name. Provisioned devices keep whatever hostname they were given.
     if (!g_config.provisioned() && g_config.wifi.hostname == "heliograph") {
         g_config.wifi.hostname = g_wifi.bridgeId();
     }
@@ -1567,9 +1475,8 @@ void setup() {
     // so the poll loop has one thing to walk, and so a bring-up log reads in the same order the
     // settings page shows.
     // The plan -- which devices to start and which to refuse -- is decided in app/device_plan,
-    // where the host build can reach it. It used to be decided here, in the one file no test
-    // compiles, and the rule it enforces is the one that keeps a second instance of a
-    // single-device driver from wiping the first one's address off the bus.
+    // where the host build can reach it. Its rule keeps a second instance of a single-device
+    // driver from wiping the first one's address off the bus.
     const std::vector<app::PlannedDevice> planned =
         app::planDevices(g_config, driverId, g_registry);
     g_devicesConfigured = planned.size();
@@ -1583,20 +1490,15 @@ void setup() {
     for (size_t plannedIndex = 0; plannedIndex < planned.size(); ++plannedIndex) {
         const auto& p = planned[plannedIndex];
         // "Device 1" is the `driver` section; 2..N are additional_devices, which is how the
-        // settings page numbers them. Naming only the driver id was useless on the very bus
-        // this exists for: three inverters share one driver id, so all three failures read
-        // identically.
-        // The label goes in the PROBLEM text too. "device 2 could not be started" sends someone
-        // to count rows on the settings page; "device 2 (Schuur) could not be started" sends
-        // them to the shed. The row number stays, because that is what the settings page shows
-        // and an unlabelled bridge still needs to be told which row.
+        // settings page numbers them. Three inverters can share one driver id, so the row and
+        // the label go in the problem text: the label names the device ("device 2 (shed)") and
+        // the row number is what the settings page shows.
         const std::string row = app::describeRow(p.row, p.label);
 
         // The refusal was decided in planDevices(), before anything was created, because for a
         // driver that cannot share a bus begin() IS the damage: the AA55 handshake opens with a
         // bus-wide RE_REGISTER, so a second instance tells the first, already-polling inverter
-        // to forget its address. What is left here is REPORTING it -- the half that needs
-        // a serial port and a problems list, and the half that was never the interesting one.
+        // to forget its address. Only the reporting is left here.
         if (!p.shouldStart()) {
             log::warn("device '%s' skipped: this driver supports only one device per bridge",
                       p.id.c_str());
@@ -1607,8 +1509,7 @@ void setup() {
         auto driver = g_registry.create(p.id, g_transport, *p.options);
         if (!driver || !driver->begin(g_transport)) {
             // Named, and the loop continues: one unconfigurable device must not cost the others
-            // their poll. A bus with three inverters where the second has a typo'd driver id
-            // should still report the first and third.
+            // their poll.
             log::warn("device '%s' could not be started; the others still poll", p.id.c_str());
             g_deviceProblems.push_back(row + " ('" + p.id + "') could not be started");
             continue;
@@ -1618,10 +1519,9 @@ void setup() {
         const DeviceId id = driver->identity().deviceId();
         // Checked BEFORE add(), because add() is idempotent: re-adding a known id hands back
         // the existing store rather than refusing. That is right for a caller re-registering
-        // the same device, and exactly wrong here -- two configured devices sharing an id would
-        // have silently shared one store and overwritten each other's readings into one set of
-        // Home Assistant entities. An earlier version of this loop treated a null return as the
-        // collision signal; it never came.
+        // the same device, and wrong here -- two configured devices sharing an id would share
+        // one store and overwrite each other's readings into one set of Home Assistant
+        // entities.
         if (g_devices.contains(id)) {
             log::warn("device '%s' skipped: another configured device already resolves to id "
                       "'%s' -- give them different addresses", p.id.c_str(), id.c_str());
@@ -1681,34 +1581,23 @@ void setup() {
     TaskHandle_t rs485Handle = nullptr;
     xTaskCreatePinnedToCore(rs485Task, "rs485", 8192, nullptr, 5, &rs485Handle, 1);
 
-    // Watchdog coverage for both application tasks. Without this, only the idle tasks were
-    // watched: a HANG (as opposed to a crash) in loop() or rs485Task ran forever with no
-    // recovery -- and a hang after the OTA image was confirmed healthy is permanent, because
-    // a never-resetting device also never rolls back. 120 s, not the
-    // 5 s default: an extended discovery scan legitimately runs many back-to-back 3 s
-    // transactions between feeds, and the purpose here is catching forever-hangs, not
-    // latency policing.
+    // Watchdog coverage for both application tasks, so a HANG (as opposed to a crash) in
+    // loop() or rs485Task is recovered: a hang after the OTA image was confirmed healthy would
+    // otherwise be permanent, because a never-resetting device also never rolls back. 120 s,
+    // not the 5 s default: an extended discovery scan legitimately runs many back-to-back 3 s
+    // transactions between feeds, and the purpose here is catching forever-hangs, not latency
+    // policing.
     //
-    // Side effect worth naming: esp_task_wdt_reconfigure applies to EVERY watched task,
-    // including the core-0 idle task kept by idle_core_mask. So idle starvation on core 0,
-    // which the IDF default would have caught in 5 s, now takes two minutes to trip. The API
-    // has no per-task timeout, so the choice is this or no idle coverage at all; discovery
-    // needs the headroom more than idle starvation needs the faster trip.
+    // Side effect: esp_task_wdt_reconfigure applies to EVERY watched task, including the core-0
+    // idle task kept by idle_core_mask. So idle starvation on core 0, which the IDF default
+    // would have caught in 5 s, now takes two minutes to trip. The API has no per-task
+    // timeout, so the choice is this or no idle coverage at all.
     //
-    // THE ASYNCTCP TASK IS WATCHED, AND NOT BY OUR CHOICE. An earlier version of this comment
-    // said the opposite -- that it was "not watched at all" and that its liveness was reported
-    // through diagnostics fields called webLastServiceMs and mqttLastServiceMs. Both halves
-    // were wrong. AsyncTCP.h defaults CONFIG_ASYNC_TCP_USE_WDT to 1 and we do not override it;
-    // the library's #undef of it sits inside `#if defined(LIBRETINY)` and never applies on an
-    // ESP32, so async_tcp calls esp_task_wdt_add(NULL) on itself. And those two diagnostics
-    // fields exist nowhere but in that sentence.
-    //
-    // What that means in practice: any handler on the web task that blocks for longer than the
-    // timeout below panics the device. Today the longest is a WiFi scan of a few seconds, so
-    // there is headroom -- but anyone deciding "may I block here?" was being told the wrong
-    // answer by the comment that used to be here.
-    //
-    // The task espMqttClient creates for itself genuinely is unwatched.
+    // The AsyncTCP task is watched too, though not by our choice: AsyncTCP.h defaults
+    // CONFIG_ASYNC_TCP_USE_WDT to 1, we do not override it, and the library adds its own task
+    // to the watchdog. Any web handler that blocks for longer than the timeout below panics
+    // the device; the longest today is a WiFi scan of a few seconds. The task espMqttClient
+    // creates for itself is unwatched.
     esp_task_wdt_config_t wdtConfig = {
         .timeout_ms    = 120000,
         .idle_core_mask = 1 << 0,  // keep the idle-task coverage the sdkconfig had
@@ -1729,8 +1618,9 @@ void loop() {
     }
 
     // Confirm a freshly-flashed image to the bootloader once it has run healthily, so it is not
-    // rolled back on the next reboot. Latched: the check runs until it fires once. Gated on
-    // network health, not on an inverter poll -- the inverter is gone every night.
+    // rolled back on the next reboot. Latched: the check runs until it fires once. With a
+    // network the gate is network health, not an inverter poll -- the inverter is gone every
+    // night; without one it also needs a successful poll (see shouldConfirmHealthyBoot).
     static bool bootConfirmed = false;
     if (ota::shouldConfirmHealthyBoot(g_wifi.connected(), nowMs(), bootConfirmed,
                                       g_diagnostics.pollSuccessTotal() > 0)) {
@@ -1794,17 +1684,11 @@ void loop() {
         // Same per-task self-report as rs485Task; see the note there.
         g_diagnostics.recordLoopStackFree(
             static_cast<uint32_t>(uxTaskGetStackHighWaterMark(nullptr)));
-        // THE WHOLE FLEET, not the first device. This used to read g_state, which is
-        // assigned once while starting devices and then holds device 1 forever: on a bus of
-        // four, three could be dead and this line would report the healthy one every ten
-        // seconds. It also printed `inverter=%d` from a bool, so "1" meant online and read as
-        // a count -- identical output for one inverter and for eight.
-        //
-        // Summed by rest::totalsFor so the heartbeat and /api/v1/status cannot disagree about
-        // what "answering" means.
-        //
-        // Through the logger, not a raw print: the heartbeat then carries the same wall-clock
-        // stamp as everything else, which is what makes an unattended capture legible.
+        // The whole fleet, not the first device: with three of four inverters dead the line
+        // must not report the healthy one. Summed by rest::totalsFor so the heartbeat and
+        // /api/v1/status cannot disagree about what "answering" means. Through the logger, not
+        // a raw print, so the heartbeat carries the same wall-clock stamp as everything else,
+        // which is what makes an unattended capture legible.
         {
             const uint64_t                   now = nowMs();
             std::vector<rest::DeviceSummary> fleet;
@@ -1829,10 +1713,8 @@ void loop() {
                     continue;
                 }
                 if (f.everPolled) {
-                    // WHY, not just that. The old line carried valid= and stale= for the first
-                    // device, and folding three causes into one phrase would have dropped what
-                    // those flags were for. Offline before stale: a device that drops is marked
-                    // offline AND stale by markAllStale(), and the offline is the cause.
+                    // Offline before stale: a device that drops is marked offline AND stale by
+                    // markAllStale(), and the offline is the cause.
                     const char* why = !f.online          ? "offline"
                                       : f.dataStale      ? "stale"
                                                          : "no valid reading";
@@ -1845,11 +1727,10 @@ void loop() {
                     log::info("state:   %s has never answered", rest::displayName(f).c_str());
                 }
             }
-            // A device that never STARTED is not in the fleet at all -- it has no driver, so it
-            // has no id to print (see the reconciliation note above). Without this the count
-            // would read "3/4" with nothing named, which is the one case a reader cannot tell
-            // apart from a bug in the count. Said at boot too, but a capture taken hours later
-            // has long since lost that line out of the ring.
+            // A device that never STARTED is not in the fleet at all (it has no driver, so no
+            // id; see reconcileAnnouncedDevices), so without this the count would read "3/4"
+            // with nothing named. Said at boot too, but a capture taken hours later has long
+            // since lost that line out of the ring.
             for (const auto& p : g_deviceProblems) {
                 log::info("state:   %s", p.c_str());
             }

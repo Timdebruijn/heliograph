@@ -87,7 +87,7 @@ drives the socket. See "MQTT task model" below.
 | `rs485Task` | 1 | 5 | 8192 | UART1, active driver, poll cycle, discovery, and pushing snapshots to the outputs (`MqttOutput::loop()`, Modbus refresh, SSE notify). 8192 since the stack-canary crash of 2026-07-19 (TRACE path through newlib vsnprintf); see main.cpp | ✔ |
 | `mqttclient` (library) | 1 | 1 | 5120 | espMqttClient's internal task: socket TX/RX, keepalive, draining the outbox, and running the `onMessage`/`onDisconnect` callbacks | ✖ |
 | `loopTask` (Arduino) | 1 | 1 | 8192 | Wifi supervision, mDNS, diagnostics, relay safety | ✔ |
-| `async_tcp` (library) | 0 | 3 | 8192 | REST, web, SSE — managed by AsyncTCP | ✖ |
+| `async_tcp` (library) | 0 | 3 | 8192 | REST, web, SSE — managed by AsyncTCP | ✔ (registers itself) |
 | `eModbus server` (library) | 0 | 3 | 4096 | Modbus TCP clients | ✖ |
 
 Two of our own tasks, three library tasks. Deliberately minimal.
@@ -102,9 +102,10 @@ itself is microseconds of pure CPU against a protocol with second-scale timeouts
 Watchdog: `esp_task_wdt` with a 120 s timeout (an extended discovery scan legitimately runs
 many back-to-back 3 s transactions between feeds — since the address sweep it is fed **per
 probe** rather than once per cycle, because a full sweep is dozens of them inside one
-iteration); `rs485Task` and `loopTask` register with
-it, the library tasks do not. `rs485Task` calls `esp_task_wdt_reset()` every cycle, even when
-the poll fails — an unreachable inverter must never cause a reset.
+iteration); `rs485Task` and `loopTask` register with it, and so does `async_tcp`: AsyncTCP
+defaults `CONFIG_ASYNC_TCP_USE_WDT` to 1 and adds its own task (see the watchdog note in
+`setup()`). The other library tasks do not. `rs485Task` calls `esp_task_wdt_reset()` every
+cycle, even when the poll fails — an unreachable inverter must never cause a reset.
 
 Known trade-off: during an OTA upload, every flash write briefly disables the flash cache,
 which stalls any task executing code from flash — on both cores, core pinning does not help.
