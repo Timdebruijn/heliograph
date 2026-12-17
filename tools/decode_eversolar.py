@@ -62,8 +62,9 @@ COMMANDS = {
 NORMAL_INFO_SINGLE_BYTES = 28
 # Dual-string layout: 16 words / 32 bytes (namespace dual).
 NORMAL_INFO_DUAL_BYTES = 32
-# Extended variants: the same leading words followed by an 8-word tail. A real TL3000-20 sends
-# 44 (hardware capture); the dual equivalent is 50. Keep in step with
+# Extended variants: the same leading words followed by a tail. A real TL3000-20 sends 44
+# (hardware capture: an 8-word tail the parser reads); the dual equivalent is 50 (a 9-word tail
+# the parser does not read). Keep in step with
 # kNormalInfoSingleStringExtendedBytes / kNormalInfoDualStringExtendedBytes in the parser.
 NORMAL_INFO_SINGLE_EXTENDED_BYTES = 44
 NORMAL_INFO_DUAL_EXTENDED_BYTES = 50
@@ -180,12 +181,25 @@ def decode_frame(data: bytes, layout: str) -> int:
         print(f"length        OK: {expected_total} bytes total")
 
     # Checksum: sum over everything except the trailing 2 checksum bytes, big-endian.
-    if n >= expected_total and length >= 0:
+    rejected = ""
+    if n >= expected_total:
         body = data[: OFF_DATA + length]
         calc = checksum(body)
         stated = (data[OFF_DATA + length] << 8) | data[OFF_DATA + length + 1]
         ok = "OK" if calc == stated else "MISMATCH"
         print(f"checksum      stated {stated:#06x}, computed {calc:#06x}  {ok}")
+        if calc != stated:
+            rejected = "checksum mismatch"
+    else:
+        rejected = "frame shorter than its length byte"
+
+    # The source and destination are not judged here: which inverter address the firmware
+    # expects depends on its registration, which a single frame does not show.
+    if rejected:
+        print(
+            f"verdict       firmware would discard this frame ({rejected}); decoded below for"
+        )
+        print("              inspection only")
 
     print(f"payload       {payload.hex(' ').upper() if payload else '(empty)'}")
 
@@ -370,6 +384,7 @@ def _print_measurements(p: bytes, layout: str) -> None:
         row("PAC", "ac.power.total", f"{pac} W")
         row("E_TOTAL", "energy.total", f"{e_total:.1f} kWh")
         row("HOURS_UP", "inverter.operating_hours", f"{hours} h")
+        # No E_TOTAL note: the reference implementation has no three-phase layout to compare with.
         _print_status(op_mode)
         _print_unknowns(
             impedance=None,
@@ -385,6 +400,10 @@ def _print_status(op_mode: int) -> None:
     print(
         f'    OP_MODE    {op_mode} (0x{op_mode:04X})  status_code, status_text "{text}"'
     )
+    # As the driver derives it: 2 and 3 are a fault, 0 and 1 are not, any other mode is unknown
+    # and publishes null rather than "no fault".
+    fault = {0: "0", 1: "0", 2: "1", 3: "1"}.get(op_mode, "null")
+    print(f"    FAULT      {fault:<16} inverter.fault")
 
 
 def _print_tail(p: bytes) -> None:
