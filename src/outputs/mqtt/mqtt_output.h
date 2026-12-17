@@ -173,8 +173,8 @@ private:
         bool            discoveryPublished  = false;
         uint64_t        discoveredSignature = 0;
         /// The request id THIS channel most recently submitted and is still awaiting the real
-        /// outcome for, or empty when nothing is outstanding. Set in onMessage on a successful
-        /// submitCommand(); cleared by loop() once commandOutcomeProvider_ resolves it.
+        /// outcome for, or empty when nothing is outstanding. Set in handleCommandMessage() on a
+        /// successful submitCommand(); cleared by loop() once commandOutcomeProvider_ resolves it.
         std::string pendingCommandRequestId;
         /// The state payload last refused for size has been logged; cleared once one fits.
         bool stateRefusalLogged = false;
@@ -203,6 +203,27 @@ private:
     bool subscribeBridge();
     bool publishDiscovery(Channel& channel, const DeviceState& state, const BridgeInfo& bridge);
 
+    /// loop()'s steps, in the order it runs them. keepConnected() reconnects with back-off while
+    /// the link is down and returns true once it is up. The ESP32 build defines them; the host
+    /// build has no client and never calls them.
+    bool keepConnected(uint64_t nowMs);
+    void resyncIfRequested();
+    void publishDevice(const DeviceView& view, const BridgeInfo& bridge, uint64_t nowMs);
+    void publishCommandOutcome(Channel& channel);
+    void publishState(Channel& channel, const DeviceState& state, uint64_t nowMs);
+    void publishRelayState(const BridgeInfo& bridge);
+    void publishDiagnostics(const DiagnosticsSnapshot& diagnostics, const BridgeInfo& bridge,
+                            uint64_t nowMs);
+
+    /// Everything the broker delivers, on espMqttClient's task: a command topic first, then
+    /// DRM, then a relay; anything else is ignored. ESP32 build only, like the steps above.
+    void handleMessage(bool retained, const char* topic, const uint8_t* payload, size_t len,
+                       size_t index, size_t total);
+    /// True when `t` is one of the channels' command topics, handled or refused.
+    bool handleCommandMessage(const std::string& t, const uint8_t* payload, size_t len);
+    void handleDrmMessage(const uint8_t* payload, size_t len);
+    void handleRelayMessage(const std::string& t, const uint8_t* payload, size_t len);
+
     const MqttConfig config_;  // never reassigned: baseTopic()/discoveryPrefix() rely on it
     /// Bridge-scoped: availability, diagnostics, relay and DRM. Never a device's.
     MqttTopics   topics_;
@@ -211,7 +232,7 @@ private:
     std::vector<Channel> channels_;
     /// Guards channels_'s STRUCTURE (channelFor()'s push_back can reallocate it) and each
     /// Channel's pendingCommandRequestId. Both are touched from two tasks: loop() and
-    /// channelFor() run on the task that calls loop() (rs485Task), onMessage's command handling
+    /// channelFor() run on the task that calls loop() (rs485Task), handleCommandMessage()
     /// on espMqttClient's own task. A vector and a string need a mutex, not an atomic. Every
     /// OTHER Channel field stays single-task (only loop()/channelFor() touch it), so nothing
     /// else takes this lock.
@@ -249,7 +270,8 @@ private:
     CommandSubmitFn  commandSubmit_;
     CommandOutcomeFn commandOutcomeProvider_;
     uint8_t        relayCount_ = 0;  ///< copied at begin() for topic parsing in the callback
-    /// Set by onMessage (MQTT task) on EVERY received relay command, consumed by loop().
+    /// Set by handleRelayMessage() and handleDrmMessage() (MQTT task) on EVERY received relay or
+    /// DRM command, consumed by loop().
     /// Without it a refused or no-op command changes no state, nothing gets published, and
     /// the Home Assistant switch stays stuck "switching" instead of snapping back.
     /// Atomic: two tasks touch it.
@@ -300,7 +322,7 @@ inline constexpr uint32_t kMinFreeBlockBytes = 16384;
 ///
 /// ESP.getMaxAllocHeap() walks the internal heap's free-block bookkeeping under the heap lock,
 /// once per publish. It is not cached across a tick because publishTracked() is also called
-/// from onMessage on espMqttClient's own task, and a cache shared across tasks needs
+/// from handleMessage() on espMqttClient's own task, and a cache shared across tasks needs
 /// synchronisation for a saving nobody has shown matters.
 inline bool refusePublishForMemory(uint32_t largestFreeBlockBytes) {
     return largestFreeBlockBytes < kMinFreeBlockBytes;
