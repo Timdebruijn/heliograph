@@ -138,7 +138,7 @@ READBACK = {
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
-# Every key parse_profile() reads, per section; anything else is refused by _no_unknown_keys().
+# Every key the profile parsers read, per section; anything else is refused by _no_unknown_keys().
 # tomllib hands over whatever the file holds, so a key nobody reads is not an error on its own --
 # it is a typo that sits in the file looking honoured: `scal = 0.1` would publish the raw integer.
 # A key the parser starts reading has to be added here too, or the first profile that uses it
@@ -375,7 +375,7 @@ def _parse_meta(data: dict, where: Path) -> dict:
     }
 
 
-def _parse_serial(serial, where: Path) -> dict | None:
+def _parse_serial(serial: dict | None, where: Path) -> dict | None:
     if serial is None:
         return None
     sw = f"{where} [serial]"
@@ -392,7 +392,7 @@ def _parse_serial(serial, where: Path) -> dict | None:
     return {"baud": baud, "parity": parity, "stop_bits": stop_bits}
 
 
-def _parse_tcp_port(tcp, transports: list, where: Path) -> int:
+def _parse_tcp_port(tcp: dict | None, transports: list[str], where: Path) -> int:
     if tcp is None:
         return 502 if "tcp" in transports else 0  # 502: the Modbus TCP default
     _no_unknown_keys(tcp, "tcp", f"{where} [tcp]")
@@ -470,7 +470,11 @@ def _parse_registers(
 
 
 def _parse_register(
-    r: dict, rw: str, vocabulary: dict[str, str], seen: set[str], blocks: list[dict]
+    r: dict,
+    rw: str,
+    vocabulary: dict[str, str],
+    seen_measurements: set[str],
+    blocks: list[dict],
 ) -> dict:
     _no_unknown_keys(r, "register", rw, refused=("bitmask",))
     mid = _require(r, "measurement", str, rw)
@@ -481,9 +485,9 @@ def _parse_register(
             f"  Canonical ids: {known}\n"
             f"  (see docs/device-profiles/canonical-measurements.md)"
         )
-    if mid in seen:
+    if mid in seen_measurements:
         raise ProfileError(f"{rw}: measurement '{mid}' mapped twice")
-    seen.add(mid)
+    seen_measurements.add(mid)
     name = _require(r, "display_name", str, rw)
     if not name:
         raise ProfileError(f"{rw}: display_name must not be empty")
@@ -901,7 +905,7 @@ def _mode_write_fields(wr: dict, ww: str, cmd: str, rtype: str, words: int) -> d
     }
 
 
-def _range_write_fields(wr: dict, ww: str, cmd: str, rtype: str, scale) -> dict:
+def _range_write_fields(wr: dict, ww: str, cmd: str, rtype: str, scale: float) -> dict:
     if "options" in wr:
         raise ProfileError(
             f"{ww}: `options` applies only to a mode setpoint; '{cmd}' takes a number, "
