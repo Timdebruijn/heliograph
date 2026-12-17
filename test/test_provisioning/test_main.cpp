@@ -1768,11 +1768,7 @@ auto leaves(T& v) {
     } else if constexpr (std::is_same_v<U, SerialOverride>) {
         return leavesOfAll(MEMBERS(v, enabled, profile));
     } else if constexpr (std::is_same_v<U, SerialProfile>) {
-        // The one member left out on purpose. responseTimeoutMs is carried but governs nothing
-        // (see SerialOverride in configuration.h) and no path configures it. It is still bound,
-        // so a new SerialProfile member breaks this like any other.
-        [[maybe_unused]] auto& [baudRate, parity, dataBits, stopBits, responseTimeoutMs] = v;
-        return std::tie(baudRate, parity, dataBits, stopBits);
+        return MEMBERS(v, baudRate, parity, dataBits, stopBits, responseTimeoutMs);
     } else if constexpr (std::is_same_v<U, SecuritySettings>) {
         return MEMBERS(v, adminUsername, adminPassword, readOnlyMode);
     } else {
@@ -1791,8 +1787,9 @@ struct LeafSpec {
     const char* name;
     /// What configChangeRequiresReboot must answer when only this field changes.
     bool reboot;
-    /// validate() refuses every value but the default, so no fixture can set it and no
-    /// configuration that loads carries anything else. Not covered by the round trips.
+    /// Left at its default in every fixture, so not covered by the round trips. Either
+    /// validate() refuses every other value, so no configuration that loads carries one, or no
+    /// path stores it at all. Named here, one by one, so nothing else can be left out.
     bool pinned = false;
 };
 
@@ -1842,6 +1839,9 @@ constexpr LeafSpec kLeafSpecs[] = {
     {"serial.parity", true},
     {"serial.data_bits", true},
     {"serial.stop_bits", true},
+    // Carried but governs nothing (see SerialOverride in configuration.h); never stored. No
+    // restart either: SerialProfile::operator== leaves it out.
+    {"serial.response_timeout_ms", false, true},
     {"security.admin_username", false},
     {"security.admin_password", false},
     {"security.read_only_mode", false},
@@ -1853,14 +1853,24 @@ constexpr size_t kLeafCount =
 static_assert(std::size(kLeafSpecs) == kLeafCount,
               "kLeafSpecs must list every leaf of leaves(Configuration), in the same order");
 
-/// Calls f(std::integral_constant<size_t, I>) for every leaf index.
-template <class F, size_t... I>
-void forEachLeaf(F&& f, std::index_sequence<I...>) {
+// Same order as leaves(DriverSettings), for an additional device's own fields.
+constexpr const char* kDeviceLeafNames[] = {"driver_id", "options", "label"};
+static_assert(std::size(kDeviceLeafNames) ==
+                  std::tuple_size_v<decltype(leaves(std::declval<const DriverSettings&>()))>,
+              "kDeviceLeafNames must list every leaf of leaves(DriverSettings), in the same order");
+
+/// Calls f(std::integral_constant<size_t, I>) for every I below N.
+template <size_t N, class F, size_t... I>
+void forEachIndex(F&& f, std::index_sequence<I...>) {
     (f(std::integral_constant<size_t, I>{}), ...);
+}
+template <size_t N, class F>
+void forEachIndex(F&& f) {
+    forEachIndex<N>(std::forward<F>(f), std::make_index_sequence<N>{});
 }
 template <class F>
 void forEachLeaf(F&& f) {
-    forEachLeaf(std::forward<F>(f), std::make_index_sequence<kLeafCount>{});
+    forEachIndex<kLeafCount>(std::forward<F>(f));
 }
 
 /// Every field away from its default, and valid as a whole.
@@ -2003,6 +2013,17 @@ static void test_every_field_is_classified_for_reboot() {
         std::get<I>(leaves(changed))      = std::get<I>(leaves(other));
         TEST_ASSERT_EQUAL_MESSAGE(kLeafSpecs[I].reboot,
                                   configChangeRequiresReboot(base, changed), kLeafSpecs[I].name);
+    });
+    // The list leaf above empties the list, which a size check alone notices. Each field of a
+    // device on its own, length kept, is what reaches DriverSettings::operator==.
+    const DriverSettings blank;
+    forEachIndex<std::size(kDeviceLeafNames)>([&](auto i) {
+        constexpr size_t I = decltype(i)::value;
+        Configuration changed                                = base;
+        std::get<I>(leaves(changed.additionalDevices.front())) = std::get<I>(leaves(blank));
+        TEST_ASSERT_TRUE_MESSAGE(
+            configChangeRequiresReboot(base, changed),
+            (std::string("additional_devices[0].") + kDeviceLeafNames[I]).c_str());
     });
 }
 
