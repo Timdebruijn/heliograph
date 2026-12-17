@@ -3,15 +3,11 @@
 #
 # Refuses a tag that disagrees with the version the firmware reports about itself.
 #
-# There are two versions in a release and nothing used to compare them. The workflow takes its
-# number from the TAG NAME; the firmware reports the #defines in src/main.cpp, and that is what
-# lands in /api/v1/status, the Modbus identity block and the Home Assistant device. Tag without
-# bumping and every bridge reports the old number while latest.json advertises the new one --
-# and the dashboard's update check compares exactly those two, so it offers the same update
-# forever, to everyone, until somebody notices.
-#
-# That is not hypothetical: the bump was a manual step through 0.18.0, 0.18.1 and 0.18.2, and
-# went right three times only because someone remembered.
+# There are two versions in a release. The workflow takes its number from the TAG NAME; the
+# firmware reports the #defines in src/main.cpp, and that is what lands in /api/v1/status, the
+# Modbus identity block and the Home Assistant device. Tag without bumping and every bridge
+# reports the old number while latest.json advertises the new one -- and the dashboard's update
+# check compares exactly those two, so it offers the same update forever, to everyone.
 #
 # Usage:
 #   tools/check_version.sh            # print what the firmware declares
@@ -36,19 +32,16 @@ read_define() {
 
 declared="$(read_define HELIOGRAPH_VERSION_MAJOR).$(read_define HELIOGRAPH_VERSION_MINOR).$(read_define HELIOGRAPH_VERSION_PATCH)"
 
-# An explicit argument is always checked. GITHUB_REF_NAME is only checked when it LOOKS like a
-# release tag -- in ordinary CI that variable holds a branch name, and a version check that
-# tried to read "main" as a version would fail every pull request for a reason that has nothing
-# to do with the change. Being wired into the wrong workflow should do nothing, not break it.
+# An explicit argument is always checked. GITHUB_REF_NAME is only checked for a tag ref (or,
+# without GITHUB_REF_TYPE, a v-shaped name): in ordinary CI it holds a branch name, and reading
+# "main" as a version would fail every pull request for a reason unrelated to the change.
 tag="${1:-}"
 
 if [ "$tag" = "--self-test" ]; then
     self_fail=0
     # Driven through the ENVIRONMENT and with no argument, because that is how release.yml
-    # invokes this (`run: bash tools/check_version.sh`). An earlier version of this self-test
-    # passed each tag as an argument instead -- and every case still passed with the bug
-    # reintroduced, because the argument path was never the broken one. The bug was that a ref
-    # the old guard did not recognise never reached the comparison at all.
+    # invokes this (`run: bash tools/check_version.sh`). Passing a tag as an argument would
+    # skip the ref-type guard, which is where a wrongly unchecked ref gets through.
     expect() {  # expect <wanted-exit> <ref-type> <ref-name>
         local want="$1" rt="$2" rn="$3" got=0
         GITHUB_REF_TYPE="$rt" GITHUB_REF_NAME="$rn" "$0" >/dev/null 2>&1 || got=$?
@@ -59,17 +52,14 @@ if [ "$tag" = "--self-test" ]; then
     }
     expect 0 tag "v${declared}"
     expect 0 tag "v${declared}-rc1"
-    # Every one of these used to exit 0 WITHOUT CHECKING ANYTHING: the old guard recognised a
-    # release tag as /^v[0-9]/, so these refs left $tag empty and the script printed the
-    # declared version and returned success -- while release.yml triggers on the far wider
-    # "v*" and would have built and published each of them.
+    # release.yml triggers on "v*", so each of these tags builds and publishes: none may pass
+    # unchecked.
     expect 1 tag "vtest"
     expect 1 tag "v-wip"
     expect 1 tag "v"
     expect 1 tag "v1.2"
     expect 1 tag "v0.0.0"
-    # A branch must never be read as a version, whatever it is called. This is the false
-    # positive the old name-shape guard existed to avoid, and it still must not happen.
+    # A branch must never be read as a version, whatever it is called.
     expect 0 branch "v-something"
     expect 0 branch "main"
     # And with no ref type at all -- not Actions, or a runner that stopped setting it -- a
@@ -83,15 +73,14 @@ if [ "$tag" = "--self-test" ]; then
 fi
 
 # A release is identified by the REF TYPE, not by the shape of the name. GITHUB_REF_NAME holds
-# a branch name in ordinary CI, and the old heuristic told the two apart by reading the text --
-# which let through every tag that was not v<digit>, unchecked, while release.yml triggers on
-# "v*". A tag of vtest, v-wip or a bare v built and published a release with no version check
-# at all, and release.yml names the release ${GITHUB_REF_NAME#v}, so vtest shipped as "test".
+# a branch name in ordinary CI, and release.yml triggers on "v*": a name-shape test would let a
+# tag such as vtest, v-wip or a bare v publish with no version check, and release.yml names the
+# release ${GITHUB_REF_NAME#v}, so vtest would ship as "test".
 if [ -z "$tag" ]; then
     case "${GITHUB_REF_TYPE:-}" in
         tag) tag="${GITHUB_REF_NAME:-}" ;;
         # Unset means this is not a GitHub Actions run -- or a runner that stopped providing
-        # the variable. Fall back to the old name-shape heuristic rather than to NO CHECK: a
+        # the variable. Fall back to the name-shape heuristic rather than to NO CHECK: a
         # branch wrongly read as a version is a loud failure on a pull request, and a release
         # that skips its version check is a silent one. Given the choice, be loud.
         "")  case "${GITHUB_REF_NAME:-}" in v*) tag="$GITHUB_REF_NAME" ;; esac ;;

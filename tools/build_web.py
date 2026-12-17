@@ -20,8 +20,7 @@
 # good at repeated `document.querySelector` -- so the clever half is not worth owning.
 #
 # The output is NOT committed. Same rule as tools/gen_profiles.py: the authored header is the
-# source of truth, and a stale generated copy in the tree is exactly the drift that a build
-# step exists to prevent. platformio.ini runs this before every build.
+# source of truth. platformio.ini runs this before every build.
 #
 # USAGE
 #
@@ -52,11 +51,10 @@ RAW = re.compile(r'R"HTML\((.*?)\)HTML"', re.S)
 def find_chrome() -> str | None:
     """A Chrome or Chromium binary to render with, or None.
 
-    Lives here because this is the module every page-rendering tool already imports; it
-    existed twice, in check_dashboard_layout and make_screenshots, each with its own browser
-    list -- the drift that invites is two tools disagreeing about which browser they found.
-    Returning None rather than raising keeps the softer contract; a caller that cannot
-    continue without a browser raises at its own call site, with its own message.
+    Lives here because every page-rendering tool (check_dashboard_layout, make_screenshots)
+    already imports this module, so they cannot disagree about which browser they found.
+    Returning None rather than raising: a caller that cannot continue without a browser raises
+    at its own call site, with its own message.
     """
     for name in (
         "google-chrome",
@@ -92,11 +90,9 @@ def assets() -> pathlib.Path:
 def served_page(page: str = "index_html.h") -> str:
     """The page as the DEVICE SERVES IT: the literal, with the comments taken out.
 
-    The one function every other tool should call. check_dashboard_layout.py, make_screenshots.py
-    and preview_web.py each spelled out `strip_comments(extract(assets() / "index_html.h"))`,
-    which is three places to keep in step with a pipeline that has changed twice already. A
-    screenshot, a layout assertion and a preview of anything other than these bytes is a picture
-    of something no browser receives.
+    The one function check_dashboard_layout.py, make_screenshots.py and preview_web.py call, so
+    they cannot drift from the build pipeline. A screenshot, a layout assertion or a preview of
+    anything other than these bytes shows something no browser receives.
     """
     return strip_comments(extract(assets() / page))
 
@@ -108,9 +104,6 @@ def inject_before_script(html: str, *scripts: str) -> str:
     window.fetch, and a page that has already fired its first request answers it from the
     network instead -- which on a CI runner means a layout check that hangs, and on a desk means
     a preview looking for a bridge that is not there.
-
-    Written once because it was written twice, in the check and in the preview server, with the
-    same reasoning restated in both.
     """
     at = html.find("<script>")
     if at < 0:
@@ -149,10 +142,9 @@ def strip_comments(src: str) -> str:
     left alone too: it is part of the string's value.
 
     Backtick parity is a crude tracker, and deliberately so. It is counted only over lines
-    that survive comment removal, so the backticks inside the comment prose above them never
-    reach it -- but a backtick inside a '...' or "..." string on a kept line would still fool
-    it. That failure mode is conservative in the right direction: it makes the stripper skip
-    lines it could have stripped, never strip lines it should have kept.
+    that survive comment removal, but a backtick inside a '...' or "..." string on a kept line
+    still fools it. That failure is conservative: the stripper skips lines it could have
+    stripped, never strips lines it should have kept.
 
     The two block-comment forms are tracked separately. Conflating them (one flag closed by
     either `*/` or `-->`) lets an unterminated HTML comment swallow the rest of the file.
@@ -267,8 +259,7 @@ namespace heliograph::web {{
 def self_test() -> None:
     """The template-literal guard, stated as the cases it exists for.
 
-    It runs on every invocation because there is no Python test harness in this repo and a
-    guard nobody executes is a comment. It costs microseconds.
+    It runs on every invocation because there is no Python test harness in this repo.
     """
     # A line that opens a template literal keeps everything up to the closing backtick --
     # indent included, and `//` inside it is a URL, not a comment.

@@ -81,13 +81,12 @@ def contrast(a: str, b: str) -> float:
 def check_field_contrast(name: str, source: str) -> int:
     """A field's border must keep 3 to 1 (WCAG 1.4.11) against the card and its own background.
 
-    Fields used the --line token, 1.2 to 1 against the card, so a text box was hard to find. The
-    border now has its own token, --field. This reads it out of both themes' :root and does the
-    sum, so softening it below 3 to 1 fails here rather than in the next audit. And it holds every
-    field rule to that token: a CSS rule on input or select (disabled ones excepted: an inactive
-    control is exempt from 1.4.11 and keeps the faint edge) and an inline style on an input or
-    select must draw any border in var(--field), and a page must draw at least one, so a border
-    that is deleted or moved to another token fails too.
+    The border has its own token, --field. This reads it out of both themes' :root and does the
+    sum, so softening it below 3 to 1 fails here. It also holds every field rule to that token: a
+    CSS rule on input or select (disabled ones excepted: an inactive control is exempt from
+    1.4.11 and keeps the faint edge) and an inline style on an input or select must draw any
+    border in var(--field), and a page must draw at least one, so a border that is deleted or
+    moved to another token fails too.
     """
     themes = re.findall(r":root\{([^}]*)\}", source)
     if len(themes) != 2:
@@ -139,14 +138,12 @@ def check_field_contrast(name: str, source: str) -> int:
 def main() -> int:
     root = pathlib.Path(__file__).resolve().parent.parent
     status = 0
-    # One scratch directory for the whole run, removed on the way out. The previous form used
-    # NamedTemporaryFile(delete=False) and never unlinked, so every local run and every CI run
-    # left a .js file behind in the system temp directory.
 
     # The web installer is plain HTML, not a C++ asset, but its board select is a field too.
     flasher = (root / "flasher" / "index.html").read_text()
     status |= check_field_contrast("flasher/index.html", flasher)
     status |= check_no_action_links("flasher/index.html", flasher)
+    # One scratch directory for the whole run, removed on the way out.
     with tempfile.TemporaryDirectory(prefix="heliograph-js-") as scratch:
         for name in ASSETS:
             source = (root / name).read_text()
@@ -169,9 +166,8 @@ def main() -> int:
                     check=False,
                 )
             except FileNotFoundError:
-                # Without this the script dies on a bare traceback that names no cause. The
-                # check is genuinely unrunnable, so say which tool is missing and fail --
-                # skipping silently would report a clean tree that was never parsed.
+                # The check is unrunnable without node: name the missing tool and fail.
+                # Skipping silently would report a clean tree that was never parsed.
                 print(
                     "FAIL: node is not on PATH; install Node.js to syntax-check the web assets"
                 )
@@ -208,9 +204,8 @@ def main() -> int:
                 status |= check_new_boot(script, scratch)
                 status |= check_address_collision(script, scratch)
     # A final verdict, because the per-check lines are not the last thing printed: a failing
-    # check dumps node's stderr after its own FAIL line, and any tail of this output then shows
-    # a later check's OK. That is not hypothetical -- a real failure was read as green that way
-    # (2026-07-29). check_layering.sh has always ended with a verdict; this now does too.
+    # check dumps node's stderr after its own FAIL line, and a tail of this output then shows a
+    # later check's OK. A real failure was read as green that way (2026-07-29).
     print(f"RESULT: {'PASS' if status == 0 else 'FAIL'}")
     return status
 
@@ -220,23 +215,17 @@ def main() -> int:
 # not protect a handler: it turns an apostrophe into &#39;, the parser turns it back into an
 # apostrophe, and the string the handler was building closes early.
 #
-# That was live. A device id is driverId + '-' + the serial number the inverter reports over
-# RS485, and the only filter on those bytes is "printable ASCII", which includes the apostrophe.
-# A device supplying a crafted serial got script into the admin's authenticated session, where
-# sessionStorage holds the Basic-auth token.
+# An unescaped id in a handler is exploitable: a device id is driverId + '-' + the serial number
+# the inverter reports over RS485, and the only filter on those bytes is "printable ASCII",
+# which includes the apostrophe. A crafted serial would run script in the admin's authenticated
+# session, where sessionStorage holds the Basic-auth token.
 #
-# The fix was to move every interpolated value into a data-* attribute read back with
-# getAttribute. This check keeps it that way. It is deliberately shape-based rather than
-# taint-based: proving a given value is safe means reading code, and the pages are re-authored
-# from a design tool often enough that "someone will notice" is not a control. No exceptions --
-# a handler that needs a value takes it from data-*.
+# So every interpolated value goes into a data-* attribute read back with getAttribute, and this
+# check keeps it that way. It is shape-based rather than taint-based: proving a given value safe
+# means reading code. No exceptions -- a handler that needs a value takes it from data-*.
 # Matches any on-word, MINUS the handful that are not handlers, rather than an allowlist of
-# event names. Review showed why: an allowlist has to be exhaustive to work, and the first
-# version of it was missing onbeforetoggle, onmessageerror, onanimationcancel, onbeforematch,
-# oncontextlost, onrejectionhandled, ontransitionrun and the SVG SMIL handlers -- so the exact
-# original vulnerability, written with any of those, passed. HTML keeps adding events; this
-# denylist has one entry today (`online=${f.online}` in a template literal) and does not grow
-# when the platform does.
+# event names: an allowlist has to be exhaustive to work, and HTML keeps adding events. The
+# denylist has one entry today (`online=${f.online}` in a template literal).
 #
 # A false positive here is a loud CI failure on a pull request; a false negative is script
 # running in someone's session. Given the choice, be loud.
@@ -251,19 +240,19 @@ HANDLER_ATTR = re.compile(
 )
 
 # What makes a handler value UNSAFE is that some of it is computed. `${` and a backtick are how
-# this page normally does that; the rest are the ways review demonstrated round it.
+# this page normally does that; the rest are other ways to build a string.
 #
 # This cannot be exhaustive and is not the real defence. A shape check can always be evaded by
-# building the same string another way -- review did exactly that with Array.join(). It is here
-# to fail fast, in a second, on the form anyone would actually write. The defence that does not
-# depend on how the source is spelled is in check_dashboard_layout.py, which renders the page
-# with a hostile device serial and asserts no on* attribute in the DOM carries it.
+# building the same string another way, for example with Array.join(). It is here to fail fast
+# on the form anyone would actually write. The defence that does not depend on how the source
+# is spelled is in check_dashboard_layout.py, which renders the page with a hostile device
+# serial and asserts no on* attribute in the DOM carries it.
 DYNAMIC = re.compile(
     r"\$\{"  # template interpolation, how this page normally builds a value
     r"|`"  # a nested template literal
     r"|['\"]\s*\+|\+\s*['\"]"  # concatenation -- next to a quote, so /search?q=solar+panel
     #                            stays legal: a static URL is not a built value
-    r"|\.join\s*\(|\.concat\s*\(|String\.raw"  # the ways review got round the above
+    r"|\.join\s*\(|\.concat\s*\(|String\.raw"  # other ways to build a string
 )
 
 
@@ -344,10 +333,9 @@ def extract_function(source, name):
     if start < 0:
         return None
     # Walk the PARAMETER LIST to its closing paren first, then take the brace after it.
-    # Starting the brace match at the first `{` after the name is wrong for a default argument
-    # that is an object: `authFetch(url,opts={})` closed depth on the `}` of `{}` and returned
-    # a function cut off at its own signature, which node then reported as a syntax error two
-    # lines further down -- reading as "the page is broken" rather than "the extractor is".
+    # Starting at the first `{` after the name breaks on an object default argument such as
+    # `authFetch(url,opts={})`: depth closes on the `}` of `{}` and the function is cut off at
+    # its own signature, which node then reports as a page syntax error.
     depth = 0
     body_start = None
     for i in range(source.index("(", start), len(source)):
@@ -417,15 +405,13 @@ process.exit(bad === 0 ? 0 : 1);
 def check_fleet_mode(script, scratch):
     """One answer to "is this a fleet?", for the headline and for the chart under it.
 
-    It used to be answered three times in three places, and one of them differed: the sparkline
-    picked its source by `devices.length > 1` while the header and the hero used
-    devices_configured. A bridge with two inverters configured and one not yet answering then
-    charted a single inverter's output under a heading reading "all inverters stacked" -- and
-    when the second one started replying, the series switched source mid-curve and drew a step
-    that never happened.
+    The header, the hero and the sparkline must agree: by devices_configured, not by how many
+    devices currently answer. Otherwise a bridge with two inverters configured and one not yet
+    answering charts a single inverter's output under "all inverters stacked", and the series
+    switches source mid-curve when the second one starts replying.
 
     Silent while it lasts, because with one answering device the fleet total and that device's
-    own reading are the same number. That is what makes it worth a test rather than a comment.
+    own reading are the same number.
     """
     body = extract_function(script, "isFleet")
     if body is None:
@@ -499,14 +485,14 @@ process.exit(bad === 0 ? 0 : 1);
 def check_asleep(script, scratch):
     """Grey for an inverter asleep since dusk, red for every way that grey could hide a fault.
 
-    Every evening used to turn the dashboard red. The rule that replaces that alarm must not swallow
-    the states that are faults, and a mistake in either direction is silent: too eager hides a dead
-    inverter behind a grey dot, too strict brings the nightly red back. Times are local, built with
-    the Date constructor, so the cases hold in any timezone the check runs in.
+    The rule must not swallow the states that are faults, and a mistake in either direction is
+    silent: too eager hides a dead inverter behind a grey dot, too strict turns the dashboard red
+    every evening. Times are local, built with the Date constructor, so the cases hold in any
+    timezone the check runs in.
     """
     # asleep(f, now=Date.now()) and its siblings take a defaulted clock as the second argument,
-    # and filter()/map() hand a callback the array INDEX there: the clock test then ran in 1970,
-    # and a noon dropout at low output turned the header grey while its own row stayed red.
+    # and filter()/map() hand a callback the array INDEX there, so the clock test would run in
+    # 1970 and a noon dropout at low output would turn the header grey while its row stays red.
     bare = re.findall(
         r"\.(?:filter|map|some|every|find|findIndex)\((?:asleep|quietSince|histSpan)\)",
         script,
@@ -577,10 +563,9 @@ process.exit(bad === 0 ? 0 : 1);
 def check_control_confirm(script, scratch):
     """A Save that opens a control path asks first; one that only closes does not.
 
-    The access form applies immediately, and before this a tick on "Relays enabled" moved from a
-    checkbox to live contacts on an inverter's DRM port with no question asked. The rule has two
-    silent failure modes: asking for nothing (the old state) and asking on every save, which
-    trains people to click OK. Both directions are cases below.
+    The access form applies immediately, so a tick on "Relays enabled" goes straight to live
+    contacts on an inverter's DRM port. The rule has two silent failure modes: asking for nothing
+    and asking on every save, which trains people to click OK. Both directions are cases below.
     """
     body = extract_function(script, "controlConfirmText")
     state = extract_function(script, "controlState")
@@ -645,10 +630,10 @@ process.exit(bad === 0 ? 0 : 1);
 def check_new_boot(script, scratch):
     """A restart is noticed, and the page reloads unless that would eat someone's typing.
 
-    After a restart the old page kept running against the new boot: config, driver list and the
-    "waiting for a restart" list all from before, and after an OTA the page's own code from the
-    previous firmware. Missing a boot is silent, and so is the opposite mistake -- reloading while
-    a form is open throws away what was typed.
+    After a restart the open page would otherwise keep running against the new boot: config,
+    driver list and the "waiting for a restart" list from before, and after an OTA the page's own
+    code from the previous firmware. Missing a boot is silent, and so is the opposite mistake:
+    reloading while a form is open throws away what was typed.
     """
     parts = []
     for fn in ("isNewBoot", "newBootAction", "askedForRestart"):
@@ -708,9 +693,9 @@ process.exit(bad === 0 ? 0 : 1);
 def check_device_rows_fresh(script, scratch):
     """A write to additional_devices starts from the stored rows, not this page's old copy.
 
-    The API replaces the array whole. Built from a config this page read an hour ago, a removal in
-    one tab came back from another, and "remove row 1" removed whatever had moved into position 1.
-    Both are silent: the save succeeds, with the wrong rows.
+    The API replaces the array whole. Built from an old copy of the config, a removal in one tab
+    comes back from another, and "remove row 1" removes whatever has moved into position 1. Both
+    are silent: the save succeeds, with the wrong rows.
     """
     parts = []
     for fn in ("rowsOf", "sameRow", "freshRows", "removeExtraAt"):
@@ -765,7 +750,7 @@ def check_guarded_poll(script, scratch):
     """A polling loop never has two requests in flight.
 
     setInterval fires every second regardless; on a weak link a request takes up to its 10 s
-    timeout, so the loops behind a capture or a device search stacked ten requests on the bridge.
+    timeout, so an unguarded loop (a capture, a device search) stacks ten requests on the bridge.
     """
     body = extract_function(script, "guarded")
     if body is None:
@@ -831,10 +816,10 @@ const tick = guarded(slow);
 def check_inverters_single_flight(script, scratch):
     """A refresh asked for by an action is never dropped, and never runs alongside another.
 
-    The Inverters tab reloads after a save, a removal or an added row (force). One that landed
-    while the five-second background pass was out used to return at once: the pass that was
-    running had read the list before the save, its paint was the last word, and the row just
-    added stayed missing until the next timer.
+    The Inverters tab reloads after a save, a removal or an added row (force). One that lands
+    while the five-second background pass is out must not return at once: that pass read the list
+    before the save, its paint would be the last word, and the row just added would stay missing
+    until the next timer.
     """
     body = extract_function(script, "loadInverters")
     held = extract_function(script, "invHeldMs")
@@ -918,8 +903,8 @@ const getJson=async (u)=>{
 def check_new_poll(script, scratch):
     """A poll goes on the curve once, however many times /status is fetched while it is current.
 
-    The page fetches on every poll and at least every 5 s between them; sampling per fetch put
-    each 10 s poll on the curve twice.
+    The page fetches on every poll and at least every 5 s between them, so sampling per fetch
+    would put each 10 s poll on the curve twice.
     """
     body = extract_function(script, "newPoll")
     if body is None:
@@ -949,7 +934,7 @@ def check_history_span(script, scratch):
     """The power curve is headed with the span it covers, not "Today".
 
     At most 720 samples, one per poll, is an hour or two of the page being open; a chart opened
-    at 14:00 read "Today" at 17:00 while it showed 15:30 onwards.
+    at 14:00 would still read "Today" at 17:00 while showing 15:30 onwards.
     """
     parts = []
     for fn in ("record", "histSpan"):
@@ -1044,10 +1029,10 @@ def check_live_repaint(script, scratch):
     """The Live tab is rebuilt only when what it shows changed, and the timer holds back under a
     selection.
 
-    It was rebuilt on every refresh, up to once a second, and a rebuild drops a selection: a
-    reading could not be copied off the page that exists to show readings. The hold is the
-    timer's only (readerIsBusy): a tab switch still draws, or a selection left behind would keep
-    the tab on old readings.
+    A rebuild drops a text selection, and a refresh can come up to once a second, so rebuilding
+    on every refresh would make a reading impossible to copy. The hold is the timer's only
+    (readerIsBusy): a tab switch still draws, or a selection left behind would keep the tab on
+    old readings.
     """
     parts = []
     for fn in ("drawIfChanged", "setLive", "readerIsBusy", "agoSpan", "tickAges"):
@@ -1106,8 +1091,7 @@ process.exit(bad === 0 ? 0 : 1);
 def check_inv_ages(script, scratch):
     """The Inverters cards' "replied N s ago" ticks from the page's own per-device fetch.
 
-    It was in the markup and moved only with the five-second pass, the same frozen-then-jumping
-    readout the Live tab had.
+    It ticks every second; driven by the five-second pass it would sit frozen and then jump.
     """
     body = extract_function(script, "tickInvAges")
     if body is None:
@@ -1241,18 +1225,17 @@ process.exit(bad === 0 ? 0 : 1);
 def check_address_collision(script, scratch):
     """Two inverters answering to the same address are caught, whichever drivers they use.
 
-    There is ONE RS485 bus. The check keyed on driver+address, so it only ever noticed a
-    collision between two units of the same make -- while this firmware ships two Modbus
-    drivers (modbus_profile and sunspec) whose units share the numbering. The most likely real
-    collision walked straight past the card built to report it.
+    There is ONE RS485 bus. Keying on driver+address would only notice a collision between two
+    units of the same driver, while the two Modbus drivers (modbus_profile and sunspec) share
+    one unit numbering.
 
     Both directions matter. A protocol that does not address this way -- AA55 finds a device by
     serial number and declares no unit_id -- must not be dragged into a collision it cannot
     have, or the card cries wolf on a perfectly good bus.
     """
-    # addressProblem leans on both of these now: an address is the stored option OR the driver's
-    # declared default, and resolving only the first is the blind spot this check exists to keep
-    # closed. Pulled in rather than stubbed, so the test exercises the real resolution.
+    # addressProblem leans on both of these: an address is the stored option OR the driver's
+    # declared default, and resolving only the first is the blind spot this check exists to
+    # catch. Pulled in rather than stubbed, so the test exercises the real resolution.
     parts = []
     for fn in ("addressOptionOf", "addressOf", "canShare", "addressProblem"):
         piece = extract_function(script, fn)
@@ -1379,9 +1362,8 @@ def check_auth_prompt_reentrancy(script, scratch):
 
     refresh() runs on a 5 s timer and several tabs call authFetch from it, so a second prompt
     IS requested while the first is still open -- that is normal operation, not an edge case.
-    Until 0.15.2 the second call reset the username field and blanked the password field, so
-    on the Logs tab the box emptied itself every five seconds and could not be filled in at
-    all (reported from hardware 2026-07-26). Asserted here rather than left to review because
+    A second call that reset the username field and blanked the password field would empty the
+    box on the Logs tab every five seconds (seen on hardware, 2026-07-26). Asserted here because
     the failure needs a stopwatch and an unauthenticated session to see by hand.
     """
     body = extract_function(script, "askAuth")
@@ -1467,8 +1449,9 @@ def check_auth_fetch_unreachable(script, scratch):
     """A request that gets no answer resolves as a failure; it never rejects.
 
     fetch() rejects when the bridge reboots mid-request, the WiFi drops or the timeout runs out,
-    and none of the callers catch it: a save left "Applying…" on screen for good. authFetch turns
-    that into the same not-ok response every caller already handles, carrying a reason.
+    and none of the callers catch it, so a save would leave "Applying…" on screen for good.
+    authFetch turns that into the same not-ok response every caller already handles, carrying a
+    reason.
     """
     auth_fetch = extract_function(script, "authFetch")
     if auth_fetch is None:
@@ -1535,8 +1518,8 @@ def check_auth_fetch_race(script, scratch):
 
     Same root cause as the prompt bug: several tabs call authFetch from one 5 s refresh, so two
     requests can be in flight carrying the same stale credentials. The first 401 prompts, the
-    password is accepted and stored -- and the second 401, arriving after, used to clear it and
-    prompt again. To the user that is "I just signed in and it forgot".
+    password is accepted and stored -- and the second 401, arriving after, must not clear it and
+    prompt again; to the user that is "I just signed in and it forgot".
     """
     parts = []
     for fn in ("authFetch", "askAuth"):
@@ -1597,7 +1580,7 @@ def check_diag_single_flight(script, scratch):
     """Two callers asking for /diagnostics at once share one request.
 
     The first refresh starts it without waiting, and the Health tab awaits it when stale, so a
-    first load that lands on Health used to send it twice. A failed request must clear the
+    first load that lands on Health would send it twice. A failed request must clear the
     in-flight slot too, or the page never asks again.
     """
     body = extract_function(script, "loadDiag")
@@ -1635,8 +1618,8 @@ const fail = m => { console.error(m); bad++; };
 def check_sse_lifecycle(script, scratch):
     """A hidden tab holds no SSE stream, a visible one holds exactly one, and retries back off.
 
-    The bridge serves four SSE clients. A tab left in the background kept its slot and fetched
-    /status every second for days; four of them locked every later visitor out of the stream.
+    The bridge serves four SSE clients (kMaxSseClients). A background tab that kept its stream
+    would hold a slot for days; four of them lock every later visitor out.
     And a retry that fires after the tab already reconnected must not open a second stream.
     """
     parts = []
@@ -1723,7 +1706,7 @@ def check_state_event_gate(script, scratch):
     """An SSE `state` event refetches /status only when a poll landed or the data is 5 s old.
 
     The event fires about once a second; the inverter is polled every few seconds. Refetching on
-    every event was ~2.4 KB a second of JSON built on the board for nothing new. The gate must
+    every event would make the board build ~2.4 KB of JSON a second for nothing new. The gate must
     still refetch on a new poll at once, on the 5 s floor, and on an event with no count at all
     -- older firmware sends none, and a page that went quiet on it would look frozen.
     """
@@ -1767,7 +1750,7 @@ process.exit(bad === 0 ? 0 : 1);
 def check_bridge_clock(script, scratch):
     """The Bridge-tab clock is the last reading plus the time since it arrived.
 
-    /status is no longer fetched every second, so the clock ticks in the page. It must still say
+    /status is not fetched every second, so the clock ticks in the page. It must still say
     "not synced" before NTP, and must not turn a reading it cannot parse into "NaN-NaN-NaN".
     """
     body = extract_function(script, "clockText")

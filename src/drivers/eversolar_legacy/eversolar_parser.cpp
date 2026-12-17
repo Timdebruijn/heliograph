@@ -33,8 +33,8 @@ inline constexpr size_t kHoursUp = 12;
 inline constexpr size_t kOpMode  = 13;
 }  // namespace single
 
-// Word indices for the dual-string layout (16 words). Note that IAC/VAC swap places and
-// PAC moves: reading one layout with the other's indices produces believable garbage.
+// Word indices for the dual-string layout (16 words). IAC, VAC, PAC and everything after them
+// sit at other words: reading one layout with the other's indices produces believable garbage.
 namespace dual {
 inline constexpr size_t kTemp        = 0;
 inline constexpr size_t kEnergyToday = 1;

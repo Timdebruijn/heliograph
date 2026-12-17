@@ -2,7 +2,7 @@
 """Self-check for gen_profiles.py's read-back rule (docs/device-profiles/write-path.md).
 
 No shipped profile sets `verified = true`, so the refusal of a verified row without a read-back
-is otherwise never executed. This parses the MIC TL-X profile three ways, with the TOML edited
+is otherwise never executed. This parses the MIC TL-X profile with the TOML edited
 in memory -- nothing is written to the tree:
 
   1. as shipped, but verified          -> accepted, has_readback

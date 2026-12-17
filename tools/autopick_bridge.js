@@ -2,8 +2,8 @@
 // documented, legitimate setting meaning "let the firmware choose the highest-priority driver"
 // -- and the inverter it happens to serve is answering, producing 1850 W.
 //
-// This is the case that makes "is the config empty?" the wrong question on its own. Reading
-// only the config hid a producing fleet behind "no inverter set up yet".
+// An empty config is therefore not proof that nothing is set up; the page must also look at
+// what the fleet reports.
 (function(){
   const status = {
     device:{online:true,data_valid:true,data_stale:false,last_successful_poll_seconds_ago:4},
