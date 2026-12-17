@@ -127,7 +127,7 @@ static void test_eversolar_descriptor_states_the_truth() {
     const auto* d = r.find("eversolar_legacy");
     TEST_ASSERT_NOT_NULL(d);
 
-    TEST_ASSERT_FALSE(d->supportsWrite);  // the protocol defines no write operation
+    TEST_ASSERT_FALSE(d->supportsWrite);  // read-only by choice: the driver sends no write
     TEST_ASSERT_TRUE(d->supportsRead);
     TEST_ASSERT_TRUE(d->supportsAutoDetection);
     // Stable: eight clean unassisted sunrises on the production bridge, the only way the recovery

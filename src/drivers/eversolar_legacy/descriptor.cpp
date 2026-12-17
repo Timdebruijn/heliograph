@@ -13,8 +13,8 @@ const DriverDescriptor& descriptor() {
         x.protocol     = "EverSolar PMU RS485";
         x.description =
             "Manufacturer-specific PMU protocol over RS485, as used by Ever-Solar and "
-            "Zeversolar TL- and TLC-series inverters. Read-only: the protocol defines no write "
-            "operations.";
+            "Zeversolar TL- and TLC-series inverters. Read-only: the vendor protocol document "
+            "lists write functions, but this driver sends none.";
         x.supportedTransports = {TransportType::Rs485, TransportType::Mock};
         // 9600 8N1 is hardcoded in the reference implementation and is the only profile
         // known to work. Offering more would be guessing on a live bus.
@@ -36,9 +36,9 @@ const DriverDescriptor& descriptor() {
         // checksum errors, no invalid frames), with the back-off behaving as designed, so first
         // light is picked up within 60 s.
         //
-        // Not covered: two inverters on one bus (see below) and any write path, which this
-        // protocol does not define. The three-phase TLC series was added later and is Beta
-        // (docs/eversolar-protocol.md).
+        // Not covered: two inverters on one bus (see below) and any write path: the driver sends
+        // none (docs/eversolar-control-plan-2026-11-17.md). The three-phase TLC series was added
+        // later and is Beta (docs/eversolar-protocol.md).
         x.supportLevel            = DriverSupportLevel::Stable;
         x.probePriority           = 10;
         x.supportsAutoDetection   = true;
