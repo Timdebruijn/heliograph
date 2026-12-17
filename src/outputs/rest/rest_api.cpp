@@ -79,6 +79,18 @@ void sendMeasurementBody(AsyncWebServerRequest* request, const std::string& body
     request->send(200, kJson, body.c_str());
 }
 
+StateHandle firstDevice(const RestContext& context) {
+    const auto ids = context.devices->devices();
+    if (ids.empty()) {
+        return nullptr;
+    }
+    return context.devices->state(ids.front());
+}
+
+const DriverDescriptor* activeDescriptor(const RestContext& context, const DeviceState& state) {
+    return context.registry->find(state.identity.driverId);
+}
+
 }  // namespace
 
 RestApi::RestApi(RestContext context) : context_(std::move(context)) {}
@@ -201,6 +213,108 @@ void RestApi::notifyState(uint64_t nowMs, uint32_t pollTotal) {
     g_events->send(data, "state", static_cast<uint32_t>(nowMs));
 }
 
+// A state-changing request a browser sent from ANOTHER site's page (CSRF); see
+// cross_site.h for why Basic auth alone does not stop it and what the rule is. Answers 403
+// and returns true when refused. GET and HEAD are never refused: they change nothing, and a
+// link from elsewhere to a page or a backup download must keep working.
+//
+// Called from authorised(), so every admin route has it, and separately on the two routes
+// that skip authorised() while the setup portal is unsealed (provision, restore). A NEW
+// route that changes anything must go through one of the two; no host test can see it.
+//
+// The log line is throttled to one per kCrossSiteLogIntervalMs, with a count: a refused
+// request needs no credential, so otherwise any page could flood the log ring, push out boot
+// and fault history, and stall this task on the serial console.
+bool RestApi::crossSiteRefused(AsyncWebServerRequest* request) {
+    const WebRequestMethod method = request->method();
+    if (method == HTTP_GET || method == HTTP_HEAD) {
+        return false;
+    }
+    const auto header = [request](const char* name) -> std::string {
+        const AsyncWebHeader* h = request->getHeader(name);
+        return h != nullptr ? std::string(h->value().c_str()) : std::string();
+    };
+    if (!isCrossSiteRequest(header("Sec-Fetch-Site"), header("Origin"), header("Host"))) {
+        return false;
+    }
+    ++crossSiteRefusals_;
+    const uint64_t now = context_.clock();
+    if (!crossSiteLogged_ || now - lastCrossSiteLogMs_ >= kCrossSiteLogIntervalMs) {
+        log::warn("REST: refused %u cross-site write(s), latest %s %.48s from Origin '%.64s'",
+                  static_cast<unsigned>(crossSiteRefusals_), request->methodToString(),
+                  request->url().c_str(), header("Origin").c_str());
+        crossSiteRefusals_  = 0;
+        crossSiteLogged_    = true;
+        lastCrossSiteLogMs_ = now;
+    }
+    sendError(request, {403, "cross_site",
+                        "refused: this request came from another site's page. Use the "
+                        "bridge's own page; if that is where it came from, a browser "
+                        "setting or extension is hiding the page's origin (Origin: null)"});
+    return true;
+}
+
+// Authentication for every admin endpoint. Without a configured password these are refused
+// rather than left open: an unprovisioned device must not be controllable by whoever finds
+// it first.
+bool RestApi::authorised(AsyncWebServerRequest* request) {
+    if (crossSiteRefused(request)) {
+        return false;
+    }
+    const auto& sec = context_.config->security;
+    if (sec.adminPassword.empty()) {
+        sendError(request, {401, "not_configured",
+                            "no admin password is set; configure one before making changes"});
+        return false;
+    }
+    // Guessing is throttled; see auth_throttle.h. A locked-out client's password is not even
+    // looked at, and only a credential that was SENT and wrong counts (a request without one
+    // is how a browser asks for the prompt).
+    AsyncClient*      tcp    = request->client();
+    const std::string client = tcp != nullptr ? tcp->remoteIP().toString().c_str() : "";
+    const uint64_t    now    = context_.clock();
+    switch (g_authThrottle.check(client, now, request->hasHeader("Authorization"), [&] {
+        return request->authenticate(sec.adminUsername.c_str(), sec.adminPassword.c_str());
+    })) {
+        case AuthVerdict::Ok:
+            return true;
+        case AuthVerdict::Locked: {
+            // A 429 and no WWW-Authenticate: re-prompting for a password that will be
+            // refused anyway only invites another guess.
+            const uint64_t seconds = (g_authThrottle.retryAfterMs(client, now) + 999) / 1000;
+            sendError(request, {429, "auth_locked",
+                                "too many wrong admin passwords; try again in " +
+                                    std::to_string(seconds) + " s"});
+            return false;
+        }
+        case AuthVerdict::Wrong: {
+            // Bounded by the throttle itself: five per address, twenty a minute overall.
+            const uint64_t lockMs = g_authThrottle.retryAfterMs(client, now);
+            if (lockMs > 0) {
+                log::warn("REST: wrong admin credentials from %s; refused for the next %u s",
+                          client.c_str(), static_cast<unsigned>((lockMs + 999) / 1000));
+            } else {
+                log::warn("REST: wrong admin credentials from %s", client.c_str());
+            }
+            break;
+        }
+        case AuthVerdict::NoCredential:
+            break;
+    }
+    request->requestAuthentication();
+    return false;
+}
+
+bool RestApi::rateLimited(AsyncWebServerRequest* request) {
+    const uint64_t now = context_.clock();
+    if (now - lastActionMs_ < kActionRateLimitMs) {
+        sendError(request, {429, "rate_limited", "too many actions; try again shortly"});
+        return true;
+    }
+    lastActionMs_ = now;
+    return false;
+}
+
 bool RestApi::begin() {
     if (started_) {
         return true;
@@ -212,120 +326,61 @@ bool RestApi::begin() {
     g_events->authorizeConnect(
         [](AsyncWebServerRequest*) { return g_events->count() < kMaxSseClients; });
 
-    // A state-changing request a browser sent from ANOTHER site's page (CSRF); see
-    // cross_site.h for why Basic auth alone does not stop it and what the rule is. Answers 403
-    // and returns true when refused. GET and HEAD are never refused: they change nothing, and a
-    // link from elsewhere to a page or a backup download must keep working.
-    //
-    // Called from authorised(), so every admin route has it, and separately on the two routes
-    // that skip authorised() while the setup portal is unsealed (provision, restore). A NEW
-    // route that changes anything must go through one of the two; no host test can see it.
-    //
-    // The log line is throttled to one per kCrossSiteLogIntervalMs, with a count: a refused
-    // request needs no credential, so otherwise any page could flood the log ring, push out boot
-    // and fault history, and stall this task on the serial console.
-    auto crossSiteRefused = [this](AsyncWebServerRequest* request) -> bool {
-        const WebRequestMethod method = request->method();
-        if (method == HTTP_GET || method == HTTP_HEAD) {
-            return false;
-        }
-        const auto header = [request](const char* name) -> std::string {
-            const AsyncWebHeader* h = request->getHeader(name);
-            return h != nullptr ? std::string(h->value().c_str()) : std::string();
-        };
-        if (!isCrossSiteRequest(header("Sec-Fetch-Site"), header("Origin"), header("Host"))) {
-            return false;
-        }
-        ++crossSiteRefusals_;
-        const uint64_t now = context_.clock();
-        if (!crossSiteLogged_ || now - lastCrossSiteLogMs_ >= kCrossSiteLogIntervalMs) {
-            log::warn("REST: refused %u cross-site write(s), latest %s %.48s from Origin '%.64s'",
-                      static_cast<unsigned>(crossSiteRefusals_), request->methodToString(),
-                      request->url().c_str(), header("Origin").c_str());
-            crossSiteRefusals_  = 0;
-            crossSiteLogged_    = true;
-            lastCrossSiteLogMs_ = now;
-        }
-        sendError(request, {403, "cross_site",
-                            "refused: this request came from another site's page. Use the "
-                            "bridge's own page; if that is where it came from, a browser "
-                            "setting or extension is hiding the page's origin (Origin: null)"});
-        return true;
-    };
+    // The order is part of the routing: the library hands a request to the FIRST registered
+    // handler that matches it.
+    registerPortalRoutes();
+    registerReadRoutes();
+    registerConfigRoutes();
+    registerControlRoutes();
+    registerBusToolRoutes();
+    registerMaintenanceRoutes();
 
-    // Authentication for every admin endpoint. Without a configured password these are refused
-    // rather than left open: an unprovisioned device must not be controllable by whoever finds
-    // it first.
-    auto authorised = [this, crossSiteRefused](AsyncWebServerRequest* request) -> bool {
-        if (crossSiteRefused(request)) {
-            return false;
-        }
-        const auto& sec = context_.config->security;
-        if (sec.adminPassword.empty()) {
-            sendError(request, {401, "not_configured",
-                                "no admin password is set; configure one before making changes"});
-            return false;
-        }
-        // Guessing is throttled; see auth_throttle.h. A locked-out client's password is not even
-        // looked at, and only a credential that was SENT and wrong counts (a request without one
-        // is how a browser asks for the prompt).
-        AsyncClient*      tcp    = request->client();
-        const std::string client = tcp != nullptr ? tcp->remoteIP().toString().c_str() : "";
-        const uint64_t    now    = context_.clock();
-        switch (g_authThrottle.check(client, now, request->hasHeader("Authorization"), [&] {
-            return request->authenticate(sec.adminUsername.c_str(), sec.adminPassword.c_str());
-        })) {
-            case AuthVerdict::Ok:
-                return true;
-            case AuthVerdict::Locked: {
-                // A 429 and no WWW-Authenticate: re-prompting for a password that will be
-                // refused anyway only invites another guess.
-                const uint64_t seconds = (g_authThrottle.retryAfterMs(client, now) + 999) / 1000;
-                sendError(request, {429, "auth_locked",
-                                    "too many wrong admin passwords; try again in " +
-                                        std::to_string(seconds) + " s"});
-                return false;
+#if ENABLE_PROMETHEUS
+    g_server->on("/metrics", HTTP_GET, [this](AsyncWebServerRequest* request) {
+        // Every polled device, each with its own `device` label. The handles are held for the
+        // whole render: DeviceMetrics keeps a raw pointer into each snapshot.
+        const auto                                ids = context_.devices->devices();
+        std::vector<StateHandle>                  held;
+        std::vector<prometheus::DeviceMetrics>    devices;
+        held.reserve(ids.size());
+        devices.reserve(ids.size());
+        for (const auto& id : ids) {
+            if (StateHandle h = context_.devices->state(id)) {
+                held.push_back(std::move(h));
+                devices.push_back({id, held.back().get()});
             }
-            case AuthVerdict::Wrong: {
-                // Bounded by the throttle itself: five per address, twenty a minute overall.
-                const uint64_t lockMs = g_authThrottle.retryAfterMs(client, now);
-                if (lockMs > 0) {
-                    log::warn("REST: wrong admin credentials from %s; refused for the next %u s",
-                              client.c_str(), static_cast<unsigned>((lockMs + 999) / 1000));
-                } else {
-                    log::warn("REST: wrong admin credentials from %s", client.c_str());
-                }
-                break;
-            }
-            case AuthVerdict::NoCredential:
-                break;
         }
-        request->requestAuthentication();
-        return false;
-    };
-
-    auto rateLimited = [this](AsyncWebServerRequest* request) -> bool {
-        const uint64_t now = context_.clock();
-        if (now - lastActionMs_ < kActionRateLimitMs) {
-            sendError(request, {429, "rate_limited", "too many actions; try again shortly"});
-            return true;
+        if (devices.empty()) {
+            request->send(503, "text/plain", "# no device configured\n");
+            return;
         }
-        lastActionMs_ = now;
-        return false;
-    };
+        const auto body = prometheus::buildMetrics(devices, context_.bridgeInfo(),
+                                                   context_.diagnostics->snapshot());
+        request->send(200, "text/plain; version=0.0.4", body.c_str());
+    });
+#endif
 
-    auto firstDevice = [this]() -> StateHandle {
-        const auto ids = context_.devices->devices();
-        if (ids.empty()) {
-            return nullptr;
+    g_server->onNotFound([this](AsyncWebServerRequest* request) {
+        // Captive portal: while the setup AP is up, the DNS server resolves every name to
+        // us, so the phone's connectivity probes (Android /generate_204, Apple
+        // /hotspot-detect.html, Windows /connecttest.txt) arrive here as unknown paths.
+        // Redirecting them to the setup page is what makes the OS pop it up by itself.
+        // API paths keep their 404 -- a typo'd endpoint must not return HTML.
+        const bool portal = context_.portalActive && context_.portalActive();
+        if (portal && !request->url().startsWith("/api/")) {
+            request->redirect("http://" + WiFi.softAPIP().toString() + "/");
+            return;
         }
-        return context_.devices->state(ids.front());
-    };
+        sendError(request, {404, "not_found", "no such endpoint"});
+    });
 
-    auto activeDescriptor = [this](const DeviceState& state) -> const DriverDescriptor* {
-        return context_.registry->find(state.identity.driverId);
-    };
+    g_server->addHandler(g_events);
+    g_server->begin();
+    started_ = true;
+    return true;
+}
 
+void RestApi::registerPortalRoutes() {
     g_server->on("/", HTTP_GET, [this](AsyncWebServerRequest* request) {
         // While the portal is up there is no network, no device and no data: serve the setup
         // page instead of a dashboard full of dashes.
@@ -371,7 +426,7 @@ bool RestApi::begin() {
     // the wizard without exposing the neighbourhood's SSIDs to anyone on the LAN. The scan blocks
     // the web task for a couple of seconds and briefly takes the radio off-channel.
     g_server->on("/api/v1/wifi/scan", HTTP_GET,
-                 [this, authorised](AsyncWebServerRequest* request) {
+                 [this](AsyncWebServerRequest* request) {
         // Same gate as /provision, and for the same reason: the portal also returns on an
         // already-configured device after repeated WiFi failures, so "the portal is up" does
         // not imply "there is nothing to protect". Open only while no password exists yet.
@@ -385,7 +440,7 @@ bool RestApi::begin() {
 
     g_server->on(
         "/api/v1/provision", HTTP_POST,
-        [this, authorised, crossSiteRefused](AsyncWebServerRequest* request) {
+        [this](AsyncWebServerRequest* request) {
             // The request handler forms the response; the body handler only collects. If the
             // body never completed, nothing was queued and this is a genuinely empty POST.
             if (bodyMissing(request, "a JSON body is required")) {
@@ -455,11 +510,13 @@ bool RestApi::begin() {
             std::string* body = nullptr;
             collectBody(request, data, len, index, total, body);
         });
+}
 
+void RestApi::registerReadRoutes() {
     g_server->on("/api/v1/status", HTTP_GET,
-                 [this, firstDevice, activeDescriptor](AsyncWebServerRequest* request) {
+                 [this](AsyncWebServerRequest* request) {
         context_.diagnostics->recordRestRequest();
-        const auto snapshot = firstDevice();
+        const auto snapshot = firstDevice(context_);
         if (!snapshot) {
             // A bridge with nothing polling is exactly when someone needs this payload: it says
             // how many devices were CONFIGURED and why each one is missing (docs/rest-api.md:
@@ -505,7 +562,7 @@ bool RestApi::begin() {
         std::string body;
         if (!buildStatusPayload(*snapshot, ids.empty() ? std::string{} : ids.front(),
                                 context_.bridgeInfo(), context_.diagnostics->snapshot(),
-                                activeDescriptor(*snapshot), now, fleet, body)) {
+                                activeDescriptor(context_, *snapshot), now, fleet, body)) {
             sendError(request, {500, "payload_too_large", "status payload exceeded its bound"});
             return;
         }
@@ -536,7 +593,7 @@ bool RestApi::begin() {
     // needs -D ASYNCWEBSERVER_REGEX, which drags std::regex into the image. That is a lot of
     // flash and heap for a few routes with one variable path segment.
     g_server->on(AsyncURIMatcher::prefix("/api/v1/devices/"), HTTP_GET,
-                 [this, activeDescriptor](AsyncWebServerRequest* request) {
+                 [this](AsyncWebServerRequest* request) {
         context_.diagnostics->recordRestRequest();
 
         std::string path = request->url().c_str();
@@ -562,7 +619,7 @@ bool RestApi::begin() {
         std::string body;
         bool        ok = false;
         if (sub.empty()) {
-            ok = buildDevicePayload(*snapshot, deviceId, activeDescriptor(*snapshot),
+            ok = buildDevicePayload(*snapshot, deviceId, activeDescriptor(context_, *snapshot),
                                     context_.configSlotFor?context_.configSlotFor(deviceId):-1,
                                     context_.clock(), body);
         } else if (sub == "measurements") {
@@ -619,7 +676,7 @@ bool RestApi::begin() {
     // Admin-gated: the sanitized diagnostics are public, but raw log lines carry protocol
     // traffic and internal state. They contain no credentials -- the logger may never emit one
     // -- yet they are still richer than anything else this API hands out unauthenticated.
-    g_server->on("/api/v1/logs", HTTP_GET, [this, authorised](AsyncWebServerRequest* request) {
+    g_server->on("/api/v1/logs", HTTP_GET, [this](AsyncWebServerRequest* request) {
         if (!authorised(request)) {
             return;
         }
@@ -663,7 +720,9 @@ bool RestApi::begin() {
         }
         request->send(200, kJson, body.c_str());
     });
+}
 
+void RestApi::registerConfigRoutes() {
     // Unauthenticated on purpose: it contains no secrets by construction (serializeConfig
     // omits every password), and the UI needs it to render the settings form.
     //
@@ -684,7 +743,7 @@ bool RestApi::begin() {
     // rather than being read as a settings patch against a body that is a backup file.
     g_server->on(
         AsyncURIMatcher::exact("/api/v1/config"), HTTP_PATCH,
-        [this, authorised](AsyncWebServerRequest* request) {
+        [this](AsyncWebServerRequest* request) {
             // Auth here, not in the body handler (see collectBody).
             if (!authorised(request)) {
                 releaseBody();
@@ -793,7 +852,7 @@ bool RestApi::begin() {
     // Admin-gated even in its redacted form, unlike GET /config: it carries everything but the
     // passwords in one document, and nothing needs it except a signed-in human.
     g_server->on(AsyncURIMatcher::exact("/api/v1/config/backup"), HTTP_GET,
-                 [this, authorised](AsyncWebServerRequest* request) {
+                 [this](AsyncWebServerRequest* request) {
         if (!authorised(request)) {
             return;
         }
@@ -833,7 +892,7 @@ bool RestApi::begin() {
     // something other than what was shown.
     g_server->on(
         AsyncURIMatcher::exact("/api/v1/config/restore"), HTTP_POST,
-        [this, authorised, crossSiteRefused](AsyncWebServerRequest* request) {
+        [this](AsyncWebServerRequest* request) {
             // The same gate as /provision, for the same reason: the open setup portal also
             // returns on an ALREADY-CONFIGURED bridge after repeated WiFi failures, so it is gated
             // on whether a credential exists yet, not on whether the portal is up.
@@ -960,7 +1019,7 @@ bool RestApi::begin() {
         });
 
     g_server->on("/api/v1/actions/undo-restore", HTTP_POST,
-                 [this, authorised, rateLimited](AsyncWebServerRequest* request) {
+                 [this](AsyncWebServerRequest* request) {
         if (!authorised(request)) {
             return;
         }
@@ -1019,9 +1078,11 @@ bool RestApi::begin() {
             context_.requestReboot();
         }
     });
+}
 
+void RestApi::registerControlRoutes() {
     g_server->on("/api/v1/actions/poll", HTTP_POST,
-                 [this, authorised, rateLimited](AsyncWebServerRequest* request) {
+                 [this](AsyncWebServerRequest* request) {
         if (!authorised(request) || rateLimited(request)) {
             return;
         }
@@ -1043,7 +1104,7 @@ bool RestApi::begin() {
     // back with GET /api/v1/devices/<id>/commands/<request_id>.
     g_server->on(
         AsyncURIMatcher::prefix("/api/v1/devices/"), HTTP_POST,
-        [this, authorised, rateLimited](AsyncWebServerRequest* request) {
+        [this](AsyncWebServerRequest* request) {
             if (!authorised(request) || rateLimited(request)) {
                 releaseBody();
                 return;
@@ -1112,7 +1173,7 @@ bool RestApi::begin() {
     for (uint8_t relayIndex = 0; relayIndex < 8; ++relayIndex) {
         const std::string path = "/api/v1/relays/" + std::to_string(relayIndex) + "/set";
         g_server->on(path.c_str(), HTTP_POST,
-                     [this, authorised, rateLimited, relayIndex](AsyncWebServerRequest* request) {
+                     [this, relayIndex](AsyncWebServerRequest* request) {
         if (!authorised(request) || rateLimited(request)) {
             return;
         }
@@ -1157,7 +1218,7 @@ bool RestApi::begin() {
     // DRM mode: assert one named demand-response mode, release everything else. The mode
     // vocabulary comes from the configured relay roles (src/relays/drm.h).
     g_server->on("/api/v1/drm/set", HTTP_POST,
-                 [this, authorised, rateLimited](AsyncWebServerRequest* request) {
+                 [this](AsyncWebServerRequest* request) {
         if (!authorised(request) || rateLimited(request)) {
             return;
         }
@@ -1201,9 +1262,11 @@ bool RestApi::begin() {
                 return;
         }
     });
+}
 
+void RestApi::registerBusToolRoutes() {
     g_server->on("/api/v1/actions/discover", HTTP_POST,
-                 [this, authorised, rateLimited](AsyncWebServerRequest* request) {
+                 [this](AsyncWebServerRequest* request) {
         if (!authorised(request) || rateLimited(request)) {
             return;
         }
@@ -1222,7 +1285,7 @@ bool RestApi::begin() {
     // The register reader. Reads only (0x03/0x04), so read_only_mode does not apply; it is
     // still admin-gated, because it takes a poll slot and talks on the bus.
     g_server->on("/api/v1/actions/read-registers", HTTP_POST,
-                 [this, authorised, rateLimited](AsyncWebServerRequest* request) {
+                 [this](AsyncWebServerRequest* request) {
         if (!authorised(request) || rateLimited(request)) {
             return;
         }
@@ -1271,7 +1334,7 @@ bool RestApi::begin() {
     // reader -- reads only, so read_only_mode does not apply, but admin-gated because it takes a
     // poll slot and talks on the bus.
     g_server->on("/api/v1/actions/driver-query", HTTP_POST,
-                 [this, authorised, rateLimited](AsyncWebServerRequest* request) {
+                 [this](AsyncWebServerRequest* request) {
         if (!authorised(request) || rateLimited(request)) {
             return;
         }
@@ -1333,7 +1396,7 @@ bool RestApi::begin() {
     // `driver` for one we already talk to. Every parameter travels in the query: a handful of
     // numbers and two enums.
     g_server->on("/api/v1/actions/capture", HTTP_POST,
-                 [this, authorised, rateLimited](AsyncWebServerRequest* request) {
+                 [this](AsyncWebServerRequest* request) {
         if (!authorised(request) || rateLimited(request)) {
             return;
         }
@@ -1413,9 +1476,11 @@ bool RestApi::begin() {
         }
         request->send(200, kJson, body.c_str());
     });
+}
 
+void RestApi::registerMaintenanceRoutes() {
     g_server->on("/api/v1/actions/factory-reset", HTTP_POST,
-                 [this, authorised, rateLimited](AsyncWebServerRequest* request) {
+                 [this](AsyncWebServerRequest* request) {
         if (!authorised(request) || rateLimited(request)) {
             return;
         }
@@ -1441,7 +1506,7 @@ bool RestApi::begin() {
     // with the request) records that a definitive error response was already stored.
     g_server->on(
         "/api/v1/ota", HTTP_POST,
-        [this, authorised](AsyncWebServerRequest* request) {
+        [this](AsyncWebServerRequest* request) {
             if (request->_tempObject != nullptr) {
                 return;  // the upload callback already stored the specific error response
             }
@@ -1471,7 +1536,7 @@ bool RestApi::begin() {
                                g_ota.writtenSha256() + "\"}";
             request->send(200, kJson, body.c_str());
         },
-        [this, authorised](AsyncWebServerRequest* request, const String& filename, size_t index,
+        [this](AsyncWebServerRequest* request, const String& filename, size_t index,
                            uint8_t* data, size_t len, bool final) {
             (void)filename;
             (void)final;
@@ -1534,7 +1599,7 @@ bool RestApi::begin() {
         });
 
     g_server->on("/api/v1/actions/clear-coredump", HTTP_POST,
-                 [this, authorised, rateLimited](AsyncWebServerRequest* request) {
+                 [this](AsyncWebServerRequest* request) {
         if (!authorised(request) || rateLimited(request)) {
             return;
         }
@@ -1549,7 +1614,7 @@ bool RestApi::begin() {
     });
 
     g_server->on("/api/v1/actions/reboot", HTTP_POST,
-                 [this, authorised, rateLimited](AsyncWebServerRequest* request) {
+                 [this](AsyncWebServerRequest* request) {
         if (!authorised(request) || rateLimited(request)) {
             return;
         }
@@ -1564,50 +1629,6 @@ bool RestApi::begin() {
         request->send(202, kJson, "{\"status\":\"rebooting\"}");
         context_.requestReboot();
     });
-
-#if ENABLE_PROMETHEUS
-    g_server->on("/metrics", HTTP_GET, [this](AsyncWebServerRequest* request) {
-        // Every polled device, each with its own `device` label. The handles are held for the
-        // whole render: DeviceMetrics keeps a raw pointer into each snapshot.
-        const auto                                ids = context_.devices->devices();
-        std::vector<StateHandle>                  held;
-        std::vector<prometheus::DeviceMetrics>    devices;
-        held.reserve(ids.size());
-        devices.reserve(ids.size());
-        for (const auto& id : ids) {
-            if (StateHandle h = context_.devices->state(id)) {
-                held.push_back(std::move(h));
-                devices.push_back({id, held.back().get()});
-            }
-        }
-        if (devices.empty()) {
-            request->send(503, "text/plain", "# no device configured\n");
-            return;
-        }
-        const auto body = prometheus::buildMetrics(devices, context_.bridgeInfo(),
-                                                   context_.diagnostics->snapshot());
-        request->send(200, "text/plain; version=0.0.4", body.c_str());
-    });
-#endif
-
-    g_server->onNotFound([this](AsyncWebServerRequest* request) {
-        // Captive portal: while the setup AP is up, the DNS server resolves every name to
-        // us, so the phone's connectivity probes (Android /generate_204, Apple
-        // /hotspot-detect.html, Windows /connecttest.txt) arrive here as unknown paths.
-        // Redirecting them to the setup page is what makes the OS pop it up by itself.
-        // API paths keep their 404 -- a typo'd endpoint must not return HTML.
-        const bool portal = context_.portalActive && context_.portalActive();
-        if (portal && !request->url().startsWith("/api/")) {
-            request->redirect("http://" + WiFi.softAPIP().toString() + "/");
-            return;
-        }
-        sendError(request, {404, "not_found", "no such endpoint"});
-    });
-
-    g_server->addHandler(g_events);
-    g_server->begin();
-    started_ = true;
-    return true;
 }
 
 void RestApi::stop() {

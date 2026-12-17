@@ -182,6 +182,21 @@ public:
     void notifyState(uint64_t nowMs, uint32_t pollTotal);
 
 private:
+    /// One per area of the API, called by begin(). The ESP32 build defines them; the host build
+    /// has no server and never calls them.
+    void registerPortalRoutes();
+    void registerReadRoutes();
+    void registerConfigRoutes();
+    void registerControlRoutes();
+    void registerBusToolRoutes();
+    void registerMaintenanceRoutes();
+
+    /// The request gates. Each one that refuses has already answered the request, so the
+    /// handler only returns. See rest_api.cpp for what each checks.
+    bool crossSiteRefused(AsyncWebServerRequest* request);
+    bool authorised(AsyncWebServerRequest* request);
+    bool rateLimited(AsyncWebServerRequest* request);
+
     /// Accumulates a chunked body into bodyBuffer_. See the note on bodyBuffer_.
     ///
     /// `maxBytes` is per route: a configuration restore is larger than any other body, and
