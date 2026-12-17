@@ -113,11 +113,10 @@
     modbus:{enabled:true,port:502,unit_id:1,max_clients:8,idle_timeout_seconds:120},
     polling:{interval_seconds:10},
     serial:{override:false,baud_rate:9600,parity:'none',data_bits:8,stop_bits:1},
-    // options:{} ON PURPOSE, and it is what a real bridge carries. A primary configured through
-    // the wizard stores nothing here and answers at its driver's declared default -- exactly how
-    // 192.168.20.254 is set up. Giving it an explicit address made this stub "realistic" in the
-    // one way that hid a collision: the free-address search read stored options only, saw
-    // nothing taken, and handed the new row the address the primary was already using.
+    // options:{} on purpose: a primary configured through the wizard stores nothing here and
+    // answers at its driver's declared default. An explicit address would hide the case where
+    // the free-address search, which reads stored options only, hands a new row the address the
+    // primary already uses.
     driver:{id:'eversolar_legacy',label:'Schuur',options:{}},
     additional_devices:[
       {driver_id:'modbus_profile',label:'Garage',options:{profile:'sph_3_6kw',unit_id:'2'}},
@@ -151,9 +150,8 @@
     {id:'mock',supports_multiple_devices:true,display_name:'Mock Inverter',support_level:'stable',
       description:'A simulated three-phase hybrid, for UI and integration work with no bus.',
       serial_profiles:[],options:[{key:'unit_id',display_name:'Bus address',default_value:'1'}]},
-    // The one driver that answers NO. It is here because the page must be able to say so BEFORE
-    // a restart -- the firmware refuses the second row at boot, which is the wrong moment to
-    // find out, and until this field existed the page had no way to know.
+    // The one driver that answers NO: the page must say so before a restart, because the
+    // firmware refuses the second row at boot, which is too late to find out.
     {id:'solax_x1',supports_multiple_devices:false,display_name:'SolaX X1 (AA55)',support_level:'experimental',
       description:'One inverter per bridge: the address is handed out at registration, not read.',
       serial_profiles:[{baud_rate:9600,parity:'none',data_bits:8,stop_bits:1}],

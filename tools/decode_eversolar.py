@@ -13,11 +13,12 @@ Paste a hex line straight from the firmware's TRACE log (set logging.level = tra
 The "RS485 TX/RX" prefix, "0x" markers, colons and whitespace are all tolerated, so a line
 copied verbatim from the serial monitor works as-is.
 
-This is a Phase-3 aid: it makes a capture readable so the frame format, checksum and payload
-layout can be checked against a real TL3000-20, and so the still-unknown fields (OP_MODE,
-IMPEDANCE, NA_*) can be logged toward a future mapping. It mirrors the firmware exactly and
-knows nothing the firmware does not: unknown fields are reported raw, never invented. The
-authority is src/drivers/eversolar_legacy/ (eversolar_protocol.h, eversolar_parser.cpp) and
+It makes a capture readable so the frame format, checksum and payload layout can be checked
+against a real inverter, and so the still-unknown fields (OP_MODE, IMPEDANCE, NA_*) can be
+logged toward a future mapping. It mirrors the firmware's single- and dual-string layouts (the
+three-phase 48-byte layout is not decoded here) and knows nothing the firmware does not:
+unknown fields are reported raw, never invented. The authority is
+src/protocols/pmu/pmu_protocol.h, src/drivers/eversolar_legacy/eversolar_parser.cpp and
 docs/eversolar-protocol.md; keep this file in step with them.
 """
 
@@ -26,7 +27,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-# --- Frame constants — keep in step with eversolar_protocol.h ----------------------------
+# --- Frame constants — keep in step with pmu_protocol.h ----------------------------
 
 HEADER = (0xAA, 0x55)
 FRAME_OVERHEAD = (
@@ -43,7 +44,7 @@ PMU_ADDRESS = (0x01, 0x00)
 BROADCAST_ADDRESS = (0x00, 0x00)
 REGISTER_ACK = 0x06
 
-# Command table from eversolar_protocol.h (namespace cmd). Keyed by (control, base function),
+# Command table from pmu_protocol.h (namespace cmd). Keyed by (control, base function),
 # where "base function" is the request code; responses set bit 7 (0x02 -> 0x82).
 COMMANDS = {
     (0x10, 0x00): "OFFLINE_QUERY (register: serial number)",
@@ -59,10 +60,8 @@ NORMAL_INFO_SINGLE_BYTES = 28
 # Dual-string layout: 16 words / 32 bytes (namespace dual).
 NORMAL_INFO_DUAL_BYTES = 32
 # Extended variants: the same leading words followed by an 8-word tail. A real TL3000-20 sends
-# 44 (hardware capture); the dual equivalent is 50. Kept in step with
-# kNormalInfoSingleStringExtendedBytes / kNormalInfoDualStringExtendedBytes in the parser --
-# this tool exists to mirror the firmware, and briefly did not: it reported a captured 44-byte
-# frame as one the firmware would reject, while the device was decoding it fine.
+# 44 (hardware capture); the dual equivalent is 50. Keep in step with
+# kNormalInfoSingleStringExtendedBytes / kNormalInfoDualStringExtendedBytes in the parser.
 NORMAL_INFO_SINGLE_EXTENDED_BYTES = 44
 NORMAL_INFO_DUAL_EXTENDED_BYTES = 50
 
@@ -104,7 +103,7 @@ def signed_word(data: bytes, index: int) -> int:
 
 
 def checksum(data: bytes) -> int:
-    """Sum of all bytes, truncated to 16 bits (eversolar_protocol.h::checksum). Not a CRC."""
+    """Sum of all bytes, truncated to 16 bits (pmu::checksum in pmu_protocol.h). Not a CRC."""
     return sum(data) & 0xFFFF
 
 
@@ -277,7 +276,8 @@ def _print_measurements(p: bytes, dual: bool) -> None:
         _print_unknowns(op_mode, impedance=impedance, na={"NA_2 (word 11)": na_2})
         _print_e_total_note(e_total_hi)
     else:
-        # Word indices from eversolar_parser.cpp namespace dual. IAC/VAC swap vs single, PAC moves.
+        # Word indices from eversolar_parser.cpp namespace dual. IAC, VAC and PAC sit at other
+        # words than in single.
         temp = signed_word(p, 0) / 10.0
         e_today = word(p, 1) / 100.0
         vpv = word(p, 2) / 10.0

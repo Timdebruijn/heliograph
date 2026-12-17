@@ -757,7 +757,7 @@ which live in one `Diagnostics` for the whole bus.
 
 ## Test strategy
 
-`env:native` runs on the host, without an ESP32. The protocol core (`eversolar_protocol.cpp`,
+`env:native` runs on the host, without an ESP32. The protocol core (`pmu_protocol.cpp`,
 `eversolar_parser.cpp`), the measurement model, the register map, and the dispatcher have
 **no** Arduino include whatsoever — that is a hard design requirement, not a side effect.
 

@@ -64,14 +64,14 @@ MAX_BLOCK_COUNT = 125
 # table is emitted into flash and a Home Assistant dropdown of forty modes is not a control.
 MAX_ENUM_OPTIONS = 16
 
-# Unit symbol -> (C++ Unit enumerator, C++ MeasurementType enumerator).
-# Must stay in sync with unitSymbol() in src/device/measurement.cpp. The measurement type
-# is derived from the unit so contributors never touch internal enums.
 # Canonical ids that are yes/no (MeasurementType::Flag in measurement.h). Such an id is read with
 # `bit` and only with `bit`: a numeric row on one would be announced as a graphed sensor, and a
 # bit row on any other id would turn a quantity into a binary_sensor.
 FLAG_MEASUREMENTS = {"grid.connected"}
 
+# Unit symbol -> (C++ Unit enumerator, C++ MeasurementType enumerator).
+# Must stay in sync with unitSymbol() in src/device/measurement.cpp. The measurement type
+# is derived from the unit so contributors never touch internal enums.
 UNITS: dict[str, tuple[str, str]] = {
     "W": ("Watt", "Power"),
     "V": ("Volt", "Voltage"),
@@ -86,8 +86,8 @@ UNITS: dict[str, tuple[str, str]] = {
     "s": ("Second", "Duration"),
 }
 
-# Register data type -> (words, signed). 32-bit values are high word first (what nearly every
-# Modbus inverter does); a device with swapped word order needs decoder support first.
+# Register data type -> (words, signed). 32-bit values are high word first unless the row sets
+# word_order (see WORD_ORDERS).
 TYPES: dict[str, tuple[int, bool]] = {
     "u16": (1, False),
     "s16": (1, True),
@@ -210,9 +210,8 @@ def load_vocabulary() -> dict[str, str]:
     """
     text = MEASUREMENT_H.read_text(encoding="utf-8")
     # Bounded by the namespace's own closing comment, not by the first `}` in it: kAll's
-    # initializer brace comes first, so the loose form silently stopped parsing there and a
-    # constant declared after kAll would have been invisible here while check_measurement_ids.py
-    # still saw it -- a profile mapping it would be rejected as "unknown measurement".
+    # initializer brace comes first, and stopping there would hide every constant declared after
+    # kAll, so a profile mapping one would be rejected as "unknown measurement".
     block = re.search(
         r"namespace measurement_id \{(.*?)\}\s*//\s*namespace measurement_id",
         text,
@@ -335,7 +334,7 @@ def parse_profile(
     if not display:
         raise ProfileError(f"{where}: display_name must not be empty")
     check_text(display, f"{where} [profile]", "display_name")
-    # Required, not optional-with-a-default. One driver now serves several vendors, so the
+    # Required, not optional-with-a-default. One driver serves several vendors, so the
     # profile is the only thing that knows the brand -- and an empty manufacturer would show up
     # in Home Assistant as a device with no maker, which reads as a bug in the bridge.
     manufacturer = _require(meta, "manufacturer", str, f"{where} [profile]")
@@ -352,10 +351,9 @@ def parse_profile(
     default = bool(meta.get("default", False))
 
     # How far this MAP has been proven -- a property of the register table, not of the driver
-    # that reads it. The driver is one piece of code serving every vendor here, so its own
-    # support level can only ever describe the least-proven profile in the build. Left that way,
-    # the first profile confirmed on hardware would promote the driver and carry every
-    # unconfirmed map up with it: a Huawei table that has never met a Huawei, labelled beta.
+    # that reads it. One driver serves every vendor here, so its own support level can only
+    # describe the least-proven profile in the build; inheriting it would promote every
+    # unconfirmed map as soon as one is confirmed on hardware.
     #
     # Optional, defaulting to the LOWEST rung on purpose. A forgotten field must understate what
     # we know, never overstate it.
@@ -764,10 +762,9 @@ def parse_profile(
         # it could agree with a write that had overwritten the other half.
         #
         # And the SAME register, read the same way: holding space, this address, this type and
-        # this scale, with no offset. Matching the measurement name alone let a profile "read
-        # back" a limit from an input register, another address or another scale -- the gate then
-        # opened on a reading that does not witness the register being written, and the
-        # skip-when-equal pre-read compared against a different value.
+        # this scale, with no offset. The measurement name alone is not enough: a reading from an
+        # input register, another address or another scale does not witness the register being
+        # written, and the skip-when-equal pre-read would compare against a different value.
         has_readback = readback is not None and any(
             r["measurement"] == readback
             and r["byte"] is None
@@ -1186,16 +1183,13 @@ def run(check_only: bool = False) -> int:
 
     if not errors:
         ids = [p["id"] for p in profiles]
-        # Counter, not `ids.count(i)` inside a comprehension over ids: that called count() once
-        # per profile, and iterated a SET, so the same broken input could report its duplicates
-        # in a different order each run. Sorted output is what makes a failure diffable.
+        # Sorted, so the same broken input reports its duplicates in the same order every run.
         for dup in sorted(i for i, n in Counter(ids).items() if n > 1):
             errors.append(f"profile id '{dup}' is defined in more than one file")
         # Two DIFFERENT ids can still collapse to one C++ identifier: cpp_symbol() splits on
         # underscores and capitalises, so `a_b` and `a__b` both become `AB`. The check above
-        # compares the ids as written and sees no duplicate, and the collision then surfaces as a
-        # redefinition error deep in a generated file -- which is exactly the sort of failure this
-        # script exists to turn into a sentence naming the file that caused it.
+        # compares the ids as written and sees no duplicate, and the collision would then surface
+        # as a redefinition error deep in the generated file instead of naming the profile.
         symbols: dict[str, str] = {}
         for p in profiles:
             sym = cpp_symbol(p["id"])

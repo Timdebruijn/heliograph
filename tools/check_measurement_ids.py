@@ -26,8 +26,7 @@ def main() -> int:
         return 1
     body = block.group(1)
     # `const char *k` and `const char* k` are the same declaration; so is one without `inline`.
-    # The strict spelling was the whole guard, and there is no .clang-format to enforce it, so a
-    # constant one space away was invisible here and un-clearable in the firmware (review).
+    # There is no .clang-format to pin the spelling, so the pattern must accept all of them.
     declared = set(
         re.findall(r"(?:inline\s+)?constexpr\s+const\s+char\s*\*\s*(k\w+)\s*=", body)
     )
@@ -55,8 +54,7 @@ def check_dashboard_labels(root: pathlib.Path, body: str) -> int:
 
     The dashboard renders one row per measurement the payload carries, looking each id up in
     that table for its label, its group and how many decimals it is worth. An id declared in
-    C++ and missing there does not fail anywhere -- it simply never appears on the page, which
-    is the bug this whole change was made to fix, arriving again through the back door.
+    C++ and missing there does not fail anywhere -- it simply never appears on the page.
     """
     ids = set(re.findall(r'=\s*"([a-z0-9_.]+)"', body))
     # control.* are SETPOINTS, not readings. They are in kAll so a removed device's retained
@@ -87,11 +85,8 @@ def check_dashboard_labels(root: pathlib.Path, body: str) -> int:
 def check_prometheus_gauges(root: pathlib.Path, declared: set[str]) -> int:
     """Every canonical measurement must have a gauge in the Prometheus table.
 
-    Prometheus shipped 8 of the 33 channels the model carries for several releases: both MPPT
-    strings, every battery reading, the second and third phase and the operating hours reached
-    REST and MQTT and stopped at a hand-written table nobody re-read. Nothing failed, because a
-    missing gauge is simply a metric that never appears -- and a metric that never appears is
-    indistinguishable from an inverter that does not report it.
+    The gauge table is hand-written. A missing gauge fails nowhere: it is simply a metric that
+    never appears, which is indistinguishable from an inverter that does not report it.
 
     control.* is exempt: those are setpoints, present in kAll so retained Home Assistant configs
     can be cleared, and no driver reports them as a reading.

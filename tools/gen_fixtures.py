@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: MIT
 """Generates test/fixtures/eversolar_frames.h.
 
-These fixtures are CONSTRUCTED from the protocol as reverse-engineered from
-eversolar-monitor (see docs/eversolar-protocol.md). They prove the parser implements our
-interpretation of the protocol; they do NOT prove that interpretation is correct. Only
-Phase 3, against the real TL3000-20, can do that. Recorded frames land here afterwards.
+Most fixtures are CONSTRUCTED from the protocol as reverse-engineered from eversolar-monitor
+(see docs/eversolar-protocol.md). They prove the parser implements our interpretation of the
+protocol; they do NOT prove that interpretation is correct. Only a frame recorded from a real
+inverter can, and those are stored byte for byte and checked in main().
 
 Run: python3 tools/gen_fixtures.py
 """
@@ -72,8 +72,8 @@ SINGLE_STRING = words(
 )
 
 # --- Dual-string payload (16 words / 32 bytes) -----------------------------------------
-# Note the different field order: IAC/VAC swap and PAC moves. Same physical values as the
-# single-string fixture so a layout mix-up in the parser shows up as wrong numbers.
+# Note the different field order: IAC, VAC and PAC sit at other words. Same physical values as
+# the single-string fixture so a layout mix-up in the parser shows up as wrong numbers.
 DUAL_STRING = words(
     413,  # 0  TEMP
     842,  # 1  E_TODAY
@@ -146,9 +146,8 @@ THREE_PHASE = words(
 )
 
 SERIAL = b"XH300060115506193600V610"
-# The id string a real TL3000-20 sent on 2026-07-19 (QUERY_INVERTER_ID during Phase 3), byte
-# for byte including the space padding. The earlier constructed guess had the fields in a
-# different order; hardware disagreed. Field meaning (single sample, see eversolar-protocol.md):
+# The id string a real TL3000-20 sent on 2026-07-19 (QUERY_INVERTER_ID), byte for byte
+# including the space padding. Field meaning (single sample, see eversolar-protocol.md):
 # phases?, rating+firmware, model, manufacturer, extended serial.
 INVERTER_ID = (
     b"1  3000E1.00   TL3000-20    Ever-Solar      XH300060115506193600V610-01023-06"
@@ -244,29 +243,26 @@ FIXTURES: list[tuple[str, str, bytes]] = [
         "Response: QUERY_NORMAL_INFO at night, negative temp, real zeros",
         response(0x11, 0x02, NIGHT_SINGLE),
     ),
-    # Source 00 00, not 00 10: an unregistered inverter has no address yet -- answering from
-    # the address it is *about to be assigned* was a constructed-fixture guess, disproven by
-    # hardware on 2026-07-19 (see kRespOfflineQueryCaptured). The reference never checks
-    # sources at all, so it could not have told us.
+    # Source 00 00, not 00 10: an unregistered inverter has no address yet, as the real
+    # frame of 2026-07-19 shows (see kRespOfflineQueryCaptured).
     (
         "kRespOfflineQuery",
         "Response: OFFLINE_QUERY carrying the serial number (source 00 00)",
         response(0x10, 0x00, SERIAL, src_low=0x00),
     ),
-    # Byte-for-byte the frame a real TL3000-20 answered with on 2026-07-19 (Phase 3, first
-    # contact). NUL-terminated 16-char serial plus one trailing byte of meaning unknown.
+    # Byte-for-byte the frame a real TL3000-20 answered with on 2026-07-19 (first contact).
+    # NUL-terminated 16-char serial plus one trailing byte of meaning unknown.
     (
         "kRespOfflineQueryCaptured",
         "Response: OFFLINE_QUERY captured from a real TL3000-20",
         response(0x10, 0x00, b"XH30006011550619\x00\x01", src_low=0x00),
     ),
-    # The first QUERY_NORMAL_INFO a real TL3000-20 ever answered us (2026-07-19 12:23:57,
-    # mid-production). 44-byte payload: the first 14 words are exactly the single-string
-    # layout (38.6 degC, 3.44 kWh today, 346.4 V / 2.0 A PV, 230.6 V / 2.7 A AC, 50.03 Hz,
-    # 655 W, 35445.9 kWh lifetime, 47401 h, OP_MODE 1), followed by an 8-word tail: six fault
-    # values (0000 0000 FFFF 0000 0000 0000) and two error words (FF00 0000). Neither 28 nor 32: the length-decides-layout hypothesis is hereby disproven,
-    # and the reference making `strings` a config option finally makes sense -- it only ever
-    # indexes words and ignores everything after.
+    # A QUERY_NORMAL_INFO a real TL3000-20 answered with on 2026-07-19 12:23:57, mid-production.
+    # 44-byte payload: the first 14 words are exactly the single-string layout (38.6 degC,
+    # 3.44 kWh today, 346.4 V / 2.0 A PV, 230.6 V / 2.7 A AC, 50.03 Hz, 655 W, 35445.9 kWh
+    # lifetime, 47401 h, OP_MODE 1), followed by an 8-word tail: six fault values
+    # (0000 0000 FFFF 0000 0000 0000) and two error words (FF00 0000). Neither 28 nor 32
+    # bytes, so the payload length does not decide the layout by itself.
     (
         "kRespNormalInfoCaptured",
         "Response: QUERY_NORMAL_INFO captured from a real TL3000-20"

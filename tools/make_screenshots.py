@@ -6,9 +6,6 @@ The page ships as a C++ string literal and fetches its data over REST, so a scre
 three things standing at once: the HTML out of the header, a server answering the API calls,
 and a browser that can click a tab. This does all three.
 
-It was first done by hand and the recipe lived nowhere, so the next round meant working it
-out again from the results. Committed for that reason rather than because it runs often.
-
     # capture fresh data from a running bridge, sanitise it, and shoot every tab
     python3 tools/make_screenshots.py --bridge 192.168.20.254
 
@@ -53,10 +50,8 @@ FIXTURE = ROOT / "docs/images/fixture.json"
 #
 # Anything not captured gets a 404, which is what a bridge with the feature switched off would
 # answer. That is fine for a feature nobody configured and wrong for one that is running: with
-# the per-device paths missing, the Inverters tab rendered a healthy bridge as "0 inverters
-# polled of 1 configured" and drew the whole wiring-troubleshooting panel. docs/images/
-# inverters.png showed exactly that, in the README, from the day it was committed until
-# it was noticed.
+# the per-device paths missing, the Inverters tab renders a healthy bridge as "0 inverters
+# polled of 1 configured" and draws the whole wiring-troubleshooting panel.
 ENDPOINTS = [
     "status",
     "config",
@@ -70,17 +65,10 @@ ENDPOINTS = [
 # data-t value -> output file. Tabs are switched by CLICK, not by URL, so each shot navigates to
 # the same page and clicks its way there.
 #
-# Five tabs, not the eight these filenames were named for. `live.png` replaces dashboard+device,
-# `health.png` replaces diagnostics+logs. The old names are gone rather than kept as aliases:
-# a README pointing at `device.png` should break loudly, not quietly show a screen that no
-# longer exists.
-# The five tabs this can shoot unattended. docs/images/discovery.png is NOT in this list and
-# cannot be: it shows the Discovery wizard mid-flow, which needs a bus with something on it and a
-# human clicking through interface -> mode -> probe -> candidates -> confirm. It was made by hand.
-#
-# The consequence is worth knowing rather than discovering later: every other image in the README
-# refreshes when this script runs, and that one silently keeps whatever firmware it was taken on.
-# If the wizard's layout changes, it is the image nobody notices is stale.
+# docs/images/discovery.png is NOT in this list and cannot be: it shows the Discovery wizard
+# mid-flow, which needs a bus with something on it and a human clicking through interface ->
+# mode -> probe -> candidates -> confirm. It is made by hand, so it keeps whatever firmware it
+# was taken on when the other images refresh.
 TABS = {
     "live": "live.png",
     "inv": "inverters.png",
@@ -111,9 +99,8 @@ def _device_id(value: str) -> str:
     the ids also appear as BARE STRINGS in /api/v1/devices, where there is no key to match on
     and sanitise() would otherwise pass them straight through.
     """
-    # Anchored on the hyphen that separates driver from instance. Unanchored, the rule also
-    # matched ids that are not device ids at all: `solarmax` became `0000000001` and
-    # `mock_inverter` became `mock_0000000001`, both of which reached the committed fixture.
+    # Anchored on the hyphen that separates driver from instance. Unanchored, the rule would
+    # also rewrite ids that are not device ids at all, such as `solarmax` or `mock_inverter`.
     return re.sub(r"(?<=-)[A-Za-z0-9]{8,}$", "0000000001", value)
 
 
@@ -137,9 +124,7 @@ def _field(key: str, value):
         return "pool.ntp.org"
     if key in ("id", "instance_key", "device"):
         # Two different shapes wear the same key. The BRIDGE id is heliograph-<mac tail>, in
-        # lowercase hex; a DEVICE id is driver-<serial>, usually uppercase. The first version
-        # only substituted uppercase runs and let heliograph-56a11c straight through into a
-        # committed fixture.
+        # lowercase hex; a DEVICE id is driver-<serial>, usually uppercase.
         #
         # The bridge id gets the same stand-in as the hostname, because on a real device both
         # come from the same MAC and a reader who sees them disagree learns something false.
@@ -153,7 +138,7 @@ def _field(key: str, value):
 
 # Shapes that must never survive sanitisation. Checked after the fact rather than trusted,
 # because the fixture is committed and the screenshots are published: a rule that silently stops
-# matching is a leak nobody notices, and the first version of the id rule did exactly that.
+# matching is a leak nobody notices.
 LEAK_PATTERNS = {
     "MAC-derived name": re.compile(r"heliograph-[0-9a-f]{6}"),
     "serial-shaped run": re.compile(r"\b[A-Z]{2,}[0-9]{6,}\b"),
@@ -166,9 +151,8 @@ LEAK_PATTERNS = {
 # The values sanitise() puts in. Matched by the patterns above by design -- they are the same
 # SHAPE, which is the point of a plausible stand-in -- and subtracted afterwards.
 #
-# Deliberately not folded into the patterns as negative lookaheads. The first version tried
-# that, put the lookahead one group too late, and flagged its own replacement: a clever regex
-# that stops matching what it was supposed to is the failure this check exists to prevent.
+# Deliberately not folded into the patterns as negative lookaheads: a clever regex that stops
+# matching what it was supposed to is the failure this check exists to prevent.
 STAND_INS = {"heliograph-a1b2c3", "SN0000000000", "192.168.1.50"}
 
 
@@ -230,8 +214,7 @@ def capture(host: str) -> dict:
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     # ClassVar, not an instance field: http.server builds a fresh Handler per request, so
-    # class attributes are the channel through which the page and its API payloads reach
-    # them. A mutable default on an instance would be a bug; here it is the mechanism.
+    # class attributes are how the page and its API payloads reach them.
     page: ClassVar[str] = ""
     data: ClassVar[dict] = {}
 
@@ -313,8 +296,6 @@ def shoot(
 
 # The tour in the README's hero. The DEMO fleet, not the fixture: three inverters, one a hybrid
 # with a battery and one that never answers, which shows more of the page than one real bridge.
-# It was a one-off Playwright run for #254, so the GIFs went stale silently while the PNGs above
-# could be re-shot with one command; now both can.
 # Five frames, the first held longest: it is the one people actually read.
 TOUR_DURATIONS_MS = [3000, 2500, 2500, 2500, 2500]
 # The <img width> in README.md. Shot wider and scaled down, so the text stays crisp.
@@ -387,10 +368,8 @@ def main() -> int:
     out_dir = ROOT / args.out
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Explicit rather than derived from --out. Capturing writes the fixture, and the first
-    # version wrote the COMMITTED one whatever --out said -- so a run aimed at a scratch
-    # directory quietly rewrote a repository file. Noticed only because a mid-test restore from
-    # a backup was needed and the reason was not obvious.
+    # Explicit rather than derived from --out: capturing writes the fixture, and a run aimed at
+    # a scratch directory must not quietly rewrite the committed one.
     fixture = pathlib.Path(args.fixture)
     chrome = build_web.find_chrome()
     if chrome is None:

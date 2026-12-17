@@ -5,10 +5,8 @@
 #
 # WHY A BROWSER
 #
-# The rest of the suite asserts what the page SAYS. 0.18.0 shipped a fleet strip that said all
-# the right things and broke every row onto a second line, and nothing caught it; 0.19.1 shipped
-# one that fitted and scrolled sideways anyway. Both are questions only a layout engine can
-# answer, so this one boots a real one.
+# The rest of the suite asserts what the page SAYS. Whether a fleet row wraps or the page
+# scrolls sideways is a question only a layout engine can answer, so this one boots a real one.
 #
 # WHAT IT RENDERS
 #
@@ -38,9 +36,8 @@ import build_web
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # Phone, small tablet, laptop, desktop. The narrow ones are where a row cannot fit and the
-# layout has to hold up by wrapping rather than by overflowing -- they are what catches the
-# 0.18.0 class of bug. 1000 and 1200 guard the opposite failure, the one Tim reported after
-# 0.19.1: something that only misbehaves when there is room to spare.
+# layout has to hold up by wrapping rather than by overflowing. 1000 and 1200 guard the
+# opposite failure: something that only misbehaves when there is room to spare.
 WIDTHS = (390, 700, 780, 1000, 1200)
 
 # The battery state most scenarios render with.
@@ -52,8 +49,8 @@ BATTERY_STATE = "{soc:68,power:-1240}"
 # TWO questions, two answers, and the card must not confuse them. The DIRECTION line says which
 # way the charge is heading: up and green gaining, down in the neutral text colour giving back --
 # not red, because a battery running the house at night is doing its job. The BAR says how much
-# is left, coloured by level alone, and owns the red. One variable used to drive both, so a full
-# battery that happened to be charging drew a red bar.
+# is left, coloured by level alone, and owns the red: a full battery that is charging must not
+# draw a red bar.
 #
 # Direction is carried by an ARROW as well as a colour, so it survives a reader who cannot tell
 # the red from the green, and the sign of the number never has to be decoded. Asserting only the
@@ -61,8 +58,8 @@ BATTERY_STATE = "{soc:68,power:-1240}"
 BATTERY_CASES = [
     # (label, soc, power, must contain, must NOT contain)
     # Discharging at a comfortable level: neutral on the line, green on the bar, and no red
-    # anywhere -- a battery doing its evening job is not an alarm. And the power is said once,
-    # on the line: a second "1240 W out" under the bar repeated it.
+    # anywhere -- a battery doing its evening job is not an alarm. The power is said once, on
+    # the line, so "W out" under the bar is refused.
     (
         "discharging",
         68,
@@ -104,8 +101,8 @@ BATTERY_CASES = [
         ['height="8" fill="var(--dim)"'],
         ['height="8" fill="var(--bad)"', ">low</span>", ">below half</span>"],
     ),
-    # The mirror image: a state of charge and no power. That used to read "idle" and "0 W out" --
-    # a battery doing nothing, which nobody measured. Unknown power says so and claims no
+    # The mirror image: a state of charge and no power. "idle" or "0 W out" would claim a
+    # battery doing nothing, which nobody measured. Unknown power says so and claims no
     # direction: the direction line carries no arrow (the legend below has both, so the card
     # as a whole cannot be searched for one).
     (
@@ -145,16 +142,15 @@ function check(){
   const rows=[...document.querySelectorAll('.fleetrow')];
   if(rows.length!==3){ say('expected 3 fleet rows, rendered '+rows.length); return true; }
 
-  // THE original complaint, and the one thing that must hold at every width: the page itself
-  // may not scroll sideways. Asserted on the document rather than on the strip, because "I have
-  // to scroll right to read it" is a property of the page, not of whichever element caused it.
+  // The one thing that must hold at every width: the page itself may not scroll sideways.
+  // Asserted on the document rather than on the strip, because "I have to scroll right to read
+  // it" is a property of the page, not of whichever element caused it.
   const over = document.documentElement.scrollWidth - document.documentElement.clientWidth;
   if(over > 1) say('the page scrolls sideways by '+over+'px');
 
   for(const row of rows){
     // A row may WRAP -- it is a flex container and that is how it survives a phone. What it may
-    // not do is break a single value onto two lines: "1 840" over two lines is the 0.18.0 bug
-    // wearing different markup.
+    // not do is break a single value onto two lines, such as "1 840".
     for(const v of row.querySelectorAll('.num b, .name b')){
       if(lines(v)>1) say('a value wraps onto '+lines(v)+' lines: "'+v.textContent.trim()+'"');
     }
@@ -174,8 +170,8 @@ function check(){
     }
   }
 
-  // The legend became load-bearing the moment the word came out of the cell, and it now has
-  // TWO things to carry: what the arrow means, and that the bar answers a different question.
+  // The legend carries TWO things: what the arrow means, and that the bar answers a different
+  // question.
   // Asserted separately, because dropping either half leaves a card that looks explained.
   const card=[...document.querySelectorAll('.card')].find(c=>c.querySelector('.soc'));
   if(!card) say('no battery card for a fleet that reports one');
@@ -205,9 +201,9 @@ const tick=setInterval(()=>{
 """
 
 
-# The Inverters tab, which is where the page stops reporting and starts accepting input. Both
-# of these were reported from a real bridge and neither is a layout question --
-# they are here because this is the only check that runs the actual page in a browser.
+# The Inverters tab, which is where the page stops reporting and starts accepting input. These
+# are interaction checks, not layout; they live here because this is the only check that runs
+# the actual page in a browser.
 INVERTERS_JS = r"""
 (function(){
 const fail=[];
@@ -229,9 +225,8 @@ const tick=setInterval(async()=>{
       ?Promise.resolve(new Response(JSON.stringify(cfg),{headers:{'Content-Type':'application/json'}}))
       :demoFetch(u,o);
 
-    // 1. "Add one by hand" must send a row the firmware will ACCEPT. It used to send
-    // {driver_id:''}, which validate() refuses with "must name a driver" -- so the button did
-    // nothing but raise an error, every time.
+    // 1. "Add one by hand" must send a row the firmware will ACCEPT: not {driver_id:''}, which
+    // validate() refuses with "must name a driver".
     let sent=null;
     const realPatch=window.patch;
     window.patch=async b=>{sent=b;return{ok:true,body:{}}};
@@ -247,11 +242,8 @@ const tick=setInterval(async()=>{
       // sharing one destroy each other's replies, and the row would be skipped at boot.
       // Resolved the way the FIRMWARE resolves it: stored option, else the declared default
       // (DriverDescriptor::optionOr). Written out here rather than calling the page's own
-      // addressOf(), so that a page which resolves it wrongly cannot agree with itself.
-      //
-      // The earlier version of this assertion read stored options only -- the same blind spot as
-      // the code it was testing -- so it watched a real bridge hand a second inverter the
-      // address the first was already answering at, and said nothing.
+      // addressOf(), so that a page which resolves it wrongly cannot agree with itself. Reading
+      // stored options only would share that blind spot.
       const addrOf=(driverId,options)=>{
         const drv=((drivers&&drivers.drivers)||[]).find(x=>x.id===driverId)||{};
         const opt=(drv.options||[]).find(o=>o.key==='unit_id'||o.key==='address');
@@ -269,9 +261,7 @@ const tick=setInterval(async()=>{
     }
 
     // 1b. A row that is in the configuration but has not started must be VISIBLE and must
-    // offer a way back out. It has no device id, so it gets no ordinary card -- which is how a
-    // freshly added row became impossible to remove without a reboot, on a bridge whose owner
-    // had just been told to open a panel that did not exist.
+    // offer a way back out. It has no device id, so it gets no ordinary card of its own.
     cfg.additional_devices=[...(cfg.additional_devices||[]),
                             {driver_id:'modbus_profile',label:'',options:{unit_id:'9'}}];
     paintInverters();
@@ -286,14 +276,12 @@ const tick=setInterval(async()=>{
 
     // 1c. Which rows are pending is decided by DRIVER, not by position. planDevices refuses a
     // row whose driver cannot share a bus and lets later ones through, so counting started
-    // devices names the wrong row -- and its Remove button would take out an inverter that is
-    // running perfectly well.
+    // devices names the wrong row, and its Remove button would take out a running inverter.
     cfg.additional_devices=[{driver_id:'modbus_profile',label:'Garage',options:{unit_id:'2'}},
                             {driver_id:'eversolar_legacy',label:'Refused',options:{address:'17'}},
                             {driver_id:'modbus_profile',label:'Dak achter',options:{unit_id:'3'}}];
-    // What the BRIDGE says started: slots 1 and 3. Slot 2 was refused. Said here rather than
-    // left to be inferred -- inferring it is what put the Remove button on a running inverter,
-    // twice.
+    // What the BRIDGE says started: slots 1 and 3. Slot 2 was refused. Stated here rather than
+    // inferred from position.
     devCache['modbus_profile-GW2400ABC'].config_slot=1;
     devCache['modbus_profile-GW3300XYZ'].config_slot=3;
     paintInverters();
@@ -311,11 +299,10 @@ const tick=setInterval(async()=>{
       }
     }
 
-    // 1d. A pending row must be CORRECTABLE, not merely removable. It is the row most likely to
-    // still be wrong -- usually one address or one register map away from working -- and it was
-    // the only row that could not be fixed without restarting first, then fixing, then
-    // restarting again. It gets the same form a running inverter gets, keyed on the
-    // configuration slot, which is the only handle a row without a device id has.
+    // 1d. A pending row must be CORRECTABLE, not merely removable: it is the row most likely to
+    // be one address or one register map away from working. It gets the same form a running
+    // inverter gets, keyed on the configuration slot, which is the only handle a row without a
+    // device id has.
     cfg.additional_devices=[{driver_id:'modbus_profile',label:'Garage',options:{profile:'sph_3_6kw',unit_id:'2'}},
                             {driver_id:'eversolar_legacy',label:'Refused',options:{address:'17'}},
                             {driver_id:'modbus_profile',label:'Dak achter',options:{profile:'mic_tl_x',unit_id:'3'}}];
@@ -347,14 +334,14 @@ const tick=setInterval(async()=>{
         let body=null; const rp=window.patch, rf=window.fetch;
         window.patch=async b=>{body=b;return{ok:true,body:{}}};
         // The save reloads the device list, and the stub would answer with its own slots, in
-        // which slot 2 is running -- the row would stop being pending mid-test, which no bridge
-        // does. Keep the stub saying what this scenario says: Dak achter runs in slot 3.
+        // which slot 2 is running and the row would stop being pending mid-test. Keep the stub
+        // saying what this scenario says: Dak achter runs in slot 3.
         window.fetch=(u,o)=>/\/devices\/modbus_profile-GW3300XYZ$/.test(String(u))
           ?rf(u,o).then(r=>r.json()).then(d=>new Response(JSON.stringify({...d,config_slot:3})))
           :rf(u,o);
         try{
           await saveDevice(2);
-          // ...and past the reload it started, which is what used to wipe the message.
+          // ...and past the reload it started, which must not wipe the message.
           await new Promise(r=>setTimeout(r,50));
           for(let i=0;i<80&&invBusy;i++) await new Promise(r=>setTimeout(r,25));
         }finally{ window.patch=rp; window.fetch=rf; }
@@ -372,9 +359,9 @@ const tick=setInterval(async()=>{
     }
 
     // 1e. The form edits the CONFIGURATION, not the running device. Those differ for exactly as
-    // long as a saved change is waiting for a restart -- which is when someone is most likely to
-    // open the card again. Reading identity.driver_id showed the OLD driver there, so correcting
-    // a typo in the name and pressing Save wrote the old driver back over the pending change.
+    // long as a saved change is waiting for a restart, which is when someone is most likely to
+    // open the card again. Reading identity.driver_id would show the OLD driver, and Save would
+    // write it back over the pending change.
     panel=null; devDraft=null;
     const realDriver=cfg.driver;
     cfg.driver={id:'mock',label:'Schuur',options:{unit_id:'4'}};
@@ -389,10 +376,8 @@ const tick=setInterval(async()=>{
     await new Promise(r=>setTimeout(r,100));
 
     // 1h. A driver that polls one device per bridge must be refused HERE, not at the restart.
-    // planDevices() accepts nothing about it: the API stores the row, the page shows it waiting,
-    // and the boot after the restart skips it. The page used to have no way to know -- the
-    // driver list did not carry the answer -- so it guessed by copying the primary's driver,
-    // which for such a driver is the one guess guaranteed to be wrong.
+    // The API stores the row, the page shows it waiting, and the boot after the restart skips
+    // it. The page learns this from supports_multiple_devices in the driver list.
     panel=null; devDraft=null;
     const keepDriver=cfg.driver, keepExtras=cfg.additional_devices;
     cfg.driver={id:'solax_x1',label:'Vader',options:{address:'10'}};
@@ -423,8 +408,8 @@ const tick=setInterval(async()=>{
     await new Promise(r=>setTimeout(r,100));
 
     // 1f. An OPEN PANEL is work in progress. A raw-bus recording runs for thirty seconds and a
-    // firmware upload longer, and neither holds focus -- so the focus guard alone left both
-    // being rebuilt every few seconds while they ran.
+    // firmware upload longer, and neither holds focus, so the focus guard alone would let both
+    // be rebuilt every few seconds while they run.
     togglePanel('cap');
     await new Promise(r=>setTimeout(r,200));
     const mark=document.createElement('span'); mark.id='panel-probe';
@@ -449,10 +434,9 @@ const tick=setInterval(async()=>{
     if(!document.getElementById('same-probe')) say('a timer repaint rebuilt the tab with nothing changed');
 
     // 1g. A refusal must reach the reader from a PENDING card too. That card has no form, so
-    // no #dv_msg, and say() begins with `if(!m)return` -- a 400 produced nothing at all: no
-    // message, no alert, the row still sitting there. The firmware revalidates every remaining
-    // row on any change to the array, so a legacy value in a SIBLING row refuses the removal of
-    // an unrelated one, which is how a row became permanently unremovable in silence.
+    // no #dv_msg, and say() begins with `if(!m)return`: without a fallback a 400 shows nothing.
+    // The firmware revalidates every remaining row on any change to the array, so a bad value
+    // in a SIBLING row refuses the removal of an unrelated one.
     cfg.additional_devices=[...(cfg.additional_devices||[]),
                             {driver_id:'modbus_profile',label:'Pending',options:{unit_id:'9'}}];
     paintInverters();
@@ -468,8 +452,7 @@ const tick=setInterval(async()=>{
     else if(!told.includes('bad value')) say('the refusal did not carry the reason: '+told);
 
     // 2. A control being used must survive the five-second refresh. Every paint replaces the
-    // tab's innerHTML, which shuts an open <select> -- so the driver list could not be read to
-    // the bottom before it closed itself.
+    // tab's innerHTML, which shuts an open <select>.
     togglePanel('wiz'); wizStep=4; paintInverters();
     await new Promise(r=>setTimeout(r,100));
     const sel=document.querySelector('#wizcard select');
@@ -484,9 +467,8 @@ const tick=setInterval(async()=>{
       // The other half: the guard must RELEASE. A tab that stops updating once anything was
       // ever touched is a worse bug than the one being fixed.
       //
-      // Both guards have to come off, and this assertion predates the second one: blurring the
-      // dropdown leaves the WIZARD open, and an open panel is deliberately left alone now. So
-      // close that too, or this asserts a repaint that is correctly refused.
+      // Both guards have to come off: blurring the dropdown leaves the WIZARD open, and an
+      // open panel is deliberately left alone, so close that too.
       sel.blur();
       togglePanel('wiz');
       await new Promise(r=>setTimeout(r,50));
@@ -500,8 +482,7 @@ const tick=setInterval(async()=>{
     }
 
     // 3. And it must not release too little. A BUTTON keeps focus after it is clicked, so
-    // counting one as "busy" would have frozen the Live tab the moment somebody opened it --
-    // a worse and quieter bug than the dropdown it was meant to fix.
+    // counting one as "busy" would freeze the Live tab as soon as somebody opened it.
     goTab('live');
     await new Promise(r=>setTimeout(r,200));
     const nav=document.querySelector('nav button[data-t="live"]');
@@ -528,9 +509,8 @@ const tick=setInterval(async()=>{
 # said about the RS485 side. The firmware still starts its highest-priority driver, which never
 # answers -- so from the poll results alone this is indistinguishable from a miswired bus.
 #
-# It used to be shown as one: three named wiring causes, A/B swapped at the top, on the very
-# first screen after setup. Everything here exists so that the page reads the CONFIG instead and
-# invites rather than accuses.
+# The page must read the CONFIG, not the poll results, and invite rather than accuse with
+# wiring causes.
 FRESH_BRIDGE_JS = r"""
 (function(){
 const fail=[];
@@ -549,7 +529,7 @@ const tick=setInterval(async()=>{
         say(tab+' does not say an inverter still has to be set up');
       }
       // The wiring diagnosis is for a bus somebody has connected. Naming a fault on one that
-      // was never wired is the accusation this whole branch exists to stop.
+      // was never wired is the accusation this check exists to stop.
       for(const accusation of ['A and B swapped','Termination in the wrong place','never replied']){
         if(body.includes(accusation)) say(tab+' blames the wiring: "'+accusation+'"');
       }
@@ -595,9 +575,8 @@ const tick=setInterval(async()=>{
 
 
 # The Integrations tab reports connection states -- MQTT up or down, how many Modbus clients are
-# attached. Those are exactly what somebody opens that tab to look at, and leaving them out of
-# its signature is the mirror of the bug this change fixes: the page would sit there showing what
-# was true a minute ago.
+# attached. Those are exactly what somebody opens that tab to look at, so they must be part of
+# what the timer repaint compares, or the tab keeps showing what was true a minute ago.
 INTEGRATIONS_JS = r"""
 (function(){
 const fail=[];
@@ -630,9 +609,8 @@ const tick=setInterval(async()=>{
 """
 
 
-# A save's confirmation is written into the open panel. MQTT, Modbus and Access then repainted
-# that panel on the next line, which replaced the message with a fresh hidden one: nobody ever
-# saw a save succeed.
+# A save's confirmation is written into the open panel, so the save must not repaint that
+# panel afterwards: the repaint replaces the message with a fresh hidden one.
 SAVE_JS = r"""
 (function(){
 const fail=[];
@@ -655,8 +633,8 @@ const tick=setInterval(async()=>{
   }catch(e){ say('the save assertions threw: '+e.message); }
   finally{ window.patch=rp; panel=null; }
   // The real patch() this time, against a bridge that saved but could not render the result: a
-  // 200 carrying only the flag. cfg used to become that body, and the next tab to read
-  // cfg.driver.id threw.
+  // 200 carrying only the flag. cfg must not become that body, or the next tab to read
+  // cfg.driver.id throws.
   const rf=window.fetch;
   try{
     sessionStorage.setItem('hg_auth',btoa('a:b'));
@@ -749,9 +727,8 @@ const tick=setInterval(async()=>{
 })();
 """
 
-# The Health tab: counters that tick on every poll, and a log the reader scrolls through. The
-# tab was rebuilt to move those counters, which threw the log -- and the reader's place in it --
-# back to the top every few seconds.
+# The Health tab: counters that tick on every poll, and a log the reader scrolls through.
+# Moving the counters must not rebuild the log, or the reader's place in it is lost.
 HEALTH_JS = r"""
 (function(){
 const fail=[];
@@ -764,9 +741,8 @@ const tick=setInterval(async()=>{
     goTab('health');
     await new Promise(r=>setTimeout(r,400));
     // The four counters are one grid row at this width, so they must start at the same
-    // height. They did not, for as long as the page carried a .card+.card stacking margin:
-    // inside a grid that pushed every tile but the first down 12px and left tile one
-    // stretched over the whole row. The rule is gone; this is what keeps it gone.
+    // height. A .card+.card stacking margin would push every tile but the first down and
+    // leave tile one stretched over the whole row.
     const tiles=[...document.querySelectorAll('.tiles>.card')];
     if(tiles.length!==4) say('expected 4 health tiles, rendered '+tiles.length);
     else{
@@ -800,8 +776,8 @@ const tick=setInterval(async()=>{
 
 # Names and structure, per tab. Everything a sighted reader sees is the same with or without
 # them, so nothing else in this file can notice them going missing: a select without a name, an
-# inverter's button that does not say which inverter it acts on, a tab with no heading, a title that
-# stays "Heliograph" whichever tab is open. This is what keeps them there.
+# inverter's button that does not say which inverter it acts on, a tab with no heading, a title
+# that stays "Heliograph" whichever tab is open.
 NAMES_JS = r"""
 (function(){
 const fail=[];
@@ -877,9 +853,8 @@ const tick=setInterval(async()=>{
 
 # A repaint replaces innerHTML, and the control that had the keyboard focus goes with it: the
 # browser drops the focus to <body> and a keyboard or screen-reader user starts over at the top.
-# Three ways it happened, each asserted on the control that must hold
-# the focus afterwards -- not merely "not body", which a focus thrown onto any random button
-# would also satisfy:
+# Each case below is asserted on the control that must hold the focus afterwards -- not merely
+# "not body", which a focus thrown onto any random button would also satisfy:
 #   opening a panel: the toggle keeps it, now saying it is expanded;
 #   closing it with Cancel: it goes back to that toggle, which says it is collapsed;
 #   the timer redrawing Live: the link that had it still has it;
@@ -1280,9 +1255,8 @@ const tick=setInterval(async()=>{
 # Both clipboard paths, because only one of them ever runs on a device. navigator.clipboard does
 # not exist outside a secure context, and the only non-HTTPS origin browsers count as one is
 # localhost -- never a LAN address. So on every bridge, reached by IP over plain HTTP, the API
-# path is unavailable and the selection fallback IS the feature. It shipped reporting failure on
-# every device for exactly that reason: the API path works on a developer's desk, which is the
-# only place it was ever exercised. Reported from a browser.
+# path is unavailable and the selection fallback IS the feature, while the API path is the one
+# that works on a developer's desk.
 def _copy_repeat_js() -> str:
     """Click twice, then wait out the restore and read the label."""
     return (
@@ -1324,14 +1298,12 @@ def copy_js(case: str) -> str:
     "repeat"   plain HTTP, clicked twice inside the two seconds before the label is restored.
                Asserted after the restore has run, so it costs a slower render than the rest.
 
-    Three invariants hold in every world, and each of them shipped broken once: nothing is left
-    behind in the DOM, the caret is not abandoned in the scratch textarea, and both buttons
-    respond rather than only the one a test happens to click.
+    Three invariants hold in every world: nothing is left behind in the DOM, the caret is not
+    abandoned in the scratch textarea, and both buttons respond rather than only the one a
+    test happens to click.
     """
     # Which clipboard stub is installed IS the world: the API being present is what a secure
-    # context means, and the page reads nothing else to decide. Spelled out per case rather
-    # than falling through an else -- noexec and throws used to land on the rejecting stub and
-    # nobody noticed, because an isSecureContext guard meant it was never called.
+    # context means, and the page reads nothing else to decide.
     if case == "https":
         clipboard = "value:{writeText:t=>{api.push(t.length);return Promise.resolve()}}"
     elif case == "denied":
@@ -1509,11 +1481,11 @@ def report(label: str, verdict: str) -> int:
 
 
 # A serial number is bytes off the RS485 bus, and the only filter on them is "printable ASCII"
-# -- which includes the apostrophe. The dashboard used to build its per-device buttons as
-# onclick="togglePanel('m:${esc(id)}')", and esc() does NOT save that: the browser HTML-decodes
-# an attribute value before compiling the inline handler, so &#39; is an apostrophe again by the
-# time it runs. A device reporting the serial below closed the string and ran what followed, in
-# the admin's authenticated session, where sessionStorage holds the Basic-auth token.
+# -- which includes the apostrophe. An id interpolated into an inline handler such as
+# onclick="togglePanel('m:${esc(id)}')" is not saved by esc(): the browser HTML-decodes an
+# attribute value before compiling the handler, so &#39; is an apostrophe again by the time it
+# runs. A device reporting the serial below could close the string and run what followed, in the
+# admin's authenticated session, where sessionStorage holds the Basic-auth token.
 #
 # BOTH halves are asserted, because either alone passes for the wrong reason: the payload must
 # not run, AND the button must still open its panel. Escaping harder satisfies the first and
@@ -1640,8 +1612,8 @@ def main() -> int:
         verdict = render(chrome, page, 1000, scratch, "fresh")
         status |= report("first run, nothing configured", verdict)
 
-        # The mirror image, and the reason the config alone is not the question: driver.id is
-        # equally empty here, but the inverter it auto-picked is answering.
+        # The mirror image: driver.id is equally empty here, but the inverter it auto-picked is
+        # answering, so the config alone cannot decide.
         auto = (ROOT / "tools" / "autopick_bridge.js").read_text(encoding="utf-8")
         page = build_web.inject_before_script(stripped, auto)
         page = page.replace("</body>", f"<script>{AUTOPICK_JS}</script></body>", 1)
@@ -1720,11 +1692,9 @@ def main() -> int:
             verdict = render(chrome, page, 1000, scratch, "hostile")
             status |= report("a hostile serial number cannot run script", verdict)
 
-    # A verdict, for the same reason check_web_js.py grew one: a failing check prints its
-    # own FAIL line and then the failure detail, and every check AFTER it prints OK -- so any
-    # tail of this output reads as green. That is not hypothetical in either tool. It was
-    # read as green here once, on a branch whose whole point was that a gate which
-    # cannot fail is worse than no gate.
+    # A verdict, as in check_web_js.py: a failing check prints its own FAIL line and then the
+    # failure detail, and every check AFTER it prints OK, so any tail of this output reads as
+    # green. That happened here once.
     print(f"RESULT: {'PASS' if status == 0 else 'FAIL'}")
     return status
 
