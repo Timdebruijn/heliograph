@@ -1,8 +1,9 @@
 # EverSolar fault and status decoding — design note, 2026-11-18
 
-**Nothing here is built.** This is Phase 0: a design and open questions, written before any
-code. Phase 1 ships only what is documented and safe; Phase 2 decodes error bits once a real
-fault frame exists.
+**Phase 1 is built** (`src/diagnostics/fault_frame_log.*`, `GET /api/v1/fault-frames`); Phase 2
+waits for a real fault frame. What follows is Phase 0: a design and open questions, written
+before any code. Phase 1 ships only what is documented and safe; Phase 2 decodes error bits
+once a real fault frame exists.
 
 Every claim carries one label:
 

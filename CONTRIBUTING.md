@@ -29,6 +29,9 @@ bash tools/check_layering.sh          # architecture invariants
 python3 tools/gen_profiles.py --check # profile schema (when touching profiles/)
 python3 tools/check_web_js.py         # embedded JS (when touching src/web/)
 python3 tools/build_web.py            # strip + gzip the pages (when touching src/web/)
+python3 tools/check_dashboard_layout.py  # the page in headless Chrome (when touching src/web/)
+python3 tools/check_measurement_ids.py   # measurement ids vs the Prometheus gauges
+ruff check tools/ && ruff format --check tools/   # Python tooling
 ```
 
 `src/web/assets/*.h` is what you edit; it is not what the device serves. Every build strips

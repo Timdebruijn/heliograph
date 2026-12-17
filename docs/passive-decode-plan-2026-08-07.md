@@ -1,6 +1,7 @@
 # Passive decode — design note, 2026-08-07
 
-**Nothing here is built.** This is a plan, written while the reasoning was fresh, so it does not
+**Partly built.** The passive capture exists (`src/diagnostics/bus_tap.*`,
+`src/app/capture_runner.*`); the transaction decoder this plan is about does not. This is a plan, written while the reasoning was fresh, so it does not
 have to be derived again. It describes turning a passive bus capture into a readable transaction
 list. Read it as intent, not as description.
 
