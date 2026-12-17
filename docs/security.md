@@ -34,7 +34,7 @@ matters here: it said no driver in this build can write to an inverter. Two of t
 | Driver | Can it write? |
 |---|---|
 | `eversolar_legacy` | No. `supportsWrite = false`. The vendor protocol document lists write functions, but the driver sends none ([control plan](eversolar-control-plan-2026-11-17.md)) |
-| `solax_x1` | No. `supportsWrite = false` |
+| `solax_x1` | No. `supportsWrite = false`. The X1 protocol document lists write functions, an AC power limit among them, but the driver sends none |
 | `solarmax` | No. Neither source documents a write, so none is declared |
 | `modbus_profile` | **Declares it and implements it** — `execute()` writes one holding register over FC06 and verifies the device's echo. A row is served only when the profile also reads the setpoint back, and only when it is `verified = true` or the device opted in with `allow_unverified_writes`. Every shipped row is `verified = false`, so **no profile writes without that opt-in** |
 | `sunspec` | **Declares it and implements it.** `execute()` writes the power-limit registers and the connect/disconnect register. It requires that the inverter published SunSpec model 123, that the block was read, **and** the device's `allow_unverified_writes` opt-in, because SunSpec has no per-row `verified` flag |

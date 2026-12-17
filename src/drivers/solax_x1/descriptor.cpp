@@ -13,9 +13,9 @@ const DriverDescriptor& descriptor() {
         x.protocol     = "SolaX X1 RS485 (PMU)";
         x.description =
             "SolaX X1 single-phase inverters (X1 Mini G1/G2/G3 and related) over the AA55 "
-            "PMU-family RS485 protocol. Read-only: this driver sends no write; "
-            "output curtailment on these units works via the inverter's separate "
-            "meter-emulation mode, not via this driver. Transcribed from the reference "
+            "PMU-family RS485 protocol. Read-only: the vendor protocol document lists write "
+            "functions, an AC power limit among them, but this driver sends none. Transcribed "
+            "from the reference "
             "implementation and the official X1 protocol document; not yet confirmed on "
             "hardware.";
         x.supportedTransports = {TransportType::Rs485, TransportType::Mock};
