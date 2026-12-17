@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
-// SolaX X1 series driver (PMU family protocol over RS485). Read-only by protocol: the PMU
-// frame format defines no usable write operation, so output curtailment on these units goes
-// through the separate meter-emulation mode of the inverter, never through this driver.
+// SolaX X1 series driver (PMU family protocol over RS485). Read-only: the PMU frame format has
+// write control codes (protocols/pmu), but this driver sends none, so output curtailment on
+// these units goes through the separate meter-emulation mode of the inverter.
 //
 // Modeled on the EverSolar driver -- same framing (protocols/pmu), same registration
 // discipline: register once, keep the registration through timeouts, recover with
@@ -48,7 +48,7 @@ public:
     DeviceIdentity          identity() const override;
     InverterCapabilities    capabilities() const override;
 
-    /// Always Unsupported: no write operation exists in this protocol (see file header).
+    /// Always Unsupported: this driver sends no write (see file header).
     CommandResult execute(const InverterCommand& command) override;
 
     bool registered() const { return registered_; }

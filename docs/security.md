@@ -33,7 +33,7 @@ matters here: it said no driver in this build can write to an inverter. Two of t
 
 | Driver | Can it write? |
 |---|---|
-| `eversolar_legacy` | No. `supportsWrite = false`, and the protocol defines no writes at all |
+| `eversolar_legacy` | No. `supportsWrite = false`. The vendor protocol document lists write functions, but the driver sends none ([control plan](eversolar-control-plan-2026-11-17.md)) |
 | `solax_x1` | No. `supportsWrite = false` |
 | `solarmax` | No. Neither source documents a write, so none is declared |
 | `modbus_profile` | **Declares it and implements it** — `execute()` writes one holding register over FC06 and verifies the device's echo. A row is served only when the profile also reads the setpoint back, and only when it is `verified = true` or the device opted in with `allow_unverified_writes`. Every shipped row is `verified = false`, so **no profile writes without that opt-in** |
