@@ -4,8 +4,11 @@
 #include <unity.h>
 
 #include <cstring>
+#include <iterator>
 #include <set>
 #include <string>
+#include <tuple>
+#include <utility>
 
 #include <ArduinoJson.h>
 
@@ -1713,6 +1716,246 @@ static void test_a_bad_hostname_does_not_cost_a_good_static_address() {
     TEST_ASSERT_EQUAL(0, static_cast<int>(store.salvageNotes().size()));
 }
 
+// --- every field, every path ----------------------------------------------------------------
+//
+// A configuration field is spelled out separately in the storage writer, the storage loader, the
+// PATCH merge and the reboot classification. One forgotten there fails quietly: a setting that
+// is accepted and shown, then lost on the next reboot, or saved without the restart it needs.
+//
+// The leaf lists below are built from structured bindings, which must name every member. Adding
+// a member to any of these structs therefore stops this file compiling until the field is listed
+// here, and the tests that follow then hold it to every path.
+
+template <class C>
+auto serialLeaves(C& s) {
+    auto& [enabled, profile] = s;
+    // responseTimeoutMs is the driver's, set in code and never configured, so it is bound (a new
+    // SerialProfile member still breaks this) but not a leaf.
+    [[maybe_unused]] auto& [baudRate, parity, dataBits, stopBits, responseTimeoutMs] = profile;
+    return std::tie(enabled, baudRate, parity, dataBits, stopBits);
+}
+
+template <class C>
+auto configLeaves(C& c) {
+    auto& [bridgeName, wifi, mqtt, modbus, polling, driver, additionalDevices, relays, control, ntp,
+           updates, serial, security, logLevel] = c;
+    auto& [ssid, wifiPassword, hostname, ip, gateway, subnet, dns1, dns2] = wifi;
+    auto& [mqttEnabled, host, mqttPort, username, mqttPassword, baseTopic, discoveryPrefix,
+           discoveryEnabled, qos] = mqtt;
+    auto& [modbusEnabled, modbusPort, unitId, diagnosticsUnitId, maxClients, idleTimeoutSeconds,
+           writeEnabled] = modbus;
+    auto& [intervalSeconds] = polling;
+    auto& [driverId, driverOptions, driverLabel] = driver;
+    auto& [relaysEnabled, roles] = relays;
+    auto& [inverterWritesEnabled] = control;
+    auto& [ntpEnabled, useDhcp, server, ntpTimezone, timezoneName] = ntp;
+    auto& [checkEnabled] = updates;
+    auto& [adminUsername, adminPassword, readOnlyMode] = security;
+    return std::tuple_cat(
+        std::tie(bridgeName, ssid, wifiPassword, hostname, ip, gateway, subnet, dns1, dns2,
+                 mqttEnabled, host, mqttPort, username, mqttPassword, baseTopic, discoveryPrefix,
+                 discoveryEnabled, qos, modbusEnabled, modbusPort, unitId, diagnosticsUnitId,
+                 maxClients, idleTimeoutSeconds, writeEnabled, intervalSeconds, driverId,
+                 driverOptions, driverLabel, additionalDevices, relaysEnabled, roles,
+                 inverterWritesEnabled, ntpEnabled, useDhcp, server, ntpTimezone, timezoneName,
+                 checkEnabled),
+        serialLeaves(serial), std::tie(adminUsername, adminPassword, readOnlyMode, logLevel));
+}
+
+struct LeafSpec {
+    const char* name;
+    /// What configChangeRequiresReboot must answer when only this field changes.
+    bool reboot;
+    /// validate() accepts only the default, so the fixture cannot set it and a change cannot be
+    /// made. The round trips still cover it.
+    bool pinned = false;
+};
+
+// Same order as configLeaves().
+constexpr LeafSpec kLeafSpecs[] = {
+    {"bridge_name", false},
+    {"wifi.ssid", true},
+    {"wifi.password", true},
+    {"wifi.hostname", true},
+    {"wifi.ip", true},
+    {"wifi.gateway", true},
+    {"wifi.subnet", true},
+    {"wifi.dns1", true},
+    {"wifi.dns2", true},
+    {"mqtt.enabled", true},
+    {"mqtt.host", true},
+    {"mqtt.port", true},
+    {"mqtt.username", true},
+    {"mqtt.password", true},
+    {"mqtt.base_topic", true},
+    {"mqtt.discovery_prefix", true},
+    {"mqtt.discovery_enabled", true},
+    {"mqtt.qos", true},
+    {"modbus.enabled", true},
+    {"modbus.port", true},
+    {"modbus.unit_id", true},
+    {"modbus.diagnostics_unit_id", true},
+    {"modbus.max_clients", true},
+    {"modbus.idle_timeout_seconds", true},
+    {"modbus.write_enabled", false, true},  // the TCP server takes no writes yet
+    {"polling.interval_seconds", true},
+    {"driver.id", true},
+    {"driver.options", true},
+    {"driver.label", true},
+    {"additional_devices", true},
+    {"relays.enabled", false},
+    {"relays.roles", false},
+    {"control.inverter_writes_enabled", false},
+    {"ntp.enabled", true},
+    {"ntp.use_dhcp", true},
+    {"ntp.server", true},
+    {"ntp.timezone", true},
+    {"ntp.timezone_name", false},
+    {"updates.check_enabled", false},
+    {"serial.override", true},
+    {"serial.baud_rate", true},
+    {"serial.parity", true},
+    {"serial.data_bits", true, true},  // only 8-bit framing is supported
+    {"serial.stop_bits", true},
+    {"security.admin_username", false},
+    {"security.admin_password", false},
+    {"security.read_only_mode", false},
+    {"logging.level", false},
+};
+
+constexpr size_t kLeafCount =
+    std::tuple_size_v<decltype(configLeaves(std::declval<const Configuration&>()))>;
+static_assert(std::size(kLeafSpecs) == kLeafCount,
+              "kLeafSpecs must list every leaf of configLeaves(), in the same order");
+
+/// Calls f(std::integral_constant<size_t, I>) for every leaf index.
+template <class F, size_t... I>
+void forEachLeaf(F&& f, std::index_sequence<I...>) {
+    (f(std::integral_constant<size_t, I>{}), ...);
+}
+template <class F>
+void forEachLeaf(F&& f) {
+    forEachLeaf(std::forward<F>(f), std::make_index_sequence<kLeafCount>{});
+}
+
+/// Every field away from its default, and valid as a whole.
+static Configuration everyFieldSet() {
+    Configuration c;
+    c.bridgeName                     = "Zolder";
+    c.wifi.ssid                      = "thuisnetwerk";
+    c.wifi.password                  = "GeheimWifiWachtwoord";
+    c.wifi.hostname                  = "zolder-bridge";
+    c.wifi.ip                        = "192.168.20.50";
+    c.wifi.gateway                   = "192.168.20.1";
+    c.wifi.subnet                    = "255.255.255.0";
+    c.wifi.dns1                      = "192.168.20.1";
+    c.wifi.dns2                      = "1.1.1.1";
+    c.mqtt.enabled                   = true;
+    c.mqtt.host                      = "192.168.20.5";
+    c.mqtt.port                      = 1884;
+    c.mqtt.username                  = "tim";
+    c.mqtt.password                  = "GeheimMqttWachtwoord";
+    c.mqtt.baseTopic                 = "zolder";
+    c.mqtt.discoveryPrefix           = "ha";
+    c.mqtt.discoveryEnabled          = false;
+    c.mqtt.qos                       = 1;
+    c.modbus.enabled                 = false;
+    c.modbus.port                    = 1502;
+    c.modbus.unitId                  = 7;
+    c.modbus.diagnosticsUnitId       = 240;
+    c.modbus.maxClients              = 8;
+    c.modbus.idleTimeoutSeconds      = 0;
+    c.polling.intervalSeconds        = 30;
+    c.driver.id                      = "eversolar_legacy";
+    c.driver.options["layout"]       = "dual";
+    c.driver.label                   = "Schuur";
+    c.additionalDevices              = {{"modbus_profile", {{"unit_id", "4"}}, "Balkon"}};
+    c.relays.enabled                 = true;
+    c.relays.roles                   = {"drm0", "none"};
+    c.control.inverterWritesEnabled  = true;
+    c.ntp.enabled                    = false;
+    c.ntp.useDhcp                    = false;
+    c.ntp.server                     = "192.168.20.1";
+    c.ntp.timezone                   = "UTC0";
+    c.ntp.timezoneName               = "UTC";
+    c.updates.checkEnabled           = false;
+    c.serial.enabled                 = true;
+    c.serial.profile.baudRate        = 19200;
+    c.serial.profile.parity          = SerialParity::Even;
+    c.serial.profile.stopBits        = 2;
+    c.security.adminUsername         = "operator";
+    c.security.adminPassword         = "GeheimAdminWachtwoord";
+    c.security.readOnlyMode          = false;
+    c.logLevel                       = LogLevel::Debug;
+    return c;
+}
+
+/// Without this the other three prove nothing for a field the fixture leaves at its default:
+/// a path that drops it would hand back the default, which is what was put in.
+static void test_the_fixture_sets_every_field_away_from_its_default() {
+    const Configuration set = everyFieldSet();
+    const Configuration defaults;
+    ConfigError         error;
+    TEST_ASSERT_TRUE_MESSAGE(validate(set, error), (error.field + ": " + error.message).c_str());
+    forEachLeaf([&](auto i) {
+        constexpr size_t I = decltype(i)::value;
+        if (kLeafSpecs[I].pinned) {
+            return;
+        }
+        TEST_ASSERT_FALSE_MESSAGE(std::get<I>(configLeaves(set)) ==
+                                      std::get<I>(configLeaves(defaults)),
+                                  kLeafSpecs[I].name);
+    });
+}
+
+static void test_every_field_survives_storage() {
+    const Configuration original = everyFieldSet();
+    std::string         blob;
+    TEST_ASSERT_TRUE(serializeConfigForStorage(original, blob));
+    Configuration loaded;
+    TEST_ASSERT_EQUAL(LoadResult::Ok, deserializeConfigFromStorage(blob, loaded));
+    forEachLeaf([&](auto i) {
+        constexpr size_t I = decltype(i)::value;
+        TEST_ASSERT_TRUE_MESSAGE(std::get<I>(configLeaves(original)) ==
+                                     std::get<I>(configLeaves(loaded)),
+                                 kLeafSpecs[I].name);
+    });
+}
+
+/// The storage document is also a complete PATCH body: same keys, secrets included.
+static void test_every_field_survives_a_patch() {
+    const Configuration original = everyFieldSet();
+    std::string         body;
+    TEST_ASSERT_TRUE(serializeConfigForStorage(original, body));
+    Configuration patched;
+    ConfigError   error;
+    TEST_ASSERT_TRUE_MESSAGE(applyConfigPatch(body, patched, error),
+                             (error.field + ": " + error.message).c_str());
+    forEachLeaf([&](auto i) {
+        constexpr size_t I = decltype(i)::value;
+        TEST_ASSERT_TRUE_MESSAGE(std::get<I>(configLeaves(original)) ==
+                                     std::get<I>(configLeaves(patched)),
+                                 kLeafSpecs[I].name);
+    });
+}
+
+/// Each field changed on its own, against kLeafSpecs. The base has the serial override on,
+/// because the line settings only matter, and only need a restart, while it is.
+static void test_every_field_is_classified_for_reboot() {
+    const Configuration base = everyFieldSet();
+    const Configuration defaults;
+    forEachLeaf([&](auto i) {
+        constexpr size_t I = decltype(i)::value;
+        if (kLeafSpecs[I].pinned) {
+            return;
+        }
+        Configuration changed            = base;
+        std::get<I>(configLeaves(changed)) = std::get<I>(configLeaves(defaults));
+        TEST_ASSERT_EQUAL_MESSAGE(kLeafSpecs[I].reboot,
+                                  configChangeRequiresReboot(base, changed), kLeafSpecs[I].name);
+    });
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_boot_is_confirmed_only_when_networked_and_settled);
@@ -1808,5 +2051,9 @@ int main(int, char**) {
     RUN_TEST(test_a_salvage_that_would_block_every_save_falls_back);
     RUN_TEST(test_a_refused_document_resets_only_the_salvaged_field_that_fails);
     RUN_TEST(test_a_bad_hostname_does_not_cost_a_good_static_address);
+    RUN_TEST(test_the_fixture_sets_every_field_away_from_its_default);
+    RUN_TEST(test_every_field_survives_storage);
+    RUN_TEST(test_every_field_survives_a_patch);
+    RUN_TEST(test_every_field_is_classified_for_reboot);
     return UNITY_END();
 }
