@@ -2,11 +2,10 @@
 //
 // DeviceContext: how the driver's frame-level tallies reach Diagnostics.
 //
-// The tallies are the reason this suite exists. They used to be a switch over the PollResult,
-// which made the checksum metric a function of the poll VERDICT -- and a driver reading several
-// blocks returns Ok as soon as one of them decodes. The counter therefore rose only on a bus
-// that had already stopped working, and stayed flat on one that was merely losing a third of
-// its frames. These tests pin the difference-based path so it cannot quietly regress to that.
+// The checksum metric must not be a function of the poll VERDICT: a driver reading several
+// blocks returns Ok as soon as one of them decodes, so a verdict-based counter would rise only
+// on a bus that had already stopped working, and stay flat on one that was merely losing a
+// third of its frames. These tests pin the difference-based path.
 
 #include <unity.h>
 
@@ -53,8 +52,7 @@ uint64_t clockFn() { return g_now; }
 
 }  // namespace
 
-// The case the old code could not express at all: the poll succeeds, and the bus was still
-// corrupting frames while it did.
+// The poll succeeds, and the bus was still corrupting frames while it did.
 static void test_a_successful_poll_still_reports_the_frames_it_lost() {
     ScriptedDriver driver;
     StateStore     store;
@@ -72,7 +70,7 @@ static void test_a_successful_poll_still_reports_the_frames_it_lost() {
 }
 
 // polling.interval_seconds goes up to 3600. A silent inverter must not be retried faster than
-// that: the back-off ceiling (60 s) used to clamp the delay below the configured interval.
+// that: the back-off ceiling (60 s) must not clamp the delay below the configured interval.
 static void test_a_retry_is_never_faster_than_the_poll_interval() {
     ScriptedDriver driver;
     driver.verdict = PollResult::Timeout;
@@ -147,13 +145,12 @@ static void test_the_three_counters_do_not_bleed_into_each_other() {
     TEST_ASSERT_EQUAL_UINT32(1, snapshot.pollFailureTotal);
 }
 
-// The driver is the authority now, not the verdict. A poll can fail without a single thing
+// The driver is the authority, not the verdict. A poll can fail without a single thing
 // having gone wrong on the wire -- a device refusing every register range, or a UART that would
 // not open -- and moving a bus counter there sends someone to check cabling that is fine.
 //
-// This is the direction that would regress silently: under the old code a Timeout verdict
-// incremented the timeout counter by definition, so this test fails if anything reintroduces a
-// switch over the verdict.
+// This is the direction that would regress silently: a switch over the verdict would increment
+// the timeout counter on every Timeout, and this test fails if anything reintroduces one.
 static void test_a_failing_verdict_alone_moves_no_bus_counter() {
     ScriptedDriver driver;
     StateStore     store;
@@ -173,7 +170,7 @@ static void test_a_failing_verdict_alone_moves_no_bus_counter() {
 }
 
 // ...and the converse: a driver that tallied errors is believed even when the verdict is one
-// the old switch ignored entirely.
+// a verdict-based switch would ignore entirely.
 static void test_a_driver_tally_counts_under_a_verdict_the_old_switch_ignored() {
     ScriptedDriver driver;
     StateStore     store;

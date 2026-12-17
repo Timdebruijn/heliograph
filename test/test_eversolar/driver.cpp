@@ -51,25 +51,21 @@ static void test_begin_configures_the_only_known_profile() {
     TEST_ASSERT_EQUAL_UINT8(1, r.transport.profile().stopBits);
 }
 
-// What this driver DECLARES it can read, pinned channel by channel.
-//
-// Nothing asserted this before, which mattered the moment the twelve addRead() calls became a
-// shared pmuPvCapabilities(): a refactor of a list nobody checks is a refactor nobody can
-// verify. The list is not cosmetic -- it is what /api/v1/devices/<id>/capabilities publishes
-// and what the dashboard uses to decide which rows exist, so a channel silently dropped here
-// disappears from every screen while the data keeps arriving.
+// What this driver DECLARES it can read, pinned channel by channel. The list is what
+// /api/v1/devices/<id>/capabilities publishes and what the dashboard uses to decide which rows
+// exist, so a channel silently dropped here disappears from every screen while the data keeps
+// arriving.
 //
 // ReadErrors is the one to watch. This protocol variant carries no error field, and the other
-// driver sharing that helper does have one; if the shared list ever grows it, this inverter
-// starts advertising a channel that can never produce a value.
+// driver sharing pmuPvCapabilities() adds one itself; if the shared list ever grew it, this
+// inverter would advertise a channel that can never produce a value.
 static void test_the_declared_read_channels_are_exactly_the_pmu_pv_set() {
     Rig r;
     TEST_ASSERT_TRUE(r.begin());
     const InverterCapabilities caps = r.driver.capabilities();
 
-    // EXACTLY, as a set comparison rather than a dozen has() calls. Spot-checking the twelve
-    // that should be there proves nothing about a thirteenth that should not, and ReadErrors
-    // arriving by accident is the specific failure this guards.
+    // An exact set comparison, not a dozen has() calls: spot-checking the twelve that belong
+    // proves nothing about a thirteenth that does not (ReadErrors).
     std::bitset<kCapabilityCount> expected;
     for (const auto capability :
          {InverterCapability::ReadAcPower, InverterCapability::ReadAcVoltage,
@@ -90,14 +86,13 @@ static void test_the_declared_read_channels_are_exactly_the_pmu_pv_set() {
 }
 
 // The exact shape a bridge has after an OTA update from a firmware that predates the "address"
-// option: the key is simply not in the stored configuration. This is the case the whole
-// single-inverter upgrade path rests on, and until now nothing asserted it -- the other tests
-// all construct EversolarOptions directly and so never exercise optionsFrom() at all.
+// option: the key is simply not in the stored configuration. The single-inverter upgrade path
+// rests on this case, and the other tests construct EversolarOptions directly, so they never
+// exercise optionsFrom().
 //
 // Note WHICH branch answers it. numericOption() does not fail on an absent key: optionOr()
 // falls back to the option's declared default ("16"), so the value arrives through the success
-// path. A reviewer reading the else branch would conclude otherwise, which is why this is
-// pinned rather than left to inspection.
+// path, not the else branch.
 static void test_a_config_without_the_address_option_still_gets_the_first_address() {
     const heliograph::DriverOptions stored;  // exactly what a pre-0.18 bridge has
     const EversolarOptions          options = optionsFrom(stored);
@@ -137,7 +132,7 @@ static void test_begin_broadcasts_re_register() {
 ///
 /// RE_REGISTER tells EVERY inverter on the line to forget its address. It is a bus operation,
 /// not a device one, so only the instance holding the first address may send it -- otherwise
-/// starting device 2 knocks out device 1, which is what this driver used to do.
+/// starting device 2 knocks out device 1.
 static void test_a_second_instance_leaves_the_first_inverter_registered() {
     Rig r;
     r.begin();
@@ -160,9 +155,9 @@ static void test_a_second_instance_leaves_the_first_inverter_registered() {
                              "starting a second device de-registered the first inverter");
 }
 
-/// The other half: a single-inverter bridge must be byte-identical to what it was. Its address
-/// is the default, so it still broadcasts -- and that broadcast is what recovers an inverter
-/// holding a stale address from an earlier session.
+/// The other half: a single-inverter bridge has the default address, so it still broadcasts --
+/// and that broadcast is what recovers an inverter holding a stale address from an earlier
+/// session.
 static void test_the_first_address_still_broadcasts_re_register() {
     Rig r;
     r.begin();
@@ -179,10 +174,8 @@ static void test_the_first_address_still_broadcasts_re_register() {
 /// driver specifically -- each swept candidate is a fresh registration attempt, and a failed one
 /// can broadcast RE_REGISTER at a bus with a working inverter on it.
 ///
-/// Asserted on the property, not on the sweep range. The field was briefly set here and did no
-/// damage purely by accident: extended discovery sweeps 1-8 and this option starts at 16, so
-/// every candidate fell outside the bounds. Pinning "no overlap with today's sweep" would be
-/// pinning the coincidence; this pins the rule.
+/// Asserted on the property, not on the sweep range: extended discovery sweeps 1-8 and this
+/// option starts at 16, so "no overlap with today's sweep" would pin a coincidence, not the rule.
 static void test_the_assigned_address_is_never_swept_by_discovery() {
     TEST_ASSERT_FALSE_MESSAGE(descriptor().hasSweepableAddress(),
                               "the assigned address must not be a discovery sweep target");
@@ -231,8 +224,8 @@ static void test_poll_registers_before_reading() {
 
 static void test_registration_succeeds_against_the_captured_hardware_frame() {
     // Byte for byte the offline-query response a real TL3000-20 sent on 2026-07-19. It answers
-    // from source 00 00 -- it has no bus address yet -- where the constructed fixtures guessed
-    // 00 10. Rejecting this frame is exactly the bug found on first hardware contact.
+    // from source 00 00 -- it has no bus address yet -- not from 00 10, so a driver that
+    // insists on the assigned address as the source never registers it.
     Rig r;
     r.begin();
     r.device.useCapturedOfflineQuery = true;
@@ -241,11 +234,11 @@ static void test_registration_succeeds_against_the_captured_hardware_frame() {
     TEST_ASSERT_EQUAL(PollResult::Ok, r.poll(state));
     TEST_ASSERT_TRUE(r.driver.registered());
     TEST_ASSERT_EQUAL_STRING("XH30006011550619", state.identity.serialNumber.c_str());
-    // The bare model, not the whole composite id string: that string as a "model" made every
-    // Home Assistant device and entity name unreadable.
+    // The bare model, not the whole composite id string, which would make every Home
+    // Assistant device and entity name unreadable.
     TEST_ASSERT_EQUAL_STRING("TL3000-20", state.identity.model.c_str());
-    // Status 1 has a measured meaning (our capture + the ha-zeversolar-modbus calibration:
-    // grid-connected, normal). Anything else must stay unknown.
+    // Status 1 has an observed meaning (our capture and the ha-zeversolar-modbus calibration:
+    // grid-connected, normal).
     TEST_ASSERT_EQUAL_UINT16(1, state.statusCode);
     TEST_ASSERT_EQUAL_STRING("Grid-connected (normal)", state.statusText.c_str());
 }
@@ -397,10 +390,9 @@ static void test_the_phase_count_follows_the_payload_back_down() {
 }
 
 static void test_one_missed_reply_does_not_drop_the_registration() {
-    // Seen live: one lost QUERY_NORMAL_INFO reply made the driver forget
-    // its registration and fall back to the offline query -- which a still-registered
-    // inverter ignores by design. One dropped frame on a real bus must cost one poll,
-    // not the whole session.
+    // One lost QUERY_NORMAL_INFO reply must cost one poll, not the session: dropping the
+    // registration would fall back to the offline query, which a still-registered inverter
+    // ignores by design.
     Rig r;
     r.begin();
     DeviceState state;
@@ -418,10 +410,10 @@ static void test_one_missed_reply_does_not_drop_the_registration() {
 }
 
 static void test_registration_recovers_a_registered_but_forgotten_inverter() {
-    // The stuck state from the live wizard run: the inverter holds an address (assigned by a
-    // probe or an earlier session) while the driver starts fresh. The offline query alone
-    // stays silent forever; only a RE_REGISTER broadcast makes the inverter forget and
-    // answer again. The driver must fall back to that by itself.
+    // The inverter holds an address (assigned by a probe or an earlier session) while the
+    // driver starts fresh. The offline query alone stays silent forever; only a RE_REGISTER
+    // broadcast makes the inverter forget and answer again. The driver must fall back to that
+    // by itself.
     Rig r;
     r.begin();
     r.device.registered = true;  // inverter side remembers; driver side knows nothing
@@ -537,20 +529,19 @@ static void test_status_text_does_not_invent_a_meaning() {
     DeviceState state;
     r.poll(state);
 
-    // Code 1 is the exception with a *measured* meaning (our capture during
-    // grid-tied production + the ha-zeversolar-modbus calibration agree). The rest of the
-    // OP_MODE space stays undocumented, and naming any other code would be a fabrication --
-    // covered by test_unknown_status_codes_stay_unknown below.
+    // Code 1 has an *observed* meaning (our capture during grid-tied production and the
+    // ha-zeversolar-modbus calibration agree). A code with neither an observation nor a vendor
+    // documentation behind it must not get a name; see
+    // test_codes_with_no_observation_and_no_documentation_stay_unknown.
     TEST_ASSERT_EQUAL_UINT16(1, state.statusCode);
     TEST_ASSERT_EQUAL_STRING("Grid-connected (normal)", state.statusText.c_str());
     TEST_ASSERT_FALSE(state.errorCodeSupported);
 }
 
 static void test_op_mode_zero_is_standby() {
-    // OP_MODE 0's meaning is now OBSERVED, four independent events in the HA history:
-    // the inverter answers with code 0 for a few
-    // minutes around shutdown and startup, while producing nothing, then flips to/from
-    // code 1. That is standby, not an unknown.
+    // OP_MODE 0 is OBSERVED, five independent events in the HA history (see opModeText() in
+    // eversolar_parser.h): the inverter answers with code 0 for a few minutes around shutdown and
+    // startup, while producing nothing, then flips to/from code 1. That is standby, not an unknown.
     Rig r;
     r.begin();
     r.device.payload = Payload::Night;
@@ -575,9 +566,9 @@ static void test_codes_with_no_observation_and_no_documentation_stay_unknown() {
 
 // --- fault status, error words, fault records ---------------------------------------------------
 //
-// The first two payloads below are real (kRespNormalInfoCaptured is a TL3000-20, healthy); the
-// Fault, PermanentFault and UnknownMode ones are CONSTRUCTED from it and prove plumbing, not what
-// a fault looks like.
+// Only Payload::Captured is real (kRespNormalInfoCaptured, a healthy TL3000-20); Night is a
+// constructed frame, and the Fault, PermanentFault and UnknownMode ones are CONSTRUCTED from the
+// capture and prove plumbing, not what a fault looks like.
 
 namespace {
 const Measurement* flagIn(const DeviceState& s, const char* id) { return s.measurements.find(id); }
@@ -944,19 +935,16 @@ static void test_reply_of_wrong_length_is_an_invalid_frame() {
     DeviceState state;
     TEST_ASSERT_EQUAL(PollResult::InvalidFrame, r.poll(state));
     TEST_ASSERT_NULL(state.measurements.find(measurement_id::kAcPowerTotal));
-    // The counter too, not just the verdict. busErrors() copies three same-typed fields out of
-    // the driver's tally, and the other two were already pinned by real-driver tests -- the
-    // checksum one here, the timeout one through DeviceContext's diagnostics. This was the
-    // field a wrong copy could have swapped with nothing noticing.
+    // The counter too, not just the verdict: busErrors() copies three same-typed fields out of
+    // the driver's tally, so a swapped copy would otherwise go unnoticed.
     TEST_ASSERT_EQUAL_UINT32(1, r.driver.busErrors().invalidFrames);
 }
 
 static void test_a_run_of_timeouts_keeps_the_registration_and_never_broadcasts() {
-    // Superseded contract: the driver used to drop the registration after three timeouts and
-    // re-register with a RE_REGISTER broadcast. On real hardware that looped through sunrise:
-    // the inverter flickers on and off at its start threshold, and every
-    // measurement query then landed right after a fresh registration, which it ignored. The
-    // reference logger keeps the registration and polls patiently; so do we now.
+    // The registration is kept through a run of timeouts, never re-established with a
+    // RE_REGISTER broadcast: the inverter flickers on and off at its start threshold, and a
+    // measurement query sent right after a fresh registration is ignored, so re-registering
+    // would loop through sunrise. The reference logger likewise keeps its registration.
     Rig r;
     r.begin();
     DeviceState state;
@@ -970,7 +958,7 @@ static void test_a_run_of_timeouts_keeps_the_registration_and_never_broadcasts()
         TEST_ASSERT_EQUAL(PollResult::Timeout, r.poll(state));
         TEST_ASSERT_TRUE(r.driver.registered());  // never dropped
     }
-    // And crucially: not one RE_REGISTER broadcast the whole time.
+    // Not one RE_REGISTER broadcast the whole time.
     TEST_ASSERT_EQUAL_UINT32(broadcastsAfterConnect, r.device.reRegisterCount);
 
     // When it finally starts producing, the very next poll reads -- no re-registration dance.
@@ -1171,7 +1159,8 @@ static void test_each_query_sends_its_read_frame_and_returns_the_raw_reply() {
 
         TEST_ASSERT_EQUAL_MESSAGE(static_cast<int>(DiagnosticStatus::Ok),
                                   static_cast<int>(res.status), c.name);
-        // Exactly one frame went out, and it is the one the design note spells out.
+        // Exactly one frame went out, and it is the one docs/eversolar-control-plan-2026-11-17.md
+        // spells out.
         TEST_ASSERT_EQUAL_size_t(before + 1, r.transport.writes.size());
         TEST_ASSERT_EQUAL_size_t(11, res.tx.size());
         TEST_ASSERT_EQUAL_UINT8_ARRAY(c.expectedTx, res.tx.data(), 11);
@@ -1254,8 +1243,7 @@ static void test_a_corrupt_reply_is_a_checksum_error_with_the_raw_bytes() {
 }
 
 // An inverter that does not know a query may answer it with some other, well-formed frame. That
-// frame is the finding, so it must reach rx -- an earlier version reported it as a silent
-// timeout because only an accepted or corrupt frame was kept.
+// frame is the finding, so it must reach rx and not be reported as a silent timeout.
 static void test_an_unexpected_reply_frame_is_reported_with_its_bytes() {
     Rig r;
     registerDriver(r);
@@ -1540,11 +1528,9 @@ static void test_backoff_is_bounded() {
     TEST_ASSERT_EQUAL_UINT32(policy.maxBackoffMs, ctx.nextDelayMs());
 }
 
-// The trace label is BUILT now, not passed: pmu::transact does snprintf("%s RX", logPrefix)
-// because the shared loop takes one bus name and both drivers used to hardcode two strings.
-// That snprintf is reached only at Trace level during a real transaction, so nothing exercised
-// it -- it was verified once by reading a log off a bridge, which is not a test. A wrong label
-// costs no function, but it is the one piece of output the refactor could quietly change.
+// The trace label is built, not passed: pmu::transact does snprintf("%s RX", logPrefix) from
+// the one bus name the caller supplies. That snprintf is reached only at Trace level during a
+// real transaction, so nothing else exercises it.
 static void test_the_trace_label_names_the_bus_and_the_direction() {
     // Fully qualified: `log` alone resolves to ::log from <cmath> under the using-directives
     // at the top of this file.
@@ -1708,5 +1694,5 @@ void run_eversolar_driver() {
     RUN_TEST(test_snapshots_are_immutable_and_independent);
 }
 
-// Reset the fake clock before each test, as the original per-suite setUp did.
+// Reset the fake clock before each test; test_main.cpp calls this from setUp().
 void eversolar_driver_reset() { g_now = 1000; }

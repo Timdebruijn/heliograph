@@ -214,8 +214,6 @@ static void test_a_reply_with_no_mapped_codes_is_not_a_successful_poll() {
     TEST_ASSERT_EQUAL(PollResult::InvalidFrame, d.poll(s));
 }
 
-// The probe asks a question and changes nothing: no address is assigned, no mode is entered. That
-// is what lets discovery treat this family as read-only, unlike the AA55 drivers beside it.
 // The poll contract: state is modified ONLY when returning Ok. A reply carrying nothing this
 // driver maps must leave the caller's retained state exactly as it found it -- no declared
 // channels, no capability shape, no status word.
@@ -235,11 +233,8 @@ static void test_an_unusable_reply_leaves_the_state_completely_untouched() {
     TEST_ASSERT_EQUAL_STRING("untouched", s.statusText.c_str());
 }
 
-// Every other test in this suite reads capabilities and identity off the DRIVER (d.capabilities(),
-// d.identity()). Nothing read them off the polled DeviceState -- which is the copy REST, MQTT,
-// Prometheus and the Modbus register map all publish from. Deleting both assignments at the end
-// of poll() therefore left the whole suite green, while a bridge would have reported a device
-// with no manufacturer, no protocol name and no capabilities at all.
+// Capabilities and identity must also land on the polled DeviceState, not only on the driver:
+// that is the copy REST, MQTT, Prometheus and the Modbus register map all publish from.
 static void test_a_poll_publishes_the_identity_and_capabilities_into_the_state() {
     MockTransport            t;
     solarmax::SolarmaxDriver d(t, solarmax::SolarmaxOptions{0x05});
@@ -276,7 +271,6 @@ static void test_the_probe_identifies_without_writing_anything_but_a_query() {
     // driver that read back a serial number (EverSolar, SolaX), 95 a SunSpec device that
     // answered its identity block, 40 an ambiguous SunSpec match, 30 the mock. 70 says "the
     // protocol answered and named a type, but this family has no serial to confirm it with".
-    // Asserting > 0 accepted any of those, and the ranking is the whole point.
     TEST_ASSERT_EQUAL_INT(70, r.confidenceScore);
     // Hex on the wire, hex in the label: "type 0x64", not the decimal 100.
     TEST_ASSERT_EQUAL_STRING("type 0x64", r.detectedModel.c_str());
@@ -302,7 +296,7 @@ static void test_a_silent_bus_probes_as_no_device_rather_than_a_broken_one() {
 }
 
 // Traffic from another address during a sweep is the duplicate-address diagnosis, not a failed
-// probe -- the same distinction the ProbeResult contract draws for the Modbus drivers.
+// probe -- see ProbeResult::sawTraffic.
 static void test_another_devices_frame_during_a_probe_is_recorded_as_traffic() {
     MockTransport t;
     solarmax::SolarmaxDriver d(t, solarmax::SolarmaxOptions{0x05});

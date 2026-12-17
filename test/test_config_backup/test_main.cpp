@@ -104,15 +104,14 @@ static void test_round_trip_with_secrets_is_lossless() {
     TEST_ASSERT_EQUAL_UINT8(7, restored.modbus.unitId);
     TEST_ASSERT_EQUAL_UINT8(240, restored.modbus.diagnosticsUnitId);
     TEST_ASSERT_EQUAL_UINT8(8, restored.modbus.maxClients);
-    // 0 round-trips as 0 rather than falling back to the default: it is the "never" setting,
-    // and a restore that quietly reinstated a 20 s timeout would drop long-lived clients on a
-    // bridge that was deliberately configured not to.
+    // 0 round-trips as 0 rather than falling back to the default of 20 s: it is the "never"
+    // setting, and reinstating a timeout would drop long-lived clients on a bridge configured
+    // not to.
     TEST_ASSERT_EQUAL_UINT32(0, restored.modbus.idleTimeoutSeconds);
     TEST_ASSERT_EQUAL_UINT32(30, restored.polling.intervalSeconds);
     TEST_ASSERT_TRUE(original.driver == restored.driver);
     // Named explicitly rather than left to operator==: a label that failed to round-trip would
-    // come back empty, every surface would silently fall back to the id, and the operator would
-    // find their inverters renamed to serial numbers after a restore.
+    // come back empty and every surface would silently fall back to the id.
     TEST_ASSERT_EQUAL_STRING("Schuur", restored.driver.label.c_str());
     TEST_ASSERT_EQUAL_STRING("Balkon", restored.additionalDevices[0].label.c_str());
     TEST_ASSERT_EQUAL_size_t(1, restored.additionalDevices.size());
@@ -321,11 +320,10 @@ static void test_an_oversized_file_is_refused_before_parsing() {
     BackupContents contents;
     std::string    detail;
 
-    // VALID JSON, and too big. The fixture used to be a wall of 'x', which deserializeJson
-    // rejects on its own -- so deleting the size ceiling entirely left this green and the
-    // test could not tell "refused for being oversized" from "refused for not being JSON".
-    // The ceiling exists to stop a large well-formed document reaching the parser at all, on
-    // a device where that memory is not available to lose.
+    // VALID JSON, and too big: a wall of 'x' is refused by the parser anyway, so it could not
+    // tell "refused for being oversized" from "refused for not being JSON". The ceiling exists
+    // to stop a large well-formed document reaching the parser at all, on a device where that
+    // memory is not available to lose.
     std::string big = R"({"format_version":1,"configuration":{"note":")";
     big.append(kMaxBackupBytes, 'a');
     big += R"("}})";
@@ -334,7 +332,7 @@ static void test_an_oversized_file_is_refused_before_parsing() {
     TEST_ASSERT_TRUE_MESSAGE(detail.find("larger") != std::string::npos,
                              "and must say it was the SIZE, not the syntax");
 
-    // The original case still holds: not-JSON is also refused, for its own reason.
+    // Not-JSON of the same size is also refused, for its own reason.
     TEST_ASSERT_EQUAL(BackupResult::NotJson,
                       parseConfigBackup(std::string(kMaxBackupBytes + 1, 'x'), contents, detail));
 }
@@ -389,14 +387,14 @@ static void test_diff_never_renders_a_password_value() {
         TEST_ASSERT_NULL(std::strstr(e.before.c_str(), "secret"));
         TEST_ASSERT_NULL(std::strstr(e.after.c_str(), "secret"));
     }
-    // Changing one secret for another is reported as a change, without either value. It used
-    // to be left out, on the reasoning that both sides are "(set)" -- which made a restore or an
-    // undo that replaces the admin password read as one that leaves it alone.
+    // Changing one secret for another is reported as a change, without either value: leaving
+    // it out (both sides are "(set)") would make a restore that replaces the admin password
+    // read as one that leaves it alone.
     const ConfigDiffEntry* wifi = find(diff, "wifi.password");
     TEST_ASSERT_NOT_NULL_MESSAGE(wifi, "a password that changes value is missing from the diff");
     TEST_ASSERT_EQUAL_STRING("(set)", wifi->before.c_str());
     TEST_ASSERT_EQUAL_STRING("(set, but different)", wifi->after.c_str());
-    // Clearing one is reported as before.
+    // Clearing one is reported as cleared.
     const ConfigDiffEntry* admin = find(diff, "security.admin_password");
     TEST_ASSERT_NOT_NULL(admin);
     TEST_ASSERT_EQUAL_STRING("(set)", admin->before.c_str());
@@ -405,7 +403,7 @@ static void test_diff_never_renders_a_password_value() {
     TEST_ASSERT_NULL(find(diff, "mqtt.password"));
 
     // For a caller who has not signed in, the changed-value row would say whether a password
-    // they sent is the stored one. It is left out; what was reported before still is.
+    // they sent is the stored one, so it is left out; clearing is still reported.
     TEST_ASSERT_TRUE(diffConfigurations(populated(), after, diff, false));
     TEST_ASSERT_NULL_MESSAGE(find(diff, "wifi.password"),
                              "an unauthenticated diff confirms or denies a guessed password");
@@ -415,10 +413,8 @@ static void test_diff_never_renders_a_password_value() {
 /// The preview is capped at kMaxRestorePreviewBytes and answers 500 when it does not fit, so
 /// the cost of expanding arrays into one row per field is a budget question, not a taste one.
 ///
-/// Measured rather than reasoned about: everything different AND the device list full comes to
-/// 67 rows and 5000 bytes, under a third of the 16 KB bound. Before arrays were expanded the
-/// same restore was a few hundred bytes smaller, so this change spends real budget -- just not
-/// much of it.
+/// Measured: everything different AND the device list full comes to 67 rows and 5000 bytes,
+/// under a third of the 16 KB bound.
 ///
 /// The assertion is the BOUND, not the byte count. Pinning 5000 would fail on any harmless
 /// wording change; what must not happen is a preview that grows until the operator gets an
@@ -449,12 +445,10 @@ static void test_the_worst_case_preview_still_fits_its_bound() {
     TEST_ASSERT_TRUE_MESSAGE(out.size() < heliograph::rest::kMaxRestorePreviewBytes,
                              "and must fit with room to spare, not exactly");
 
-    // AND THE BOUND ACTUALLY BITES. The assertion above only says this payload is small
-    // enough; it says nothing about whether anything would stop a larger one. Mutation
-    // testing deleted the `needed > maxBytes` check in json_limits::finish() -- the single
-    // choke point twenty-four payload builders share -- and this test stayed green. Refusing at
-    // one byte under the measured size is self-calibrating: it cannot go vacuous when the
-    // payload grows.
+    // And the bound actually bites. The assertion above only says this payload is small enough,
+    // not that anything would stop a larger one. Refusing at one byte under the measured size
+    // exercises the `needed > maxBytes` check in json_limits::finish() and cannot go vacuous
+    // when the payload grows.
     std::string refused = "untouched";
     TEST_ASSERT_FALSE(heliograph::rest::buildRestorePreviewPayload(bc, diff, true, true, refused,
                                                                    out.size() - 1));
@@ -462,13 +456,9 @@ static void test_the_worst_case_preview_still_fits_its_bound() {
 }
 
 static void test_diff_reports_a_changed_list_position_by_position() {
-    // Was "as one entry", and reported ["drm0","none"] -> ["drm1","drm2"] on a single row. That
-    // is readable for two short strings and stops being readable the moment the elements are
-    // objects: one added device rendered as a hundred characters of JSON on the row somebody is
-    // meant to read before applying a restore.
-    //
-    // Position is what an anonymous array can report. Both roles changed here, so both
-    // are listed; only role 0 changing would list only role 0.
+    // One row per position, not one row for the whole array: a single row stops being readable
+    // as soon as the elements are objects. Position is what an anonymous array can report. Both
+    // roles changed here, so both are listed.
     Configuration after = populated();
     after.relays.roles  = {"drm1", "drm2"};
 
@@ -488,8 +478,8 @@ static void test_diff_reports_a_changed_list_position_by_position() {
 }
 
 static void test_an_unchanged_list_position_is_not_reported() {
-    // The point of walking positions is that only what moved shows up. Reporting every index of
-    // a list because one of them changed would be the same wall of text in a different shape.
+    // Only what moved shows up: reporting every index of a list because one changed would be a
+    // wall of text in a different shape.
     Configuration after = populated();
     after.relays.roles  = {"drm0", "drm2"};  // index 0 unchanged
 
@@ -499,12 +489,10 @@ static void test_an_unchanged_list_position_is_not_reported() {
     TEST_ASSERT_NOT_NULL(find(diff, "relays.roles[1]"));
 }
 
-/// A restore that REMOVES a device is a change the operator needs to see. Walking only the
-/// incoming side would miss it entirely.
-/// The removal sweep, exercised for real. Every other field exists on both sides -- both
+/// The removal sweep: a restore that drops a key is a change the operator needs to see, and
+/// walking only the incoming side would miss it. Every other field exists on both sides -- both
 /// documents come from the same serialiser -- so driver options are the ONLY place a key can
-/// genuinely disappear, which happens whenever the driver changes. Walking the incoming side
-/// alone would show nothing at all here.
+/// genuinely disappear, which happens whenever the driver changes.
 static void test_diff_reports_a_driver_option_the_restore_drops() {
     Configuration after = populated();
     after.driver.options.erase("unit_id");
@@ -518,9 +506,8 @@ static void test_diff_reports_a_driver_option_the_restore_drops() {
 }
 
 static void test_diff_reports_a_removed_extra_device_field_by_field() {
-    // The case that prompted this: removing a device and previewing the backup that restores it
-    // showed one row of serialised JSON. Field by field says WHICH device and on which unit,
-    // which is the question being asked before pressing apply.
+    // A removed device must not be one row of serialised JSON: field by field says WHICH device
+    // and on which unit, which is the question being asked before pressing apply.
     Configuration after = populated();
     after.additionalDevices.clear();
 
@@ -536,9 +523,9 @@ static void test_diff_reports_a_removed_extra_device_field_by_field() {
 }
 
 static void test_an_added_device_is_reported_field_by_field() {
-    // The direction the screenshot showed: restoring a backup onto a bridge the device was
-    // deleted from. Nested options must descend too -- unit_id is the field that says which
-    // device on the bus this is.
+    // The other direction: restoring a backup onto a bridge the device was deleted from.
+    // Nested options must descend too -- unit_id is the field that says which device on the bus
+    // this is.
     Configuration before = populated();
     before.additionalDevices.clear();
 
@@ -594,9 +581,8 @@ static void test_an_unsynced_clock_produces_no_timestamp() {
 
 /// A backup carries the addressing, so restoring one taken on another network would hand this
 /// bridge an address that cannot work here -- and the preview is what stands between the
-/// operator and that. It covers the new fields for free because they go through writeCommon,
-/// which is exactly the kind of "free" that stops being true when someone adds a field
-/// somewhere else. Pinned so it cannot quietly stop covering them.
+/// operator and that. The addressing fields are covered because they go through writeCommon;
+/// this pins that, so it cannot quietly stop if a field is added elsewhere.
 static void test_the_restore_preview_shows_an_address_change() {
     Configuration before;
     before.wifi.ssid = "thuis";

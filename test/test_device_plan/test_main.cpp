@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Which configured devices get started, and which are refused before they can do damage.
 //
-// This logic lived in setup(), the one file the host build does not compile, so the rule it
-// enforces had no test at all -- and it is not a cosmetic rule. For a driver that cannot share
-// a bus, begin() IS the damage: the AA55 handshake opens with a bus-wide RE_REGISTER broadcast,
-// so a second instance starting up tells the first, already-polling inverter to forget its
-// address. Every case below describes a bus that would be corrupted if the answer were wrong.
+// The rule is not cosmetic. For a driver that cannot share a bus, begin() IS the damage: the AA55
+// handshake opens with a bus-wide RE_REGISTER broadcast, so a second instance starting up tells the
+// first, already-polling inverter to forget its address. Every case below describes a bus that
+// would be corrupted if the answer were wrong.
 
 #include <unity.h>
 
@@ -61,8 +60,8 @@ static void test_a_driver_that_shares_the_bus_may_appear_many_times() {
     const auto plan     = app::planDevices(config, "modbus_profile",
         registry);
 
-    // Three MIC TL-X on one bus is the case this bridge was extended for. Refusing any of them
-    // would be the bug.
+    // Several identical devices on one bus is the case multi-device support exists for.
+    // Refusing any of them would be the bug.
     TEST_ASSERT_EQUAL_UINT32(3, plan.size());
     for (const auto& device : plan) {
         TEST_ASSERT_TRUE(device.shouldStart());
@@ -93,9 +92,8 @@ static void test_a_third_copy_is_refused_too_and_names_its_own_row() {
     TEST_ASSERT_TRUE(plan[0].shouldStart());
     TEST_ASSERT_FALSE(plan[1].shouldStart());
     TEST_ASSERT_FALSE(plan[2].shouldStart());
-    // Each refusal names its OWN row. Three inverters sharing a driver id produced three
-    // identical messages before rows were carried, which is useless on the very bus this
-    // exists for.
+    // Each refusal names its OWN row: identical messages for devices sharing a driver id are
+    // useless on the very bus this exists for.
     TEST_ASSERT_TRUE(plan[1].problem.find("device 2") != std::string::npos);
     TEST_ASSERT_TRUE(plan[2].problem.find("device 3") != std::string::npos);
 }
@@ -160,10 +158,8 @@ static void test_rows_are_numbered_as_the_settings_page_shows_them() {
 }
 
 // The plan points INTO the configuration rather than copying it, so the configuration has to
-// outlive the plan. This reads the options through that pointer, which is the only way the
-// contract gets exercised rather than merely written down -- the first version of these tests
-// passed a temporary configuration and held pointers into it, and passed because nothing ever
-// looked.
+// outlive the plan. This reads the options through that pointer, so the contract is exercised
+// rather than merely written down.
 static void test_the_options_pointer_reaches_the_configured_options() {
     const auto registry = makeRegistry();
     Configuration config;
@@ -193,12 +189,11 @@ static void test_describe_row_names_the_label_when_there_is_one() {
 /// The cases above use hand-built descriptors, which test the PLANNER. This one uses the real
 /// registry, because what it is about is one real driver's answer to "may I share a bus?".
 ///
-/// SunSpec used to say no, with no comment and nothing in the docs explaining it,
-/// while declaring a unit_id option that only means something if several devices can differ in
-/// it. Modbus RTU addresses by unit id; several SunSpec devices on one bus is the ordinary
-/// arrangement. This test is what keeps that answer from quietly reverting.
+/// SunSpec declares a unit_id option, which only means something if several devices can differ
+/// in it. Modbus RTU addresses by unit id, so several SunSpec devices on one bus is the ordinary
+/// arrangement, and the driver must say it can share the bus.
 ///
-/// It is not a hardware claim. Two SunSpec devices have never shared a real bus here.
+/// It is not a hardware claim: two SunSpec devices have never shared a real bus here.
 static void test_two_sunspec_devices_on_different_unit_ids_both_start() {
     DriverRegistry registry;
     registerBuiltinDrivers(registry);

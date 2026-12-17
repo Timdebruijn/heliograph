@@ -106,7 +106,8 @@ static void test_response_to_a_different_request_is_rejected() {
 }
 
 static void test_request_echo_is_not_mistaken_for_a_response() {
-    // On a half-duplex bus our own request can be read back. Function 0x02 != 0x82.
+    // On a half-duplex bus our own request can be read back. It is addressed to the inverter,
+    // not to the PMU, and its function is 0x02, not 0x82.
     Frame f;
     TEST_ASSERT_EQUAL(ParseResult::Ok,
                       parseFrame(fx::kReqQueryNormalInfo, fx::kReqQueryNormalInfoLen, f));
@@ -172,11 +173,11 @@ static void test_single_string_decodes_all_values() {
 }
 
 static void test_captured_44_byte_payload_decodes_as_single_string() {
-    // The first QUERY_NORMAL_INFO a real TL3000-20 ever answered us (2026-07-19): a 44-byte
-    // payload -- neither 28 nor 32. The first 14 words are exactly the single-string layout
-    // (the values below cross-check physically: 655 W AC from 346.4 V x 2.0 A DC), followed
-    // by an 8-word tail (six fault values and two error words, FF00 0000 when healthy). Auto must accept this; rejecting it was why the
-    // first live poll returned invalid_frame while the inverter was answering perfectly.
+    // Captured from a real TL3000-20 on 2026-07-19: a 44-byte payload, neither 28 nor 32. The
+    // first 14 words are exactly the single-string layout (the values cross-check physically:
+    // 655 W AC from 346.4 V x 2.0 A DC), followed by an 8-word tail (six fault values and two
+    // error words, FF00 0000 when healthy). Auto must accept it: a real inverter answering
+    // must not be rejected as an invalid frame.
     Frame f;
     TEST_ASSERT_EQUAL(ParseResult::Ok,
                       parseFrame(fx::kRespNormalInfoCaptured, fx::kRespNormalInfoCapturedLen, f));
@@ -287,7 +288,8 @@ static void test_the_constructed_fault_frames_carry_their_mode_and_tail() {
 static void test_50_byte_payload_decodes_as_dual_generation() {
     // 50 bytes = the dual-string words plus a 9-word tail, per the calibrated Zeversolar
     // 2000s capture in ha-zeversolar-modbus. That unit has ONE MPPT: "dual" marks a protocol
-    // generation, not a string count. Length-wise fixture is derived, offsets are theirs.
+    // generation, not a string count. The fixture is derived, not captured; the length and
+    // offsets are that project's.
     Frame f;
     TEST_ASSERT_EQUAL(ParseResult::Ok, parseFrame(fx::kRespNormalInfoDualExtended,
                                                   fx::kRespNormalInfoDualExtendedLen, f));
@@ -331,7 +333,7 @@ static void test_48_byte_payload_decodes_as_three_phase() {
 }
 
 static void test_three_phase_reads_the_hours_high_word_and_each_phase_current() {
-    // The capture above agrees with three wrong decodings: its temperature is positive, its
+    // The TLC8000 capture agrees with three wrong decodings: its temperature is positive, its
     // HOURS_UP high word is 0, and its L2 and L3 currents are equal. The constructed frame
     // differs in exactly those places.
     namespace e = fx::expected_three;
@@ -493,9 +495,8 @@ static void test_forcing_a_layout_on_a_truncated_payload_is_refused() {
 }
 
 static void test_forced_layout_accepts_an_unexpected_length() {
-    // 30 bytes is rejected by Auto, but a forced layout reads the words it needs. This is the
-    // whole point of the override: a device that contradicts the length hypothesis stays
-    // usable without a firmware change.
+    // 30 bytes is rejected by Auto, but a forced layout reads the words it needs: a device
+    // that contradicts the length hypothesis stays usable without a firmware change.
     NormalInfo info;
     TEST_ASSERT_EQUAL(DecodeResult::UnknownLayout,
                       decodeNormalInfo(fx::kRespBadPayloadLength + kOffsetData, 30, info));
@@ -529,7 +530,7 @@ static void test_serial_number_is_extracted() {
     Frame f;
     parseFrame(fx::kRespOfflineQuery, fx::kRespOfflineQueryLen, f);
     // Source 00 00, not the to-be-assigned address: an unregistered inverter has no address
-    // yet. Proven on hardware; the constructed fixtures guessed wrong before that.
+    // yet (seen on hardware, see kRespOfflineQueryCaptured).
     TEST_ASSERT_EQUAL(ParseResult::Ok,
                       validateResponse(f, cmd::kOfflineQuery, kBroadcastAddress));
 
@@ -581,7 +582,7 @@ static void test_model_is_anchored_on_the_manufacturer_field() {
     // that anchor yields "" so the caller keeps the raw string instead of a guess.
     TEST_ASSERT_EQUAL_STRING(fx::kExpectedModel,
                              modelFromIdString(fx::kExpectedInverterId, "Ever-Solar").c_str());
-    // The pre-hardware constructed guess had no manufacturer field at all: no anchor, no claim.
+    // No manufacturer field: no anchor, no claim.
     TEST_ASSERT_EQUAL_STRING("", modelFromIdString("TL3000-20       3000E1.00", "Ever-Solar").c_str());
     // Manufacturer as the first field has nothing before it to call a model.
     TEST_ASSERT_EQUAL_STRING("", modelFromIdString("Ever-Solar  TL3000-20", "Ever-Solar").c_str());

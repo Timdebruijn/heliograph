@@ -52,8 +52,8 @@ static void test_fips_two_block_example() {
 }
 
 /// A million 'a', the long-message vector. Exercises the streaming path over many blocks rather
-/// than the single-shot one -- which is how the OTA route actually uses this, a megabyte at a
-/// time in whatever chunks the TCP stack produced.
+/// than the single-shot one, which is how the OTA route actually uses this: the image arrives
+/// in whatever chunks the TCP stack produced.
 static void test_the_long_vector() {
     Sha256              h;
     const std::string   chunk(1000, 'a');

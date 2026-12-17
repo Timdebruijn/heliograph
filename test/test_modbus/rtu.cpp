@@ -240,11 +240,9 @@ static void test_write_exception_is_reported() {
     TEST_ASSERT_EQUAL_HEX8(0x04, resp.exceptionCode);
 }
 
-// The exception frame is now parsed by ONE helper shared by both parsers, so both call sites
-// have to be shown to get its checks. The read path already had these; the write path had only
-// the happy case, which meant the function-code check -- added because a stale exception frame
-// from a different request would otherwise be accepted as the answer to this one -- was never
-// exercised on the write side at all.
+// The read and write parsers share one exception-frame helper, so each call site has to be
+// shown to get its checks. The function-code check stops a stale exception frame from a
+// different request being accepted as the answer to this one.
 static void test_write_exception_with_a_foreign_function_is_refused() {
     uint8_t frame[8];
     frame[0]           = 0x01;
@@ -290,9 +288,6 @@ static void test_write_exception_with_a_bad_crc_indicts_the_cable() {
                       parseWriteResponse(frame, 5, 0x01, kWriteSingleRegister, resp));
 }
 
-// Both cases below were found by mutation testing: deleting the guard each one exercises left
-// the whole suite green, so the branch was validated by nothing.
-
 // A byte count that is not a whole number of 16-bit registers. Without the guard the count is
 // silently halved, the odd trailing byte is dropped, and a malformed frame decodes as if it
 // were one good register -- a wrong reading with no error anywhere to say so.
@@ -315,11 +310,10 @@ static void test_a_read_reply_with_an_odd_byte_count_is_malformed() {
         parseReadResponse(frame, sizeof(frame), 0x01, kReadHoldingRegisters, regs, 4, resp));
 }
 
-// The function-code check on the write SUCCESS path. It was covered only through the exception
-// path (test_write_exception_with_a_foreign_function_is_refused), which reaches a different
-// branch -- parseExceptionFrame. A plain, well-formed echo for a function we never sent would
-// otherwise be accepted as confirmation of our write: on a multidrop bus, that is somebody
-// else's reply being read as our setpoint landing.
+// The function-code check on the write SUCCESS path, a different branch from the exception path
+// (test_write_exception_with_a_foreign_function_is_refused). A plain, well-formed echo for a
+// function we never sent would otherwise be accepted as confirmation of our write: on a
+// multidrop bus, that is somebody else's reply being read as our setpoint landing.
 static void test_a_write_reply_echoing_a_foreign_function_is_refused() {
     uint8_t frame[8];
     frame[0]           = 0x01;

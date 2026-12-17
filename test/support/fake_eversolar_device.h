@@ -73,9 +73,9 @@ public:
     uint32_t silentNormalInfoPolls = 0;
 
     /// Registered and answering registration/id queries, but withholding QUERY_NORMAL_INFO
-    /// indefinitely -- the dawn state, where a TL3000-20 near its start
-    /// threshold gave its id but no measurement data. Distinct from `offline` (which forgets
-    /// the address): here the address is kept, so an offline query stays ignored.
+    /// indefinitely -- the dawn state, where a TL3000-20 near its start threshold gave its id
+    /// but no measurement data. Distinct from `offline` (which forgets the address): here the
+    /// address is kept, so an offline query stays ignored.
     bool withholdNormalInfo = false;
 
     /// Registered and polling normally, but never answering the diagnostic queries
@@ -138,10 +138,9 @@ private:
         std::vector<uint8_t> body;
         if (control == 0x10 && function == 0x00) {
             if (registered) {
-                // Like the real device: only an UNregistered inverter
-                // answers the offline query. This asymmetry is why losing the driver-side
-                // registration state while the inverter keeps its address needs RE_REGISTER
-                // to recover -- an offline query alone stays unanswered forever.
+                // Like the real device: only an UNregistered inverter answers the offline
+                // query. So if the driver loses its registration state while the inverter keeps
+                // its address, only RE_REGISTER recovers it; an offline query stays unanswered.
                 return false;
             }
             if (!offlineQueryFrame.empty()) {

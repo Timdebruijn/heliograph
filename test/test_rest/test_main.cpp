@@ -87,9 +87,7 @@ static void test_config_response_contains_no_secret_anywhere() {
     TEST_ASSERT_TRUE(json.find("SuperSecretMqttPassword456") == std::string::npos);
     TEST_ASSERT_TRUE(json.find("SuperSecretAdminPassword789") == std::string::npos);
     // The admin username is half of the login, and this endpoint needs no credentials at all.
-    // Serving it reduced guessing a login with no brute-force protection to guessing only the
-    // password -- while mqtt.username, in the same serialiser, was already
-    // omitted for exactly that reason.
+    // mqtt.username, in the same serialiser, is omitted for the same reason.
     TEST_ASSERT_TRUE(json.find("beheerder") == std::string::npos);
     // And no masked placeholder either: a client could round-trip "***" back in as a literal.
     TEST_ASSERT_TRUE(json.find("***") == std::string::npos);
@@ -108,12 +106,9 @@ static void test_config_reports_whether_a_secret_is_set() {
     TEST_ASSERT_TRUE(doc["mqtt"]["username_set"].as<bool>());
     TEST_ASSERT_TRUE(doc["mqtt"]["username"].isNull());
     TEST_ASSERT_TRUE(json.find("solar") == std::string::npos);
-    // No admin_username. This one is the actual regression guard: it fails against the old
-    // serialiser.
+    // No admin_username, and no *_set flag for it either: validate() refuses an empty one, so
+    // the flag could only ever be true.
     TEST_ASSERT_TRUE(doc["security"]["admin_username"].isNull());
-    // And no *_set flag for it either, because validate() refuses an empty one so the flag
-    // could only ever be true. Note this asserts nothing about the change -- the flag never
-    // existed on either side. It is a forward guard against someone adding one later.
     TEST_ASSERT_TRUE(doc["security"]["username_set"].isNull());
     // Non-secret fields are readable, which is what makes the UI usable.
     TEST_ASSERT_EQUAL_STRING("thuisnetwerk", doc["wifi"]["ssid"]);
@@ -134,9 +129,9 @@ static void test_config_reports_whether_a_secret_is_set() {
 // --- serial override -------------------------------------------------------------------
 
 // Discovery sweeps every profile a driver advertises and reports the one that answered. Saving
-// the driver alone meant the next boot configured the driver's FIRST profile instead, so a
-// device that had just been positively identified went silent. The override is what carries the
-// answer across the reboot.
+// the driver alone would make the next boot configure the driver's FIRST profile instead, and a
+// device that had just been identified would go silent. The override carries the answer across
+// the reboot.
 static void test_a_serial_override_round_trips_through_a_patch() {
     Configuration c;
     ConfigError   e;
@@ -192,9 +187,7 @@ static void test_serial_bounds_are_checked_only_when_the_override_is_on() {
     // 7-bit framing is refused rather than coerced. The transport maps a profile onto the
     // ESP32's SERIAL_* constants and only handles the 8-bit ones; anything else falls through
     // to SERIAL_8N1, losing the data bits AND the parity while configure() still reports
-    // success. That was unreachable while only drivers picked the line -- this override is what
-    // opened it to the API, and a silent coercion there means a dead bus plus a log line
-    // stating the setting that was not applied.
+    // success.
     c.serial.profile.dataBits = 7;
     TEST_ASSERT_FALSE(validate(c, e));
     TEST_ASSERT_EQUAL_STRING("serial.data_bits", e.field.c_str());
@@ -217,9 +210,8 @@ static void test_switching_driver_drops_a_line_override_it_did_not_ask_for() {
     TEST_ASSERT_EQUAL_UINT32(115200, c.serial.profile.baudRate);
 }
 
-// ...but not when the caller supplied `serial` in the same request. That is exactly what the
-// wizard does -- driver and line together -- and clearing what the caller just asked for is the
-// mistake the driver-option orphan rule had to be redesigned to avoid.
+// ...but not when the caller supplied `serial` in the same request, which is what the wizard
+// does (driver and line together): what the caller just asked for must not be cleared.
 static void test_a_patch_that_sets_both_keeps_the_line_it_asked_for() {
     Configuration c;
     c.driver.id = "eversolar_legacy";
@@ -244,9 +236,9 @@ static void test_an_unrelated_save_leaves_the_line_override_alone() {
     TEST_ASSERT_TRUE(c.serial.enabled);
 }
 
-// The line is configured once, in setup(), immediately after the driver's begin(). Nothing
-// reconfigures a live UART, so claiming the change is already in force would leave someone
-// watching a bus still running at the old rate.
+// The override is captured once, in setup(); later restores replay that boot-time line, never
+// the saved config. Claiming the change is already in force would leave someone watching a bus
+// still running at the old rate.
 static void test_changing_the_serial_override_requires_a_reboot() {
     const Configuration base;
     auto                on = base;
@@ -339,11 +331,10 @@ static void test_adding_a_device_requires_a_reboot() {
     TEST_ASSERT_TRUE(configChangeRequiresReboot(more, retuned));
 }
 
-// The blocker this design turned on. Three identical inverters on one bus differ only in their
-// address, and no driver in this build has a serial number at the moment setup() keys the state
-// store -- Growatt never reads one, EverSolar and SunSpec learn theirs on the first poll. So all
-// three resolved to the bare driver id, DeviceManager handed them the SAME store, and they
-// overwrote each other into one set of Home Assistant entities.
+// Three identical inverters on one bus differ only in their address, and no driver has a serial
+// number at the moment setup() keys the state store. Without the address they would all resolve
+// to the bare driver id, DeviceManager would hand them the SAME store, and they would overwrite
+// each other into one set of Home Assistant entities.
 static void test_devices_on_one_bus_get_distinct_ids_without_a_serial() {
     DeviceIdentity a;
     a.driverId    = "modbus_profile";
@@ -366,9 +357,10 @@ static void test_a_serial_number_outranks_the_address() {
 }
 
 // Defensive (no driver has its serial when the id is registered, see idSafe), and pinned because
-// the day one does, its serial lands in MQTT topics, a Home Assistant node id and a REST path. '+' or '#' in a topic drops the broker connection, '/' splits topic and
-// path, anything outside [A-Za-z0-9_-] makes Home Assistant ignore the device. Those become '_';
-// a serial already in the set (every one seen so far) is untouched, so nothing existing moves.
+// the day one does, its serial lands in MQTT topics, a Home Assistant node id and a REST path.
+// '+' or '#' in a topic drops the broker connection, '/' splits topic and path, anything outside
+// [A-Za-z0-9_-] makes Home Assistant ignore the device. Those become '_'; a serial already in
+// the set (every one seen so far) is untouched, so nothing existing moves.
 static void test_a_device_id_carries_only_topic_and_path_safe_characters() {
     DeviceIdentity id;
     id.driverId     = "sunspec";
@@ -391,7 +383,7 @@ static void test_a_lone_device_without_either_keeps_the_bare_driver_id() {
 // add() is idempotent by contract -- re-adding a known id hands back the existing store. That is
 // right for a caller re-registering the same device and exactly wrong for two CONFIGURED devices
 // sharing an id, so the boot loop has to ask contains() first. This pins the contract the loop
-// depends on; an earlier version treated a null return as the collision signal and it never came.
+// depends on: a null return is not the collision signal.
 static void test_re_adding_an_id_returns_the_same_store_rather_than_failing() {
     DeviceManager devices;
     StateStore*   first = devices.add("modbus_profile-1");
@@ -411,9 +403,6 @@ static void test_the_device_manager_refuses_past_its_cap() {
     TEST_ASSERT_EQUAL_UINT32(kMaxDevices, devices.size());
 }
 
-// The settings page stops offering "Add a device" at this number, so it is a contract between
-// the firmware and the page, not a decoration. Nothing guarded it: renaming or dropping the
-// field would have degraded the UI to its hardcoded fallback with every test still green.
 // The worst case the vocabulary allows, as test_mqtt has for the state payload: every canonical
 // id supported and valid, with values that serialise long, plus a full fleet on /status. A device
 // past the bound makes the route answer 500 payload_too_large and the dashboard tab goes blank
@@ -490,6 +479,8 @@ static void test_the_status_payload_reports_the_address_and_how_it_was_obtained(
     TEST_ASSERT_TRUE(parse(json)["bridge"]["ip_address"].isNull());
 }
 
+// The settings page stops offering "Add a device" at this number, so it is a contract between
+// the firmware and the page: without the field the UI falls back to a hardcoded cap.
 static void test_the_status_payload_publishes_the_device_cap() {
     Rig         r;
     const auto  state = r.poll();
@@ -502,19 +493,16 @@ static void test_the_status_payload_publishes_the_device_cap() {
 
 // --- the fleet summary the Dashboard and the header indicator are built from ---------------
 //
-// Everything below exists because the always-visible parts of the UI described the FIRST
-// device as if it were the bridge: the header dot was device 1's `online`, and every tile came
-// from device 1's measurements. On a bus of three, one dead inverter left a green indicator and
-// a healthy-looking dashboard.
+// The always-visible parts of the UI (header dot, dashboard tiles) must describe the whole
+// fleet, not device 1: on a bus of three, one dead inverter must not leave a green indicator
+// and a healthy-looking dashboard.
 
 /// A device whose readings are whatever the test says, so a fleet can be assembled without
 /// three simulated inverters. Only the channels the summary reads are declared.
 ///
 /// `stale` goes through markAllStale(), which is what the firmware actually does: it leaves
-/// every measurement VALID and only sets the stale flag. Setting `dataStale` alone produced a
-/// combination the state machine cannot reach -- fresh measurements under a stale device -- and
-/// that is why the first version of these tests stayed green while a dead inverter's last
-/// daylight reading was being summed into the Dashboard total.
+/// every measurement VALID and only sets the stale flag. Setting `dataStale` alone would build
+/// a combination the state machine cannot reach: fresh measurements under a stale device.
 static DeviceState fakeDevice(bool online, bool valid, bool stale, double watts,
                               double today, uint64_t lastPollMs) {
     DeviceState s;
@@ -561,17 +549,14 @@ static JsonDocument statusOf(const std::vector<rest::DeviceSummary>& fleet) {
     return parse(json);
 }
 
-// totalsFor is now the ONE definition of "answering" -- the status payload and the ten-second
-// log heartbeat both call it, so a disagreement between the dashboard and the logs is no longer
-// possible by construction. Tested directly rather than only through the payload: the
-// heartbeat has no JSON to assert on.
+// totalsFor is the ONE definition of "answering": the status payload and the log heartbeat
+// both call it, so the dashboard and the logs cannot disagree. Tested directly rather than only
+// through the payload: the heartbeat has no JSON to assert on.
 static void test_only_a_device_that_is_online_valid_and_fresh_is_answering() {
     const auto ok = rest::summariseDevice(fakeDevice(true, true, false, 100.0, 1.0, g_now - 1000),
                                           "a", g_now);
-    // Offline AND stale: that is how the firmware leaves a device that stopped answering, and
-    // (false, true, false) is a combination the state machine cannot produce -- my first version
-    // of this test built exactly that and asserted the wrong count, which is the trap fakeDevice
-    // documents above.
+    // Offline AND stale: that is how the firmware leaves a device that stopped answering.
+    // (false, true, false) is a combination the state machine cannot produce, see fakeDevice.
     const auto offline  = rest::summariseDevice(fakeDevice(false, true, true, 100.0, 1.0, g_now - 1000),
                                                 "b", g_now);
     const auto invalid  = rest::summariseDevice(fakeDevice(true, false, false, 100.0, 1.0, g_now - 1000),
@@ -644,10 +629,8 @@ static void test_a_device_that_reports_nothing_does_not_count_towards_a_total() 
 
 // A stale reading leaves the total, and the row says when the device last answered instead.
 //
-// This is the state every inverter is in all night, and it is the one that has to be right:
-// markAllStale() keeps `valid` true, so a summary that only checked validity kept summing
-// yesterday's watts. The bridge reported production at 03:00 and labelled it "3 inverters"
-// in the same neutral grey as a healthy afternoon.
+// This is the state every inverter is in all night: markAllStale() keeps `valid` true, so a
+// summary that only checked validity would keep summing yesterday's watts at 03:00.
 static void test_a_stale_reading_leaves_the_total_and_the_device_is_not_answering() {
     const auto stale = rest::summariseDevice(
         fakeDevice(true, true, true, 900.0, 4.0, g_now - 60000), "modbus_profile-1", g_now);
@@ -667,9 +650,7 @@ static void test_a_stale_reading_leaves_the_total_and_the_device_is_not_answerin
 }
 
 // The same thing again, but reached the way the firmware reaches it: a real poll followed by
-// enough failures to take the device offline. No fixture can lie about the state machine here,
-// and it is the state machine -- markAllStale() leaving `valid` set -- that made the earlier
-// version of this summary report watts at three in the morning.
+// enough failures to take the device offline, so no fixture can misstate the state machine.
 static void test_the_night_state_reports_no_production() {
     Rig             r;
     const auto      polled = r.poll();
@@ -711,8 +692,8 @@ static void test_totals_over_no_devices_are_null_not_zero() {
     TEST_ASSERT_EQUAL_UINT32(0, doc["totals"]["devices_polled"].as<uint32_t>());
 }
 
-// The bound is 8 KB and a full bus is eight devices. The fleet rows are new weight in the one
-// payload the page fetches every second; if they push it over, the whole UI goes dark.
+// The bound is 8 KB and a full bus is eight devices. The fleet rows add weight to the payload
+// the page polls for its live view; if they push it over, the whole UI goes dark.
 static void test_a_full_bus_of_summaries_still_fits() {
     std::vector<rest::DeviceSummary> fleet;
     for (size_t i = 0; i < kMaxDevices; ++i) {
@@ -731,12 +712,10 @@ static void test_a_full_bus_of_summaries_still_fits() {
     TEST_ASSERT_LESS_THAN_UINT32(rest::kMaxResponseBytes, json.size());
     TEST_ASSERT_EQUAL_UINT32(kMaxDevices, parse(json)["devices"].size());
 
-    // AND THE BOUND ACTUALLY BITES. The assertion above only says this payload is small
-    // enough; it says nothing about whether anything would stop a larger one. Mutation
-    // testing deleted the `needed > maxBytes` check in json_limits::finish() -- the single
-    // choke point twenty-four payload builders share -- and this test stayed green. Refusing at
-    // one byte under the measured size is self-calibrating: it cannot go vacuous when the
-    // payload grows.
+    // The bound must actually bite: the assertion above only says this payload is small enough,
+    // not that anything would stop a larger one (the check is `needed > maxBytes` in
+    // json_limits.h). Refusing at one byte under the measured size is self-calibrating: it
+    // cannot go vacuous when the payload grows.
     std::string refused = "untouched";
     TEST_ASSERT_FALSE(rest::buildStatusPayload(state, "modbus_profile-1", makeBridge(),
                                                r.diagnostics.snapshot(), &eversolar::descriptor(),
@@ -786,8 +765,8 @@ static void test_the_problem_list_is_always_present() {
 }
 
 // Every device carries when it last answered, not only the first. Without it "started" and
-// "answering" were indistinguishable for devices 2..N in the UI and in the API both -- and an
-// inverter with A and B swapped starts perfectly and never returns a byte.
+// "answering" look the same for devices 2..N, and an inverter with A and B swapped starts
+// perfectly and never returns a byte.
 static void test_a_device_payload_says_when_it_last_answered() {
     Rig        r;
     const auto state = r.poll();
@@ -816,19 +795,18 @@ static const DriverDescriptor& boundedUnitIdDescriptor() {
     return d;
 }
 
-// The lockout this repo has had to remove twice, reopened by a new option shape. A numeric
-// option only gained bounds in this release, so a value that was legal when it was stored is
-// refused now -- and the REST gate validates the MERGED map, so it made every later PATCH fail,
-// including one touching nothing driver-related. Healed on the same terms as the other two
-// shapes: only a value this request did NOT assert.
+// A stored value that its option's bounds now refuse would lock the owner out: the REST gate
+// validates the MERGED map, so every later PATCH would fail, including one touching nothing
+// driver-related. Healed on the same terms as orphaned and no-longer-allowed values: only a
+// value this request did NOT assert.
 static void test_a_stored_out_of_range_option_is_healed_not_fatal() {
     Configuration c;
     c.driver.id                  = "modbus_profile";
-    c.driver.options["unit_id"]  = "300";  // legal before the bounds existed
+    c.driver.options["unit_id"]  = "300";  // above the declared bound of 247
     ConfigError e;
 
-    // A locally declared descriptor rather than a real driver's: this suite runs on env:native,
-    // where the drivers are compiled out, and the behaviour under test is the config layer's.
+    // A locally declared descriptor rather than a real driver's: the behaviour under test is the
+    // config layer's, not any one driver's option list.
     const auto lookup = [](const std::string& id) -> const DriverDescriptor* {
         return id == "modbus_profile" ? &boundedUnitIdDescriptor() : nullptr;
     };
@@ -853,8 +831,8 @@ static void test_an_asserted_out_of_range_option_is_left_for_the_caller() {
                                            optionError));
 }
 
-// The extra devices had no healing at all, so one stored value their driver stopped accepting
-// made the whole configuration unsaveable with nothing naming the row.
+// The extra devices heal too: one stored value their driver no longer accepts must not make the
+// whole configuration unsaveable with nothing naming the row.
 static void test_a_stored_out_of_range_extra_device_option_is_healed() {
     Configuration c;
     c.driver.id = "modbus_profile";
@@ -949,7 +927,7 @@ static void test_explicit_null_clears_a_password() {
 // The settings page renders its Read-only checkbox from this field and diffs the saved value
 // against it, so both halves are a contract, not an implementation detail. If GET stopped
 // emitting it the box would render from an absent value; if PATCH stopped accepting it the
-// switch would be unreachable from the UI again -- which is the hole this pair closes.
+// switch would be unreachable from the UI.
 static void test_read_only_mode_survives_a_get_patch_round_trip() {
     auto        c = configWithSecrets();
     std::string json;
@@ -1011,8 +989,8 @@ static void test_out_of_range_values_are_refused() {
 }
 
 static void test_modbus_write_cannot_be_enabled() {
-    // No writable driver exists in this build; allowing the flag would advertise a capability
-    // that does not exist.
+    // The Modbus TCP server never forwards a write; allowing the flag would advertise a
+    // capability that does not exist. Inverter control has its own gate.
     Configuration c;
     ConfigError   e;
     TEST_ASSERT_FALSE(applyConfigPatch(R"({"modbus":{"write_enabled":true}})", c, e));
@@ -1037,8 +1015,8 @@ static void test_a_label_is_reported_beside_the_id_never_instead_of_it() {
     TEST_ASSERT_EQUAL_STRING("Schuur", doc["label"].as<const char*>());
 }
 
-// An unlabelled bridge must be byte-identical to before the field existed, so a client that
-// never heard of labels cannot start seeing an empty string where it expects a missing key.
+// An unlabelled device emits no label key at all, so a client that never heard of labels does
+// not see an empty string where it expects a missing key.
 static void test_no_label_means_no_key_at_all() {
     DeviceState state;
     state.identity.driverId = "mock_inverter";
@@ -1076,8 +1054,8 @@ static void test_a_label_may_not_carry_control_characters() {
 }
 
 // The limit is in characters, which is what the error message promises and what the person
-// typing sees. Counting bytes -- correct for an SSID, which is ASCII by specification --
-// refused a 20-character name once accents pushed it past 32 bytes.
+// typing sees. Counting bytes (right for an SSID, which is ASCII by specification) would refuse
+// a 20-character name once accents pushed it past 32 bytes.
 static void test_the_label_limit_counts_characters_not_bytes() {
     Configuration c;
     ConfigError   e;
@@ -1133,7 +1111,7 @@ static void test_max_clients_is_bounded_at_both_ends() {
 }
 
 // 0 is a value here, not an omission: eModbus skips the idle check entirely at 0, so it means
-// "never drop an idle client". A bounds check written as a plain range would have refused it.
+// "never drop an idle client". A bounds check written as a plain range would refuse it.
 static void test_idle_timeout_of_zero_means_never_and_is_allowed() {
     Configuration c;
     ConfigError   e;
@@ -1161,11 +1139,10 @@ static void test_client_limits_require_a_restart() {
     TEST_ASSERT_TRUE(configChangeRequiresReboot(a, d));
 }
 
-// A value too large for the field used to be cast first and validated afterwards, so it wrapped
-// into something validate() was perfectly happy with and the stored config was not the one that
-// was asked for -- with no error anywhere. Whether a bad value got caught depended on where the
-// wrap happened to land: 65537 became 1, a privileged port, while 70000 became 4464 and passed
-// too.
+// A value too large for the field must be refused, not cast first and validated afterwards: it
+// would wrap into something validate() accepts and the stored config would not be the one asked
+// for, with no error anywhere. 65537 would become 1 (a privileged port) and 70000 would become
+// 4464, and both would pass.
 static void test_a_value_too_large_for_the_field_is_refused_not_wrapped() {
     Configuration c;
     ConfigError   e;
@@ -1224,10 +1201,9 @@ static const DriverDescriptor* fakeLookup(const std::string& id) {
 }
 
 // Options are scoped to the driver that declares them, and the merge has no delete, so an
-// option left by a previous driver used to survive forever. Harmless until the REST layer
-// started validating options against the descriptor, after which the orphan failed
-// every later PATCH with "unknown option" and switching drivers became impossible short of a
-// factory reset.
+// option left by a previous driver would survive forever. The REST layer validates options
+// against the descriptor, so the orphan would fail every later PATCH with "unknown option" and
+// switching drivers would be impossible short of a factory reset.
 static void test_an_option_orphaned_by_a_driver_change_is_dropped() {
     Configuration c;
     ConfigError   e;
@@ -1422,7 +1398,7 @@ static void test_defaults_are_valid_and_read_only() {
 
 static void test_hostname_must_be_a_valid_dns_label() {
     // The hostname is promised as http://<hostname>.local and sent as the DHCP client name.
-    // A space or punctuation used to be accepted and then silently broke both.
+    // A space or punctuation would silently break both.
     Configuration c;
     ConfigError   e;
     c.wifi.hostname = "solar-bridge-2";
@@ -1441,9 +1417,8 @@ static void test_hostname_must_be_a_valid_dns_label() {
 // --- logging level ---------------------------------------------------------------------------
 
 static void test_log_level_gates_output() {
-    // This existed as a config field long before it did anything: validated, persisted and
-    // rendered in the web form while no code read it. A setting that silently does nothing is
-    // worse than a missing one, because the user believes it applied.
+    // A setting that silently does nothing is worse than a missing one: the user believes it
+    // applied.
     log::setLevel(LogLevel::Info);
     TEST_ASSERT_TRUE(log::enabled(LogLevel::Error));
     TEST_ASSERT_TRUE(log::enabled(LogLevel::Warn));
@@ -1462,8 +1437,8 @@ static void test_log_level_gates_output() {
 }
 
 static void test_raw_frames_are_trace_only() {
-    // The brief is explicit: raw RS485 frames only at TRACE. Anything else and a busy bus
-    // floods the console at the default level.
+    // Raw RS485 frames are logged at TRACE only; otherwise a busy bus floods the console at the
+    // default level.
     log::setLevel(LogLevel::Debug);
     TEST_ASSERT_FALSE(log::enabled(LogLevel::Trace));
     log::setLevel(LogLevel::Info);
@@ -1472,8 +1447,8 @@ static void test_raw_frames_are_trace_only() {
 // --- Modbus server configuration ----------------------------------------------------------
 
 static void test_modbus_config_is_actually_applied() {
-    // It was not: main.cpp built a default server and called begin() on it, so modbus.port and
-    // modbus.unit_id in the configuration did nothing at all, ever, even across a reboot.
+    // setConfig() must take the configured port and unit ids rather than leave the server on
+    // its defaults.
     modbus::ModbusServerConfig cfg;
     cfg.port              = 5020;
     cfg.inverterUnitId    = 7;
@@ -1486,10 +1461,9 @@ static void test_modbus_config_is_actually_applied() {
     TEST_ASSERT_EQUAL_UINT8(200, server.config().diagnosticsUnitId);
 }
 
-// The settings have to REACH the server, which is a different claim from "the field exists".
-// The two client limits were struct defaults that nothing ever assigned, so editing them meant
-// editing a header and reflashing -- and before that, port and unit_id had the same
-// problem for a different reason. Neither showed up as a failure anywhere.
+// The settings have to REACH the server, which is a different claim from "the field exists":
+// a stored setting that nothing assigns leaves the server on its struct default, with no
+// failure anywhere.
 static void test_stored_settings_reach_the_server_config() {
     ModbusSettings settings;
     settings.port               = 5020;
@@ -1506,7 +1480,7 @@ static void test_stored_settings_reach_the_server_config() {
     // Seconds in, milliseconds out. eModbus takes milliseconds; an operator types seconds.
     TEST_ASSERT_EQUAL_UINT32(120000, cfg.idleTimeoutMs);
     TEST_ASSERT_EQUAL_UINT8(3, cfg.deviceCount);
-    // Not from settings, whatever they say: no driver in this build can write.
+    // Not from settings, whatever they say: the server never accepts writes.
     TEST_ASSERT_FALSE(cfg.writeEnabled);
 }
 
@@ -1524,7 +1498,7 @@ static void test_modbus_write_stays_off_whatever_the_config_says() {
     cfg.writeEnabled = true;  // a caller could try
     modbus::ModbusTcpServer server;
     server.setConfig(cfg);
-    // The struct carries it, but validate() refuses it and main.cpp hardcodes false. The
+    // The struct carries it, but validate() refuses it and serverConfigFrom hardcodes false. The
     // guarantee lives in those two places, not in a hopeful default.
     Configuration c;
     c.modbus.writeEnabled = true;
@@ -1532,10 +1506,6 @@ static void test_modbus_write_stays_off_whatever_the_config_says() {
     TEST_ASSERT_FALSE(validate(c, e));
 }
 
-// --- REST payloads ---------------------------------------------------------------------------
-
-// NTP feedback: before sync the API must say so (null, never a 1970 date dressed
-// up as real); after sync it carries the local wall-clock and the last sync moment.
 // --- capture payload ------------------------------------------------------------------------
 
 static CaptureReport captureWithOneFrame() {
@@ -1673,9 +1643,8 @@ static void test_driver_capture_payload_counts_requests_against_replies() {
 // ---------------------------------------------------------------------------------------
 // The capture endpoint's query rules.
 //
-// These had no tests at all until now, and not by oversight: rest_api.cpp is almost entirely
-// inside `#if defined(ESP32)`, so on this build it is a stub and every bound in that handler
-// was unreachable. The rules moved into parseCaptureRequest so they can be asked questions.
+// rest_api.cpp is almost entirely inside `#if defined(ESP32)`, so on the native build the
+// handler is a stub. The rules live in parseCaptureRequest so a host test can reach them.
 // ---------------------------------------------------------------------------------------
 
 /// A query, as the handler sees it: present-with-a-value, or absent.
@@ -1739,7 +1708,7 @@ static void test_driver_mode_refuses_every_line_parameter_by_name() {
 }
 
 /// ...and the same parameters are perfectly legal in passive mode, where there is no driver to
-/// ask. A guard that refused them everywhere would have broken the mode it was added beside.
+/// ask. A guard that refused them everywhere would break passive mode.
 static void test_the_same_line_parameters_are_accepted_in_passive_mode() {
     rest::CaptureRequest r;
     const Query q{{"baud", "19200"}, {"parity", "even"}, {"data_bits", "7"}, {"stop_bits", "2"}};
@@ -1765,7 +1734,7 @@ static void test_the_window_bounds_hold_at_their_edges() {
 }
 
 /// The frame ceilings DIFFER by mode, and that asymmetry is load-bearing: the driver report
-/// carries two extra fields per record and stops fitting the response bound past ~160.
+/// carries two extra fields per record, and a larger report would not fit the response bound.
 static void test_driver_mode_has_a_lower_frame_ceiling_than_passive() {
     rest::CaptureRequest r;
     TEST_ASSERT_FALSE(parseQuery({{"frames", "256"}}, r).has_value());
@@ -1793,9 +1762,8 @@ static void test_the_line_bounds_are_enforced() {
     TEST_ASSERT_TRUE(parseQuery({{"stop_bits", "3"}}, r).has_value());
 }
 
-/// Unparseable numbers land on 0 and are then caught by the range check rather than by a parse
-/// error. Recorded as the behaviour it is: the caller gets a 400 either way, and the endpoint
-/// has read numbers this way since it existed.
+/// Unparseable numbers are caught by the range check rather than by a parse error. Recorded as
+/// the behaviour it is: the caller gets a 400 either way.
 static void test_a_number_that_is_not_a_number_is_refused_by_its_range() {
     rest::CaptureRequest r;
     for (const char* junk : {"abc", "", "  "}) {
@@ -1863,12 +1831,8 @@ static void test_a_capture_filled_to_its_byte_ceiling_fits_in_the_response() {
     TEST_ASSERT_TRUE(rest::buildCapturePayload(report, 0, body));
     TEST_ASSERT_TRUE(body.size() <= rest::kMaxCaptureResponseBytes);
 
-    // AND THE BOUND ACTUALLY BITES. The assertion above only says this payload is small
-    // enough; it says nothing about whether anything would stop a larger one. Mutation
-    // testing deleted the `needed > maxBytes` check in json_limits::finish() -- the single
-    // choke point twenty-four payload builders share -- and this test stayed green. Refusing at
-    // one byte under the measured size is self-calibrating: it cannot go vacuous when the
-    // payload grows.
+    // The bound must bite too: refuse at one byte under the measured size, as in
+    // test_a_full_bus_of_summaries_still_fits.
     std::string refused = "untouched";
     TEST_ASSERT_FALSE(rest::buildCapturePayload(report, 0, refused, body.size() - 1));
     TEST_ASSERT_EQUAL_STRING("untouched", refused.c_str());
@@ -1987,6 +1951,8 @@ static void test_undo_preview_lists_the_changes_and_says_when_there_is_nothing_t
     TEST_ASSERT_EQUAL_STRING("untouched", refused.c_str());
 }
 
+// NTP feedback: before sync the API must say so (null, never a 1970 date dressed
+// up as real); after sync it carries the local wall-clock and the last sync moment.
 static void test_status_payload_reports_clock_sync_state() {
     Rig        r;
     const auto state = r.poll();
@@ -2035,9 +2001,9 @@ static void test_status_payload() {
     auto doc = parse(json);
 
     TEST_ASSERT_EQUAL_STRING("heliograph-a1b2c3", doc["bridge"]["id"]);
-    // The REGISTERED id, verbatim -- not identity.deviceId(). The store key is minted before
-    // the bus hands over a serial number; recomputing the id afterwards sent the Device page
-    // to /api/v1/devices/eversolar_legacy-XH.../capabilities, which 404s (live).
+    // The REGISTERED id, verbatim, not identity.deviceId(): the store key is minted before the
+    // bus hands over a serial number, and recomputing the id afterwards points the Device page
+    // at /api/v1/devices/eversolar_legacy-XH.../capabilities, which 404s (seen live).
     TEST_ASSERT_EQUAL_STRING("eversolar_legacy", doc["device"]["id"]);
     TEST_ASSERT_EQUAL_STRING("0.1.0", doc["bridge"]["firmware_version"]);
     TEST_ASSERT_EQUAL_INT(-57, doc["bridge"]["wifi_rssi_dbm"].as<int>());
@@ -2117,7 +2083,7 @@ static void test_error_payload_is_uniform() {
 // innerHTML. Validation restricts it to [A-Za-z0-9-] today, so the quotes and backslash below
 // cannot currently reach this builder -- which is exactly why the escaping is pinned here
 // rather than left to that validation: the builder must stay safe on its own terms if the
-// character rules are ever relaxed. Before this test the payload was spliced together by hand.
+// character rules are ever relaxed.
 static void test_provision_payload_escapes_the_hostname() {
     std::string json;
     TEST_ASSERT_TRUE(rest::buildProvisionPayload("he\"llo\\bridge", json));
@@ -2159,10 +2125,9 @@ static void test_drivers_payload_drives_the_wizard() {
     TEST_ASSERT_TRUE(rest::buildDriversPayload(reg.availableDrivers(), json));
     auto doc = parse(json);
 
-    // Both answers must travel, and it matters that a driver saying NO is in the payload too:
-    // the page needs the refusal in order to stop offering a second row of it. Without this
-    // field the only way to learn the answer was to save a row, restart, and read the plan's
-    // complaint -- so the page guessed instead, and guessed from the primary's driver.
+    // Both answers must travel: the page needs a driver's refusal, not only its consent, to
+    // stop offering a second row of it. Otherwise the only way to learn the answer is to save a
+    // row, restart, and read the plan's complaint.
     bool sawExclusive = false, sawShareable = false;
     for (JsonObject d : doc["drivers"].as<JsonArray>()) {
         TEST_ASSERT_TRUE_MESSAGE(d["supports_multiple_devices"].is<bool>(),
@@ -2189,8 +2154,8 @@ static void test_drivers_payload_drives_the_wizard() {
 }
 
 /// validate() bounds every string and not their sum, so a configuration can pass it and still
-/// be refused by storage. That used to come back as 500 "could not persist the configuration",
-/// which names nothing the person saving can act on.
+/// be refused by storage. A generic 500 "could not persist the configuration" names nothing the
+/// person saving can act on, so a size refusal says so.
 static void test_a_save_refused_for_size_says_so() {
     Configuration c;
     for (int i = 0; i < 30; ++i) {
@@ -2265,8 +2230,7 @@ static void test_drivers_payload_keeps_headroom() {
 }
 
 /// The EWMA/min/max math behind poll_duration_*. Directly on Diagnostics: the numbers exist
-/// to detect contention, so the math being wrong quietly would
-/// defeat the only reason the metric exists.
+/// to detect contention, so quietly wrong math would defeat the only reason the metric exists.
 static void test_poll_duration_math() {
     Diagnostics d;
 
@@ -2343,8 +2307,7 @@ static void test_breadcrumbs_cold_then_warm() {
     TEST_ASSERT_EQUAL_UINT32(1, rec.bootCount);
 
     // This life runs 65 s; the heartbeat throttles to 1 Hz, so a second tick inside the
-    // same second must not move it. Reported to the whole second, because that is the rate
-    // it was ever written at -- the millisecond digits were noise, never accuracy.
+    // same second must not move it. Reported to the whole second, the rate it is written at.
     breadcrumbs::tick(st, 65400);
     breadcrumbs::tick(st, 65900);
 
@@ -2364,8 +2327,8 @@ static void test_breadcrumbs_cold_then_warm() {
 }
 
 /// The record exists to describe a bridge that had been up a long time, and as milliseconds in
-/// a uint32 it wrapped at 49.7 days -- so the lives it was built for were exactly the ones it
-/// misreported, and it misreported them as a plausible smaller number rather than as an error.
+/// a uint32 it would wrap at 49.7 days: the lives it is for would be misreported as a plausible
+/// smaller number rather than as an error.
 static void test_a_life_past_the_32_bit_millisecond_wrap_is_recorded_whole() {
     breadcrumbs::Storage st;
     std::memset(&st, 0, sizeof st);
@@ -2379,11 +2342,9 @@ static void test_a_life_past_the_32_bit_millisecond_wrap_is_recorded_whole() {
     TEST_ASSERT_EQUAL_UINT64(kSixtyDaysMs, rec.previousUptimeMs);
 }
 
-/// "How far this life got" can only go up. The millisecond comparison this replaced was
-/// implicitly monotonic -- it could never store a value smaller than the one already there --
-/// and rewriting it as an equality check quietly gave that up. esp_timer_get_time() does not
-/// run backwards, so nothing in the firmware reaches this; tick() takes the clock as an
-/// argument, so the property can be asserted rather than merely asserted ABOUT.
+/// "How far this life got" can only go up. esp_timer_get_time() does not run backwards, so
+/// nothing in the firmware reaches this; tick() takes the clock as an argument, so the property
+/// can be asserted directly.
 static void test_the_heartbeat_never_moves_backwards() {
     breadcrumbs::Storage st;
     std::memset(&st, 0, sizeof st);
@@ -2397,9 +2358,9 @@ static void test_the_heartbeat_never_moves_backwards() {
     TEST_ASSERT_EQUAL_UINT64(9000, rec.previousUptimeMs);
 }
 
-/// The checksum firmware BEFORE the seconds change would have written: the same twelve bytes,
-/// with no schema tag folded in. Spelled out rather than calling the current helper, because it
-/// is the OTHER system's checksum -- if ours changes again, this must NOT follow it.
+/// The checksum a firmware from before the seconds field would have written: the same twelve
+/// bytes, with no schema tag folded in. Spelled out rather than calling the current helper,
+/// because it is the OTHER system's checksum -- if ours changes again, this must NOT follow it.
 static uint32_t legacyStorageCrc(const breadcrumbs::Storage& st) {
     const auto* p   = reinterpret_cast<const uint8_t*>(&st);
     uint32_t    crc = 0xFFFFFFFFu;
@@ -2412,11 +2373,10 @@ static uint32_t legacyStorageCrc(const breadcrumbs::Storage& st) {
     return crc ^ 0xFFFFFFFFu;
 }
 
-/// Renaming heartbeatUptimeMs to heartbeatUptimeSeconds changed a field's UNIT without changing
-/// the layout, so a record left in RTC RAM by the previous firmware still checksummed correctly
-/// and was read back as warm -- multiplied by a thousand. RTC_NOINIT survives exactly the reset
-/// an OTA performs, so this would have happened once on every device in the fleet, and three
-/// days of uptime would have been published as three thousand.
+/// heartbeatUptimeSeconds replaced a millisecond field without changing the layout, so a record
+/// left in RTC RAM by firmware from before the change would still checksum correctly and be read
+/// back as warm -- multiplied by a thousand. RTC_NOINIT survives exactly the reset an OTA
+/// performs.
 ///
 /// Folding the schema tag into the CRC makes such a record fail validation instead. One cold
 /// start is the price, and it is the correct outcome: those bytes cannot be interpreted.
@@ -2437,7 +2397,6 @@ static void test_a_record_written_under_the_millisecond_schema_reads_as_cold() {
 }
 
 /// One flipped bit must read as cold: a torn RTC write may never become an invented past.
-/// This is the mutation-facing test -- remove the CRC comparison and it fails.
 static void test_breadcrumbs_corruption_reads_as_cold() {
     breadcrumbs::Storage st;
     std::memset(&st, 0, sizeof st);
@@ -2479,18 +2438,17 @@ static void test_breadcrumbs_payload_shapes() {
     TEST_ASSERT_EQUAL_UINT64(65000, doc["previous_uptime_ms"].as<uint64_t>());
     TEST_ASSERT_EQUAL_STRING("0.24.1", doc["previous_firmware"]);
 
-    // And the payload must carry a value past 2^32 without narrowing it on the way out. The
-    // field is milliseconds and the storage behind it now reaches 136 years, so the JSON is
-    // the last place left that could still wrap it at 49.7 days.
+    // And the payload must carry a value past 2^32 without narrowing it on the way out: the
+    // field is milliseconds and the storage behind it reaches 136 years, so the JSON is the
+    // last place that could still wrap it at 49.7 days.
     bridge.previousUptimeMs = 60ULL * 86400ULL * 1000ULL;  // 5184000000
     TEST_ASSERT_TRUE(rest::buildDiagnosticsPayload(d.snapshot(), bridge, json));
     TEST_ASSERT_EQUAL_UINT64(5184000000ULL, parse(json)["previous_uptime_ms"].as<uint64_t>());
     bridge.previousUptimeMs = 65000;
 
-    // A version whose three components are all DIFFERENT and all nonzero. Every firmware this
-    // project has shipped is 0.x, so every stored breadcrumb has a zero major -- which meant the
-    // assertion above held just as well if the major were decoded from the wrong byte. Proved:
-    // changing the shift from 16 to 24 left all 146 tests in this suite passing. It fails here.
+    // A version whose three components are all DIFFERENT and all nonzero. Every firmware
+    // shipped so far is 0.x, so the assertion above would hold just as well if the major were
+    // decoded from the wrong byte.
     bridge.previousFirmware = 0x00010203;
     TEST_ASSERT_TRUE(rest::buildDiagnosticsPayload(d.snapshot(), bridge, json));
     doc = parse(json);
@@ -2523,8 +2481,8 @@ static void test_diagnostics_report_stack_marks_and_fragmentation() {
 }
 
 // The three heap figures are MALLOC_CAP_INTERNAL and exclude PSRAM, so without these two an
-// 8 MB board reported ~300 KB of RAM and a board whose PSRAM never trained looked identical
-// to one where it worked.
+// 8 MB board would look like ~300 KB of RAM, and a board whose PSRAM never trained would look
+// identical to one where it worked.
 static void test_psram_is_reported_when_the_board_has_it() {
     Rig  r;
     auto bridge            = makeBridge();
@@ -2573,13 +2531,9 @@ static void test_wifi_power_save_is_absent_before_the_driver_is_up() {
     TEST_ASSERT_TRUE(doc["wifi_power_save"].isNull());
 }
 
-// The dump has been written to flash on every panic since the OTA partition layout was
-// designed; nothing read it. These pin the reporting, not the reading -- the
-// esp_core_dump_* calls are ESP32-only and the summary reaches the builder as a plain struct.
-// Until this counter existed, publish() returning 0 -- link down, or the client's outbox out
-// of memory -- was discarded at eleven of its twelve call sites, so a message that never left
-// looked exactly like one that did. A wedged client reports connected the whole time, which is
-// why mqtt_connected alone was not enough.
+// publish() returning 0 (link down, or the client's outbox out of memory) must be counted,
+// or a message that never left looks exactly like one that did. A wedged client reports
+// connected the whole time, so mqtt_connected alone is not enough.
 static void test_mqtt_publish_failures_are_counted_and_published() {
     Rig r;
     r.diagnostics.recordMqttPublishFailure();
@@ -2592,6 +2546,8 @@ static void test_mqtt_publish_failures_are_counted_and_published() {
     TEST_ASSERT_EQUAL_UINT32(3, doc["mqtt_publish_failure_total"].as<uint32_t>());
 }
 
+// The coredump tests pin the reporting, not the reading: the esp_core_dump_* calls are
+// ESP32-only and the summary reaches the builder as a plain struct.
 static void test_coredump_is_reported_when_one_is_stored() {
     Rig  r;
     auto bridge            = makeBridge();
@@ -2620,8 +2576,6 @@ static void test_coredump_details_are_null_when_none_is_stored() {
     TEST_ASSERT_TRUE(doc["coredump_pc"].isNull());
 }
 
-// A dump whose summary could not be parsed still says present -- the ELF is retrievable with
-// the host tool even when the on-device summariser cannot read it.
 static void test_a_crash_reports_why_and_where_without_an_elf() {
     Rig  r;
     auto bridge               = makeBridge();
@@ -2633,9 +2587,9 @@ static void test_a_crash_reports_why_and_where_without_an_elf() {
     bridge.coredumpCauseKnown = true;
     bridge.coredumpBacktrace  = {0x42011AF0, 0x42010C34, 0x4200FE18};
 
-    // These two are the whole point of the change: a null dereference on a load, said without
-    // decoding a single symbol. The single PC this dump also carries is where the PANIC HANDLER
-    // was running -- decoding it landed in the IDF's cache code and explained nothing.
+    // Cause and fault address say "null dereference on a load" without decoding a single
+    // symbol. The single PC this dump also carries is where the PANIC HANDLER was running:
+    // decoding it landed in the IDF's cache code and explained nothing.
     std::string json;
     TEST_ASSERT_TRUE(rest::buildDiagnosticsPayload(r.diagnostics.snapshot(), bridge, json));
     auto doc = parse(json);
@@ -2646,21 +2600,9 @@ static void test_a_crash_reports_why_and_where_without_an_elf() {
     TEST_ASSERT_EQUAL_UINT32(0x42011AF0, doc["coredump_backtrace"][0].as<uint32_t>());
 }
 
-// This test used to assert the OPPOSITE, and was right on the ISA and wrong in practice.
-//
-// 0 is EXCCAUSE_ILLEGAL, so yesterday it was reported as "IllegalInstruction". Then a real dump
-// arrived: the EverSolar bridge had cause 0, vaddr 0, and a fault PC of 0x4037DAA9 -- inside
-// the chip's ROM. An illegal instruction in Espressif's own ROM does not happen; an abort, a
-// failed assert or a watchdog walking out through the panic handler does, and every one of
-// those leaves the whole ex_info zeroed.
-//
-// So a zero cause is reported as no cause. The trade is real and worth stating: a genuine
-// illegal instruction now goes unnamed. Naming an abort after a fault it did not have is worse,
-// and inventing a reading is the one thing this project does not do.
-// The cause table itself, which nothing reached before: the switch deciding whether a cause has
-// a faulting address lived inside the ESP32-only block, so no host test could see it. Two lists
-// about the same causes had already drifted -- one knew LoadStorePrivilege and the other did
-// not -- and neither was testable.
+// The cause table answers both questions (the name, and whether a faulting address means
+// anything) from one table, so the two cannot drift apart. It sits outside the ESP32-only
+// block so host tests can reach it.
 static void test_the_cause_table_answers_both_questions_consistently() {
     // Named and carrying an address: the load and store faults.
     TEST_ASSERT_EQUAL_STRING("LoadProhibited", diag::exceptionCauseName(28));
@@ -2681,6 +2623,13 @@ static void test_the_cause_table_answers_both_questions_consistently() {
     TEST_ASSERT_FALSE(diag::causeHasFaultAddress(61));
 }
 
+// A zero cause is reported as no cause. 0 is EXCCAUSE_ILLEGAL, but a real dump arrived with
+// cause 0, vaddr 0 and a fault PC of 0x4037DAA9, inside the chip's ROM. An illegal instruction
+// in Espressif's own ROM does not happen; an abort, a failed assert or a watchdog walking out
+// through the panic handler does, and every one of those leaves the whole ex_info zeroed.
+//
+// The trade: a genuine illegal instruction now goes unnamed. Naming an abort after a fault it
+// did not have is worse, and inventing a reading is the one thing this project does not do.
 static void test_a_zero_cause_is_reported_as_no_cause() {
     Rig  r;
     auto bridge                 = makeBridge();
@@ -2731,6 +2680,8 @@ static void test_a_fault_address_is_only_reported_where_it_means_something() {
     TEST_ASSERT_TRUE(doc2["coredump_fault_address"].isNull());
 }
 
+// A dump whose summary could not be parsed still says present: the ELF is retrievable with the
+// host tool even when the on-device summariser cannot read it.
 static void test_a_dump_without_extra_info_reports_null_not_zero() {
     Rig  r;
     auto bridge               = makeBridge();
@@ -2799,8 +2750,8 @@ static void test_oversized_response_is_refused() {
 
 // --- Prometheus ------------------------------------------------------------------------------
 
-/// One device, the way every test below used to call buildMetrics directly. The id is what
-/// lands in the `device` label, so the assertions read the same shape a scraper sees.
+/// One device passed to buildMetrics. The id is what lands in the `device` label, so the
+/// assertions read the same shape a scraper sees.
 static std::string metricsOf(const DeviceState& state, const BridgeInfo& bridge,
                              const DiagnosticsSnapshot& diagnostics,
                              const char* id = "eversolar_legacy") {
@@ -2825,10 +2776,6 @@ static void test_prometheus_stack_and_fragmentation_gauges() {
     TEST_ASSERT_TRUE(text.find("heliograph_max_alloc_heap_bytes 65536\n") != std::string::npos);
 }
 
-// Omitted rather than zero on a board with no PSRAM, like the RSSI and stack gauges: a flat 0
-// would read as exhaustion to an alerting rule.
-// 0 is a fact here ("no crash stored"), not a missing sample, so unlike the PSRAM gauges this
-// one is always emitted -- it is the series an alert rule watches for going to 1.
 // A counter, so 0 is emitted from the start: a rate() rule needs the series to exist before
 // the first failure, not to appear at the moment things go wrong.
 static void test_prometheus_exports_the_publish_failure_counter() {
@@ -2842,6 +2789,8 @@ static void test_prometheus_exports_the_publish_failure_counter() {
     TEST_ASSERT_TRUE(text.find("heliograph_mqtt_publish_failures_total 1\n") != std::string::npos);
 }
 
+// 0 is a fact here ("no crash stored"), not a missing sample, so unlike the PSRAM gauges this
+// one is always emitted: it is the series an alert rule watches for going to 1.
 static void test_prometheus_always_reports_the_coredump_flag() {
     Rig        r;
     const auto state = r.poll();
@@ -2857,6 +2806,8 @@ static void test_prometheus_always_reports_the_coredump_flag() {
     TEST_ASSERT_TRUE(text.find("heliograph_coredump_present 1\n") != std::string::npos);
 }
 
+// Omitted rather than zero on a board with no PSRAM, like the RSSI and stack gauges: a flat 0
+// would read as exhaustion to an alerting rule.
 static void test_prometheus_reports_psram_only_when_present() {
     Rig        r;
     const auto state = r.poll();
@@ -3063,8 +3014,8 @@ static void test_every_inverter_series_carries_its_device_label() {
 }
 
 // HELP and TYPE appear once per metric family, whatever the device count. Repeating them per
-// series is a parse error in strict parsers -- the relay family already had a test for this,
-// and turning the inverter gauges into families made it apply to them too.
+// series is a parse error in strict parsers; the relay family has the same rule, see
+// test_prometheus_labelled_family_declares_help_once.
 static void test_help_and_type_appear_once_per_family_across_devices() {
     Rig r1;
     Rig r2;
@@ -3102,7 +3053,7 @@ static void test_a_family_no_device_reports_has_no_header() {
 //
 // One unit id per inverter, consecutively from modbus.unit_id: the Modbus specification's Unit
 // Identifier is exactly the field for addressing a device behind a gateway, so a client needs
-// no vendor-specific arithmetic. Device 1 stays where it has always been.
+// no vendor-specific arithmetic. Device 1 keeps the configured base unit id.
 
 static modbus::ModbusServerConfig serverConfig(uint8_t base, uint8_t devices,
                                                uint8_t diagnostics = 250) {
@@ -3122,7 +3073,7 @@ static void test_each_device_gets_the_next_unit_id() {
     TEST_ASSERT_EQUAL_UINT8(0, server.unitIdFor(3));  // not served
 }
 
-// A single-inverter bridge is served at exactly the unit id it always was, whatever the base.
+// A single-inverter bridge is served at exactly the configured unit id, whatever the base.
 static void test_one_device_is_unchanged_at_the_configured_unit_id() {
     modbus::ModbusTcpServer server(serverConfig(7, 1));
     TEST_ASSERT_EQUAL_UINT8(1, server.servedDevices());
@@ -3138,11 +3089,9 @@ static void test_the_run_stops_at_the_diagnostics_unit() {
     TEST_ASSERT_EQUAL_UINT8(0, server.unitIdFor(2));
 }
 
-// One map per served device -- not one per possible device. 900 registers is 1.8 KB apiece, so
-// reserving eight on a one-inverter bridge would be 14 KB of heap for nothing.
-// The routing itself, not just the arithmetic. Until readUnit() existed, "unit base+i returns
-// device i" lived in a worker inside #if defined(ESP32) -- so the one thing this feature is
-// about could only ever be checked by pointing a real Modbus client at real hardware.
+// The routing itself, not just the arithmetic: "unit base+i returns device i" is checked
+// through readUnit(), because the worker that serves it is inside #if defined(ESP32) and would
+// otherwise need a real Modbus client on real hardware.
 static void test_each_unit_id_reads_its_own_devices_registers() {
     modbus::ModbusTcpServer server(serverConfig(1, 3));
     Rig                     r;
@@ -3165,7 +3114,7 @@ static void test_each_unit_id_reads_its_own_devices_registers() {
     TEST_ASSERT_FLOAT_WITHIN(0.5f, 1842.0f, watts(1));
     TEST_ASSERT_FLOAT_WITHIN(0.5f, 100.0f, watts(2));
     TEST_ASSERT_FLOAT_WITHIN(0.5f, 200.0f, watts(3));
-    // The diagnostics unit reads device 1, as it always has.
+    // The diagnostics unit reads device 1.
     TEST_ASSERT_FLOAT_WITHIN(0.5f, 1842.0f, watts(250));
 }
 
@@ -3213,6 +3162,8 @@ static void test_a_slot_with_no_device_answers_with_no_readings() {
     TEST_ASSERT_FLOAT_WITHIN(0.5f, 200.0f, f);  // device 3 did NOT move down to unit 2
 }
 
+// One map per served device -- not one per possible device. 900 registers is 1.8 KB apiece, so
+// reserving eight on a one-inverter bridge would be 14 KB of heap for nothing.
 static void test_maps_are_allocated_per_served_device() {
     modbus::ModbusTcpServer three(serverConfig(1, 3));
     TEST_ASSERT_EQUAL_UINT32(3, three.registerMapCount());
@@ -3221,8 +3172,8 @@ static void test_maps_are_allocated_per_served_device() {
 }
 
 // ...but never zero. The diagnostics unit reads map 0, and a bridge with nothing polling is
-// exactly when someone scrapes it for uptime and heap. Before the per-device maps a single map
-// always existed, so refusing that read would be a quiet regression.
+// exactly when someone scrapes it for uptime and heap, so refusing that read would be a
+// regression.
 static void test_the_diagnostics_unit_keeps_a_map_when_no_inverter_started() {
     modbus::ModbusTcpServer server(serverConfig(1, 0));
     TEST_ASSERT_EQUAL_UINT8(0, server.servedDevices());

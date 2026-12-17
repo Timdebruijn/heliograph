@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
-// The shared Modbus read transaction. This used to live inside the Growatt driver, where its
-// only coverage was whatever the Growatt tests happened to exercise. It is now the exchange
-// that BOTH the Growatt map and SunSpec run on, so the failure modes get pinned directly:
-// a device that refuses, one that says nothing, one that answers corruption, and one that
-// dribbles bytes forever without ever completing a frame.
+// The shared Modbus transaction that both modbus_profile and SunSpec run on. Pins the failure
+// modes directly: a device that refuses, one that says nothing, one that answers corruption,
+// and one that dribbles bytes forever without ever completing a frame.
 
 #include <unity.h>
 
@@ -102,11 +100,8 @@ static void test_a_corrupt_frame_is_crc_not_timeout_and_not_protocol() {
     // Three outcomes, three different things to go check in the field. Timeout: nothing came
     // back at all -- wiring, address, a sleeping device. Crc: bytes came back corrupted, which
     // indicts the wire itself (ground, termination, a stub, noise from the inverter). Protocol:
-    // an intact frame that was not what we asked for -- addressing or a device quirk.
-    //
-    // Crc used to be folded into Protocol, and the drivers mapped Protocol to InvalidFrame, so
-    // PollResult::ChecksumError was structurally unreachable on a Modbus bus and the alert rule
-    // built on that counter could never fire.
+    // an intact frame that was not what we asked for -- addressing or a device quirk. Crc must
+    // stay distinct from Protocol, or PollResult::ChecksumError could never be reported.
     TEST_ASSERT_EQUAL(ReadStatus::Crc, r.status);
 }
 
@@ -146,9 +141,9 @@ static void test_an_endless_trickle_still_hits_the_deadline() {
     TEST_ASSERT_TRUE(t.nowMs() < 5000);
 }
 
-// Guard added during the hoist: a caller asking for more registers than its buffer holds is
-// refused outright rather than trusted, so an arithmetic slip cannot become an overrun driven
-// by a byte count the device chose.
+// A caller asking for more registers than its buffer holds is refused outright rather than
+// trusted, so an arithmetic slip cannot become an overrun driven by a byte count the device
+// chose.
 static void test_a_request_larger_than_the_buffer_is_refused_before_the_bus() {
     MockTransport t;
     t.replyWith(goodReply(kUnit, kReadHoldingRegisters, {1, 2, 3, 4}));
@@ -162,11 +157,9 @@ static void test_a_request_larger_than_the_buffer_is_refused_before_the_bus() {
 
 // A CRC-valid reply that simply carries FEWER registers than were asked for is not success.
 // The codec only bounds the byte count against the caller's capacity, so a short frame leaves
-// the tail of the buffer untouched -- while the driver's block descriptor already claims the
-// full count. Growatt's scratch is a member array (indeterminate on the first poll before it
-// was value-initialised) and SunSpec zero-fills, where a zero scale factor is legal; either
-// way the untouched tail would be decoded and published as genuine readings on a poll that
-// reports Ok.
+// the tail of the buffer untouched while the caller treats the block as covering the full
+// count. The tail would be decoded and published as genuine readings on a poll that reports
+// Ok (a zero scale factor is legal, so zeros read as a real 0 W).
 static void test_a_reply_with_too_few_registers_is_refused() {
     MockTransport t;
     t.replyWith(goodReply(kUnit, kReadHoldingRegisters, {0x1111, 0x2222}));  // 2, not 4
@@ -180,7 +173,7 @@ static void test_a_reply_with_too_few_registers_is_refused() {
     TEST_ASSERT_EQUAL_UINT16(0xDEAD, regs[3]);
 }
 
-// The exact-length reply must still be Ok -- the guard above must not cost a legitimate read.
+// The exact-length reply must still be Ok.
 static void test_a_reply_with_exactly_the_requested_count_is_ok() {
     MockTransport t;
     t.replyWith(goodReply(kUnit, kReadInputRegisters, {1, 2, 3, 4}));
@@ -201,11 +194,8 @@ static void test_a_zero_length_read_is_refused() {
     TEST_ASSERT_TRUE(t.writes.empty());
 }
 
-// THE WRITE PATH HAD NO TESTS AT ALL. Every case below is new, and the reason they are worth
-// having is the one the header states: a write whose echo is not verified is a request, not a
-// setting. Mutation testing found this by replacing the echo comparison with `accepted = true`
-// and watching the whole suite stay green -- nothing here called writeSingleRegister, while two
-// production drivers do (modbus_profile and sunspec).
+// Write path. The rule the header states: a write whose echo is not verified is a request, not a
+// setting. Both modbus_profile and sunspec rely on writeSingleRegister checking it.
 static void test_a_write_that_echoes_what_was_sent_is_a_setting() {
     MockTransport t;
     t.replyWith(writeEcho(kUnit, 0x0410, 750));

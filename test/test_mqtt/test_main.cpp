@@ -108,8 +108,8 @@ static void test_last_successful_poll_ms_is_null_until_the_first_success() {
 }
 
 static void test_unsupported_measurements_are_absent_not_null() {
-    // The TL3000-20 has no L2 and no battery. Those keys must not exist at all: a null would
-    // imply "this device has it but we do not know the value".
+    // This single-phase rig has no L2 and no battery. Those keys must not exist at all: a null
+    // would imply "this device has it but we do not know the value".
     Rig r;
     const auto  state = r.poll();
     std::string json;
@@ -191,10 +191,9 @@ static void test_error_code_is_null_when_the_protocol_has_none() {
 }
 
 static void test_status_text_is_not_invented() {
-    // The payload carries whatever text the driver established. Code 1 earned a measured
-    // meaning (grid-tied production observed live, corroborated by the
-    // ha-zeversolar-modbus calibration); the payload builder itself still never invents --
-    // it publishes the driver's text verbatim next to the raw code.
+    // The payload carries whatever text the driver established, verbatim, next to the raw
+    // code; the payload builder itself never invents one. Code 1 has an observed meaning
+    // (grid-tied production, corroborated by the ha-zeversolar-modbus calibration).
     Rig r;
     const auto  state = r.poll();
     std::string json;
@@ -226,7 +225,7 @@ static void test_an_empty_status_text_is_null_not_an_empty_string() {
 
 // A driver that never reads a status word leaves statusCode at 0 -- and 0 is a MEANING in most
 // protocols ("waiting", "standby"), so publishing the default reports an inverter at full power
-// as idle. Exactly the rule errorCodeSupported already carried, applied to its neighbour.
+// as idle. The same rule as errorCodeSupported.
 static void test_a_driver_without_a_status_word_publishes_no_status_code() {
     DeviceState state;
     state.inverterOnline = true;
@@ -321,9 +320,8 @@ static void test_the_mock_hybrid_payload_also_fits() {
     TEST_ASSERT_FALSE(doc["measurements"]["battery.soc"]["value"].isNull());
 }
 
-// A discovery config too large to send used to vanish: the entity was skipped and nothing said
-// so, leaving Home Assistant one sensor short with no explanation anywhere. Each refusal is
-// named with its topic.
+// A discovery config too large to send is skipped, which leaves Home Assistant one sensor short;
+// each refusal must therefore be named in the log with its topic.
 static void test_an_oversized_discovery_config_is_named_not_dropped_silently() {
     Rig  r;
     auto state = r.poll();
@@ -497,8 +495,7 @@ static void test_writable_driver_lists_its_bounds() {
 // --- Home Assistant discovery --------------------------------------------------------------
 
 // Discovery payloads are the largest this device publishes -- every entity repeats the whole
-// device block -- and they were the one path that went out unbounded, through a private copy of
-// json_limits::finish() with the size check removed. They share the state payloads' ceiling now.
+// device block -- and they share the state payloads' ceiling (json_limits::finish).
 //
 // Asserted BOTH ways, because either alone is worthless: real payloads must still be published
 // (a ceiling that refuses them breaks Home Assistant discovery outright and silently), and the
@@ -521,15 +518,14 @@ static void test_every_discovery_payload_fits_the_ceiling_it_now_shares() {
     // ceiling this sits under by a hair would start dropping entities on the next one.
     TEST_ASSERT_LESS_THAN_UINT32(kMaxPayloadBytes / 2, largest);
 
-    // AND THE BOUND BITES, through the real builder rather than beside it. Identity strings
-    // are unbounded std::strings filled from whatever a device reports, and every entity
-    // repeats the device block -- so a device with an absurd model name is the reachable way
-    // over the ceiling. Asserting this through buildDiscoveryEntities is what makes the guard
-    // testable at all: removing an upper bound is strictly MORE permissive, so a test that
-    // only checks real payloads fit cannot detect its absence.
+    // And the bound bites, through the real builder. Identity strings are unbounded
+    // std::strings filled from whatever a device reports, and every entity repeats the device
+    // block, so an absurd model name is the reachable way over the ceiling. Removing the bound
+    // is strictly MORE permissive, so a test that only checks real payloads fit could not
+    // notice its absence.
     //
-    // Over the ceiling the entity is dropped rather than published oversized. That is the
-    // convention every other payload on this device already follows.
+    // Over the ceiling the entity is dropped rather than published oversized, as with every
+    // other payload on this device.
     DeviceState huge  = r.poll();
     huge.identity.model = std::string(kMaxPayloadBytes, 'M');
     const auto dropped = buildDiscoveryEntities(huge, bridge, topics, topics.availability(),
@@ -803,8 +799,8 @@ static void test_the_inverter_device_is_named_after_its_model_not_its_manufactur
                                kDefaultDiscoveryPrefix, bridge.bridgeId);
     auto doc = parse(findEntity(entities, "heliograph-a1b2c3_ac_power_total")->payload);
 
-    // The manufacturer is already its own field. Repeating it in the name gave Home Assistant
-    // "Heliograph - Heliograph open-source project" on real hardware.
+    // The manufacturer is already its own field, so the name carries the model, not the
+    // manufacturer.
     const std::string name = doc["device"]["name"].as<std::string>();
     TEST_ASSERT_TRUE(name.find(state.identity.model) != std::string::npos);
     TEST_ASSERT_TRUE(name.find("Heliograph - ") == 0);
@@ -829,7 +825,7 @@ static void test_an_inverter_without_a_model_still_gets_a_usable_name() {
 
 static void test_every_entity_on_a_device_has_a_distinct_display_name() {
     // The mock hybrid on purpose: three phases and two MPPTs is the layout that produces
-    // repeated names, and it is the one the EverSolar single-phase unit can never exercise.
+    // repeated names, and the single-phase rig can never exercise it.
     mock::MockDriver driver(clockFn, mock::MockOptions{});
     StateStore       store;
     Diagnostics      diag;
@@ -946,10 +942,9 @@ static DeviceState pollWritableMockState() {
     return *store.snapshot();
 }
 
-// forgetDevice() clears deviceConfigTopics(). Its list used to be kept by hand and lacked the
-// command entities, so a removed device left its number/select/button behind in Home Assistant.
-// The invariant that keeps them in step: every config topic the builders can produce for a
-// device -- announcements and removals, commands open -- is in the list.
+// forgetDevice() clears deviceConfigTopics(). A topic missing from that list leaves its entity
+// behind in Home Assistant, so every config topic the builders can produce for a device --
+// announcements and removals, commands open -- must be in it.
 static void test_every_topic_a_device_can_announce_is_one_forget_clears() {
     const auto       bridge = makeBridge();
     const std::string base  = bridge.bridgeId + "_modbus_profile-2";
@@ -969,7 +964,7 @@ static void test_every_topic_a_device_can_announce_is_one_forget_clears() {
             TEST_ASSERT_TRUE_MESSAGE(has(e.configTopic), e.configTopic.c_str());
         }
     }
-    // And the command entities specifically, the ones that used to be missed.
+    // And the command entities specifically.
     TEST_ASSERT_TRUE(has(kDefaultDiscoveryPrefix + std::string("/number/") + base +
                          "/set_active_power_limit_percent/config"));
 }
@@ -1089,10 +1084,8 @@ static void test_discovery_signature_changes_when_a_mode_is_renumbered() {
     static constexpr EnumOption kRenamed[] = {
         {0, "Self-consumption"}, {2, "Compulsory"}, {3, "External EMS"}};
 
-    // uint64_t, matching what discoverySignature returns. Narrowing this to uint32_t threw away
-    // the top half of the hash and then compared it against full 64-bit values, so the
-    // assertions below were true whatever the signature did -- a test that could not fail,
-    // guarding the one invariant most worth guarding.
+    // uint64_t, matching what discoverySignature returns: a narrower type would drop half the
+    // hash and make the assertions below true whatever the signature did.
     const uint64_t base = discoverySignature(modeState(kTestModes, 3), true);
     TEST_ASSERT_TRUE(base != discoverySignature(modeState(kRenumbered, 3), true));
     TEST_ASSERT_TRUE(base != discoverySignature(modeState(kRenamed, 3), true));
@@ -1109,12 +1102,11 @@ static void test_discovery_signature_changes_when_a_writable_bound_changes() {
     TEST_ASSERT_TRUE(discoverySignature(a, true) != discoverySignature(b, true));
 }
 
-// The scenario the signature must cover: a NumericCapability
-// can be pre-populated with real bounds ahead of hardware verification, with `supported` still
-// false -- buildDiscoveryEntities correctly builds no entity for that. The day `supported`
-// flips true with the SAME bounds (the verification event itself), the entity set changes from
-// "none" to "one number entity", and the signature must change too, or MqttOutput never
-// notices there is now something new to announce.
+// A NumericCapability can be pre-populated with real bounds ahead of hardware verification,
+// with `supported` still false -- buildDiscoveryEntities builds no entity for that. The day
+// `supported` flips true with the SAME bounds (the verification event itself), the entity set
+// changes from "none" to "one number entity", and the signature must change too, or MqttOutput
+// never notices there is now something new to announce.
 static void test_discovery_signature_changes_when_supported_flips_with_unchanged_bounds() {
     DeviceState a = pollWritableMockState();
     const size_t idx =
@@ -1128,9 +1120,7 @@ static void test_discovery_signature_changes_when_supported_flips_with_unchanged
     TEST_ASSERT_TRUE(discoverySignature(a, true) != discoverySignature(b, true));
 }
 
-// The mirror image: writable=false must behave the same way, and a command with no numeric
-// value at all (start/stop) must still be able to change the signature via just the write
-// bitset, independent of the numeric-specific gate above.
+// The mirror image for `writable`: flipping it with unchanged bounds must change the signature.
 static void test_discovery_signature_changes_when_writable_flips_with_unchanged_bounds() {
     DeviceState a = pollWritableMockState();
     const size_t idx =
@@ -1166,8 +1156,8 @@ static void test_the_mock_hybrid_gets_battery_and_phase_entities_for_free() {
     auto soc = parse(findEntity(entities, "heliograph-a1b2c3_battery_soc")->payload);
     TEST_ASSERT_EQUAL_STRING("battery", soc["device_class"]);
     TEST_ASSERT_EQUAL_STRING("%", soc["unit_of_measurement"]);
-    // Battery SoC is where Home Assistant has no default precision, so a raw 74.54152672 %
-    // reached the dashboard. The bridge states the intent: whole percent.
+    // Home Assistant has no default precision for the battery device class, so the bridge
+    // states one: whole percent.
     TEST_ASSERT_TRUE(soc["suggested_display_precision"].is<int>());
     TEST_ASSERT_EQUAL_INT(0, soc["suggested_display_precision"].as<int>());
 
@@ -1196,9 +1186,8 @@ static void test_bridge_diagnostic_entities() {
 
 // --- bridge diagnostics reaching Home Assistant ----------------------------------------------
 //
-// The payload has carried thirty-eight fields since well before these entities existed. Seven
-// were announced, so the rest sat on the retained diagnostics topic and were invisible in Home
-// Assistant -- readable with an MQTT client, absent from the place anyone actually looks.
+// The diagnostics payload sits on a retained topic, readable with any MQTT client; these
+// entities are what makes its fields visible in Home Assistant.
 
 /// Every `value_json.<key>` a discovery entity refers to, from its value_template.
 static std::vector<std::string> announcedJsonKeys(const std::vector<DiscoveryEntity>& entities) {
@@ -1232,10 +1221,9 @@ static std::vector<std::string> announcedJsonKeys(const std::vector<DiscoveryEnt
 }
 
 static void test_every_announced_field_exists_in_the_diagnostics_payload() {
-    // The invariant that would have caught the original gap from the other side: an entity may
-    // only point at a key the payload actually emits. Rename a field in json_util.h without
-    // touching discovery and Home Assistant gets a sensor that is forever unknown, with nothing
-    // failing anywhere.
+    // An entity may only point at a key the payload actually emits. Rename a field in
+    // json_util.h without touching discovery and Home Assistant gets a sensor that is forever
+    // unknown, with nothing failing anywhere.
     const auto bridge = makeBridge();
     const MqttTopics topics(kDefaultBaseTopic, bridge.bridgeId);
     const auto entities = buildBridgeDiagnosticEntities(bridge, topics, kDefaultDiscoveryPrefix);
@@ -1270,19 +1258,14 @@ static void test_the_debugging_metrics_are_announced_not_only_published() {
 }
 
 static void test_a_field_that_can_be_missing_renders_empty_rather_than_none() {
-    // Asserts the EXACT template, not that it contains "is defined" somewhere.
-    //
-    // The first version of this test checked for those substrings, which made it a spelling
-    // check: a template with a dropped {% endif %}, or one that guards on field A and then
-    // renders field B, contains them just as happily and would have passed. Pinning the whole
-    // string also closes the key-swap hole -- the payload-invariant test below proves every
-    // referenced key EXISTS, not that this entity points at the right one, so two specs could
-    // trade json keys and both tests would stay green.
+    // Asserts the EXACT template, not that it contains "is defined" somewhere: a template with
+    // a dropped {% endif %}, or one that guards on field A and then renders field B, contains
+    // those substrings just as happily.
     //
     // What no test here can do is RENDER it. There is no Jinja engine in this suite, so the
     // claim that an empty result makes Home Assistant skip the update rests on Home Assistant's
-    // documentation, not on anything executed here. That is a real limit of this test and the
-    // reason the template is pinned character for character instead.
+    // documentation, not on anything executed here. That is why the template is pinned
+    // character for character.
     const auto bridge = makeBridge();
     const MqttTopics topics(kDefaultBaseTopic, bridge.bridgeId);
     const auto entities = buildBridgeDiagnosticEntities(bridge, topics, kDefaultDiscoveryPrefix);
@@ -1373,9 +1356,9 @@ static void test_every_new_sensor_declares_the_unit_it_reports() {
 }
 
 static void test_a_disconnected_bridge_does_not_report_a_signal_strength() {
-    // wifi_rssi_dbm is null while unassociated -- 0 dBm would read as an excellent signal. The
-    // entity shipped unguarded for as long as it has existed; this pins both halves, the
-    // producer's null and the consumer's guard, so they cannot drift apart again.
+    // wifi_rssi_dbm is null while unassociated -- 0 dBm would read as an excellent signal. This
+    // pins both halves, the producer's null and the consumer's guard, so they cannot drift
+    // apart.
     auto bridge = makeBridge();
     bridge.wifiConnected = false;
     DiagnosticsSnapshot d;
@@ -1425,9 +1408,9 @@ static void test_a_stored_coredump_is_a_problem_not_a_number() {
 }
 
 static void test_the_rest_of_the_payload_rides_along_as_attributes() {
-    // One entity carrying the whole document, instead of an entity per field. Thirty-eight
-    // recorder streams per bridge at a 60 s interval is around fifty-five thousand rows a day
-    // for numbers that are read when something is wrong and ignored the rest of the time.
+    // One entity carrying the whole document as attributes, instead of an entity per field:
+    // every entity is a recorder stream, for numbers that are read when something is wrong and
+    // ignored the rest of the time.
     const auto bridge = makeBridge();
     const MqttTopics topics(kDefaultBaseTopic, bridge.bridgeId);
     const auto entities = buildBridgeDiagnosticEntities(bridge, topics, kDefaultDiscoveryPrefix);
@@ -1443,10 +1426,11 @@ static void test_the_rest_of_the_payload_rides_along_as_attributes() {
 }
 
 // A command is an event. The broker replays a retained one on every new subscription -- each
-// boot, reconnect and gate reopening -- and acting on that replay re-asserted a DRM mode after
-// the boot had released every relay. A live delivery never carries the flag (MQTT 3.1.1), so
-// refusing it costs a real command nothing. This pins the rule; the ESP32-only call site that
-// feeds it `properties.retain` is covered by the firmware build, not by this suite.
+// boot, reconnect and gate reopening -- and acting on that replay would re-assert a DRM mode
+// after the boot had released every relay. A live delivery never carries the flag (MQTT 3.1.1),
+// so refusing a retained one costs a real command nothing. This pins the rule; the ESP32-only
+// call site that feeds it `properties.retain` is covered by the firmware build, not by this
+// suite.
 static void test_a_retained_delivery_is_never_a_command() {
     using heliograph::mqtt::MqttOutput;
     TEST_ASSERT_TRUE(MqttOutput::isLiveCommand(false, 0, 4, 4));
@@ -1651,10 +1635,8 @@ static void test_reset_forces_the_next_publish() {
 // --- several inverters on one bus ---------------------------------------------------------
 
 // The back-compat contract, asserted against the functions that MAKE the decision rather than
-// against the MqttTopics constructor. The previous version of this test compared
-// MqttTopics(b, id) with MqttTopics(b, id, "") -- the same call via its default argument -- so
-// it would have passed with the primary rule inverted. The rule itself lived inside MqttOutput,
-// which is compiled only for ESP32 and therefore unreachable from any test.
+// against the MqttTopics constructor: comparing MqttTopics(b, id) with MqttTopics(b, id, "")
+// is the same call via its default argument and would pass with the primary rule inverted.
 static void test_the_primary_device_keeps_the_bridge_scoped_identity() {
     const std::string bridgeId = "heliograph-a1b2c3";
     TEST_ASSERT_EQUAL_STRING("", deviceTopicKey(true, "eversolar_legacy-10").c_str());
@@ -1685,13 +1667,9 @@ static void test_further_devices_get_their_own_subtree() {
                              second.identity().c_str());
 }
 
-// Two inverters must not land on each other's entities. Before the unique base existed, every
-// unique_id was built from the bridge id alone, so three identical inverters announced three
-// times over the SAME entity -- and Home Assistant merged them into one.
-// Every entity on devices 2..N announced an availability topic that NOTHING publishes -- the
-// device's own, rather than the bridge's -- so Home Assistant held all of them at `unavailable`
-// forever, with no retained value to recover from on restart. The measurements were on the
-// broker and invisible in HA: the whole feature, silently not working.
+// Every entity on devices 2..N must announce the bridge's availability topic. A device-scoped
+// one is published by nothing, so Home Assistant would hold all of them at `unavailable`
+// forever, with no retained value to recover from on restart.
 static void test_every_device_tracks_the_bridge_availability_topic() {
     Rig               r;
     const DeviceState state  = r.poll();
@@ -1802,6 +1780,9 @@ static void test_a_label_replaces_the_address_suffix_rather_than_carrying_it() {
     TEST_ASSERT_EQUAL_STRING("Balkon", doc["device"]["name"]);
 }
 
+// Two inverters must not land on each other's entities: unique_ids built from the bridge id
+// alone would announce identical inverters over the SAME entity, and Home Assistant would merge
+// them into one.
 static void test_two_devices_produce_distinct_unique_ids_and_ha_devices() {
     Rig               r;
     const DeviceState state  = r.poll();
@@ -1853,10 +1834,9 @@ static void assertEveryAnnouncedSlugIsClearable(const DeviceState& state, const 
 }
 
 static void test_every_announceable_measurement_is_clearable() {
-    // Both drivers, because one driver's channel set proves nothing about the enumeration. The
-    // EverSolar rig alone happened to be all-canonical, so the first version of this test passed
-    // while the mock -- three phases and a battery, which is what it exists for -- announced
-    // eight ids that no consumer could enumerate or clear.
+    // Both drivers, because one driver's channel set proves nothing about the enumeration: the
+    // single-phase rig alone announces only canonical ids, while the mock (three phases and a
+    // battery) covers ids the rig never does.
     Rig r;
     assertEveryAnnouncedSlugIsClearable(r.poll(), "eversolar");
 
@@ -1872,8 +1852,7 @@ static void test_every_announceable_measurement_is_clearable() {
 // --- which devices have to be forgotten ---------------------------------------------------
 //
 // The decision, not the publishing: MqttOutput is ESP32-only, so this rule is the part that can
-// be held to account. Its predecessor -- a `primary` flag computed at the call site from a
-// variable that could never hold a removed device's id -- was dead code no test could reach.
+// be tested on the host.
 
 static void test_a_removed_device_is_forgotten() {
     const auto gone = devicesToForget({{"eversolar-1", true}, {"modbus_profile-2", false}},
@@ -1923,18 +1902,16 @@ static void test_an_unchanged_line_up_forgets_nothing() {
 }
 
 
-/// The memory guard in front of every publish. espMqttClient has this policy
-/// already but compares against max(internal, PSRAM), so on a board with 8 MB of idle PSRAM it
-/// never fires while the allocation itself comes from internal SRAM. This predicate is that
-/// same 16 KB intent, measured on the pool that actually pays.
+/// The memory guard in front of every publish. espMqttClient has this policy already but
+/// compares against max(internal, PSRAM), so on a board with 8 MB of idle PSRAM it never fires
+/// while the allocation itself comes from internal SRAM. This predicate is that same 16 KB
+/// intent, measured on the pool that actually pays.
 ///
-/// This pins the PREDICATE, not the wiring around it. MqttOutput itself is ESP32-only (no
-/// fake espMqttClient exists to run its loop() on the host), so the rule added alongside this
-/// guard -- a refused publish must not be recorded as delivered, or a Home Assistant entity or
-/// a relay ack can go missing until an unrelated reconnect or signature change retriggers it,
-/// see loop()'s discovery/relay-ack commits in mqtt_output.cpp -- is verified by review and by
-/// the compile/layering/build checks, not by a test that can inject a refusal and observe the
-/// retry. Recorded here rather than left implicit.
+/// This pins the PREDICATE, not the wiring around it. MqttOutput itself is ESP32-only (no fake
+/// espMqttClient exists to run its loop() on the host), so the companion rule -- a refused
+/// publish must not be recorded as delivered, or a Home Assistant entity or a relay ack can go
+/// missing until an unrelated reconnect or signature change retriggers it -- is not covered by
+/// a host test that can inject a refusal and observe the retry.
 static void test_publish_memory_guard() {
     // Comfortable: the figure a healthy 6CH reports for this exact call -- 90 100 B, measured
     // via max_alloc_heap_bytes, which main.cpp fills from ESP.getMaxAllocHeap().

@@ -30,8 +30,9 @@ constexpr char kReconstructedRequest[] =
 void setUp() {}
 void tearDown() {}
 
-// The checksum on both published frames. If this is wrong nothing else can be right, so it is
-// asserted against the numbers the sources carry rather than against our own output.
+// The checksum of the published reply (the number its source carries) and of the
+// reconstructed request. If this is wrong nothing else can be right, so it is asserted against
+// fixed numbers rather than against our own output.
 static void test_checksum_matches_the_published_frames() {
     // Everything after '{' up to and including the '|' before the four checksum digits.
     const size_t replyBody = std::strlen(kCapturedReply) - 5 - 1;
@@ -44,12 +45,8 @@ static void test_checksum_matches_the_published_frames() {
 // The result is the sum reduced modulo 65536, which matters only for a body longer than any
 // legal frame: the cap is 512 characters and frame bytes are all under 128, so a real frame tops
 // out around 65024 and never wraps. This calls the function directly to pin the contract past
-// that point.
-//
-// It does NOT prove that a per-iteration mask is present, and an earlier version of this test
-// claimed it did. Mutation testing showed otherwise: deleting the mask changed nothing, because
-// the narrowing cast at the end reduces modulo 2^16 anyway and 2^32 is a multiple of 2^16. The
-// mask was removed rather than left as a line no test could fail on.
+// that point. It cannot tell whether the accumulator is masked per iteration: the narrowing cast
+// at the end reduces modulo 2^16 either way.
 static void test_the_sum_is_reduced_modulo_sixteen_bits() {
     char big[2048];
     std::memset(big, 'z', sizeof(big));  // 'z' is 122; 2048 * 122 = 249856, well past 0xFFFF
@@ -233,7 +230,7 @@ static void test_frame_length_finds_the_boundary_in_a_longer_buffer() {
 /// Builds an otherwise-perfect reply -- correct declared length, correct checksum -- around a
 /// caller-chosen marker and payload. Both callers below need to vary exactly one thing and keep
 /// every other check satisfied, or the parser refuses the frame before reaching what is under
-/// test. That is the failure this suite has already been bitten by once.
+/// test.
 static size_t buildReply(const char* marker, const char* payload, char* frame) {
     const size_t total = 9 + (std::strlen(marker) + std::strlen(payload) + 1) + 5;
     int          w     = 0;
@@ -256,10 +253,9 @@ static size_t buildReply(const char* marker, const char* payload, char* frame) {
     return static_cast<size_t>(w);
 }
 
-// No test ever corrupted the "|64:" marker, so deleting the memcmp that checks it left the
-// suite green. A frame whose marker is garbled or shifted by a byte would then be parsed from
-// the wrong offset -- and everything after it is read as code=value pairs, so the failure is
-// not "no reading" but plausible readings taken from the wrong place in the frame.
+// A frame whose "|64:" marker is garbled or shifted by a byte would otherwise be parsed from the
+// wrong offset, and everything after it read as code=value pairs -- so the failure is not "no
+// reading" but plausible readings taken from the wrong place in the frame.
 static void test_a_frame_whose_payload_marker_is_wrong_is_refused() {
     const char* markers[] = {"|65:", "|64;", "@64:", "|640", "::::"};
     for (const char* m : markers) {
@@ -273,10 +269,9 @@ static void test_a_frame_whose_payload_marker_is_wrong_is_refused() {
     }
 }
 
-// The codec writes uppercase, so every fixture in this suite is uppercase and the lowercase
-// branch of hexValue() was never executed -- deleting it changed nothing. The vendor is gone
-// and there is no second implementation to compare against, so "our own encoder never emits
-// it" is not evidence about what a device emits. The branch exists; this is what it claims.
+// The codec writes uppercase, so every other fixture is uppercase. The vendor is gone and there
+// is no second implementation to compare against, so "our own encoder never emits it" is not
+// evidence about what a device emits; the parser accepts lowercase hex digits, and this pins it.
 static void test_a_lowercase_hex_value_decodes_the_same_as_uppercase() {
     char         upper[maxtalk::kMaxFrame];
     char         lower[maxtalk::kMaxFrame];
@@ -295,9 +290,7 @@ static void test_a_lowercase_hex_value_decodes_the_same_as_uppercase() {
 
 static void test_a_malformed_payload_is_refused_rather_than_half_decoded() {
     // The frame must be otherwise PERFECT -- correct length, correct checksum -- or the parser
-    // rejects it earlier and the payload logic is never reached. An earlier version of this test
-    // used a placeholder checksum and therefore asserted nothing about the payload at all:
-    // deleting the pair validation entirely would not have failed it. Found by review.
+    // rejects it earlier and the payload logic is never reached.
     struct Case {
         const char* payload;
         const char* what;

@@ -275,10 +275,9 @@ static void test_noise_before_the_reply_does_not_cost_the_reply() {
     TEST_ASSERT_EQUAL(static_cast<int>(PollResult::Ok), static_cast<int>(driver.poll(state)));
 }
 
-// The same pin as the other PMU-family driver has, and for the same reason -- this one needed
-// it more, not less. Sharing pmuPvCapabilities() between two drivers means an edit there moves
-// BOTH, and this is the driver with something to lose: ReadErrors is its own addition, declared
-// next to the shared call rather than inside it. Nothing was asserting that line existed.
+// The same pin as the EverSolar driver has. pmuPvCapabilities() is shared by both drivers, so an
+// edit there moves both; ReadErrors is this driver's own addition, declared next to the shared
+// call rather than inside it.
 static void test_the_declared_read_channels_are_the_pmu_pv_set_plus_errors() {
     MockTransport transport;
     SolaxDriver   driver(transport);
@@ -293,8 +292,7 @@ static void test_the_declared_read_channels_are_the_pmu_pv_set_plus_errors() {
           InverterCapability::ReadDcPower, InverterCapability::ReadEnergyToday,
           InverterCapability::ReadEnergyTotal, InverterCapability::ReadTemperature,
           InverterCapability::ReadOperatingHours, InverterCapability::ReadStatus,
-          // This variant's own: the payload carries a 32-bit fault bitmask. Drop the addRead
-          // beside the shared call and this is the only thing that notices.
+          // This variant's own: the payload carries a 32-bit fault bitmask.
           InverterCapability::ReadErrors}) {
         expected.set(static_cast<size_t>(capability));
     }

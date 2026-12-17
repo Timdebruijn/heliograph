@@ -58,7 +58,7 @@ static void test_idle_gap_follows_the_baud_rate() {
 
 /// Above 19200 the true gap is a fraction of a millisecond -- finer than anything polling a
 /// UART can see. The floor states the resolution the reader actually has instead of claiming
-/// one it does not; the header and the UI both say what that costs.
+/// one it does not; the header and docs/rest-api.md say what that costs.
 static void test_the_gap_is_floored_at_the_readers_resolution() {
     TEST_ASSERT_EQUAL_UINT32(2, diag::idleGapMsFor(profileAt(38400)));
     TEST_ASSERT_EQUAL_UINT32(2, diag::idleGapMsFor(profileAt(115200)));
@@ -103,9 +103,8 @@ static void test_silence_between_bursts_cuts_them_into_frames() {
     TEST_ASSERT_EQUAL_UINT32(7, capture.totalBytes());
 }
 
-/// The zero-length feed is not a nicety: it is the only thing that advances time while the
-/// line is quiet. Without it the last burst before a silence would never be closed, and a
-/// reader that only fed real bytes would emit one record per traffic burst.
+/// finish() closes the record still open when the window ends; without it the last burst of the
+/// capture would never be reported.
 static void test_a_trailing_frame_is_closed_by_finish() {
     CaptureConfig config;
     config.idleGapMs = 4;
@@ -281,10 +280,9 @@ static void test_nothing_runs_until_something_is_requested() {
     TEST_ASSERT_EQUAL(CaptureStatus::Idle, runner.report().status);
 }
 
-/// Bytes have to arrive DURING the window, not before it: runIfRequested flushes the input
-/// first, precisely so traffic that predates the capture cannot be timestamped as its first
-/// frame. injectNoise() lands in the buffer that flush clears, so this drives the line through
-/// the noise pattern instead -- one byte per read, which is what a live bus looks like to this
+/// Bytes have to arrive DURING the window: runIfRequested flushes the input first.
+/// injectNoise() lands in the buffer that flush clears, so this drives the line through the
+/// noise pattern instead -- one byte per read, which is what a live bus looks like to this
 /// loop.
 static void test_a_requested_capture_reads_the_line_and_reports() {
     CaptureRunner runner([] { return g_clock; });
@@ -324,8 +322,7 @@ static void test_traffic_from_before_the_window_is_not_recorded() {
 
 /// The bus is taken for the whole window and the line is put on the requested settings --
 /// which for an unidentified device is exactly the point, since the driver's guess is what
-/// failed. The buffer is flushed first so traffic that predates the capture cannot be
-/// timestamped as its first frame.
+/// failed.
 static void test_the_capture_owns_the_bus_and_sets_the_line() {
     CaptureRunner runner([] { return g_clock; });
     MockTransport transport;
@@ -350,8 +347,9 @@ static void test_a_second_request_is_refused_while_one_is_pending() {
     TEST_ASSERT_FALSE(runner.request(shortWindow(), profileAt(19200)));
 }
 
-/// A capture cannot wait for the bus: it would hold the task while the window ran down and
-/// then report an empty result as though the line were silent.
+/// The bus lock is bounded, so a bus held by a wedged transaction fails the capture with a
+/// reason instead of hanging the task or reporting an empty result as though the line were
+/// silent.
 static void test_a_busy_bus_fails_the_capture_with_a_reason() {
     CaptureRunner runner([] { return g_clock; });
     MockTransport transport;
@@ -508,12 +506,11 @@ static void test_a_read_that_timed_out_does_not_cut_a_reply() {
     TEST_ASSERT_EQUAL_size_t(3, tap.frames()[0].bytes.size());
 }
 
-/// The case that actually exercises the rule, and the one a mutation found missing: the empty
-/// read comes straight after a REQUEST, so its nominal direction differs from the open record's.
-/// If an empty read were allowed to count as a turn-around, every request would be closed by the
-/// driver's first fruitless read rather than by the reply -- with the wrong reason on it, and
-/// with the reply's gapBeforeMs measured from the wrong point. Nothing went on the wire, so
-/// nothing turned around.
+/// The case that actually exercises the rule: the empty read comes straight after a REQUEST, so
+/// its nominal direction differs from the open record's. If an empty read counted as a
+/// turn-around, every request would be closed by the driver's first fruitless read rather than
+/// by the reply -- with the wrong reason on it, and with the reply's gapBeforeMs measured from
+/// the wrong point. Nothing went on the wire, so nothing turned around.
 static void test_an_empty_read_after_a_request_does_not_close_it() {
     BusTap tap(tapConfig(), profileAt(9600));
     tap.begin(0);
@@ -592,9 +589,8 @@ static void test_a_record_split_on_its_byte_bound_says_so() {
     TEST_ASSERT_EQUAL(CutReason::WindowEnd, tap.frames()[1].cutBy);
 }
 
-/// The bounds are the passive capture's bounds, for the same no-PSRAM reason. "Stops" means
-/// stops: the assertions check that nothing more is recorded afterwards, not merely that a
-/// counter reached its ceiling.
+/// "Stops" means stops: the assertions check that nothing more is recorded afterwards, not
+/// merely that a counter reached its ceiling.
 static void test_the_byte_ceiling_stops_the_tap() {
     TapConfig config     = tapConfig();
     config.maxTotalBytes = 6;
@@ -637,10 +633,10 @@ static void test_running_out_of_room_is_not_reported_as_the_window_ending() {
     TEST_ASSERT_TRUE(tap.truncated());
 }
 
-/// The boundary the first version of that fix missed: a write whose LAST byte lands exactly on
-/// the budget. The loop then ends normally instead of breaking out, so a flag set only on the
-/// early-exit path never fires -- the record stayed open, finish() called it WindowEnd, and
-/// truncated() said false while nothing further could ever be recorded.
+/// The boundary: a write whose LAST byte lands exactly on the budget. The byte loop then ends
+/// normally instead of breaking out, so a flag set only on the early-exit path would never fire
+/// -- the record would stay open, finish() would call it WindowEnd, and truncated() would say
+/// false while nothing further could ever be recorded.
 static void test_a_budget_filled_exactly_is_still_a_full_capture() {
     TapConfig config     = tapConfig();
     config.maxTotalBytes = 8;
@@ -761,7 +757,7 @@ static void test_a_reply_delivered_in_chunks_is_still_one_record() {
     transport.chunkSize = 2;
     // Time has to actually pass between the chunks, or this proves nothing: with a standing
     // clock the idle gap can never fire and the test would pass against broken gap logic. One
-    // millisecond per read, against a 4 ms gap -- close enough to be a real question.
+    // millisecond per read, against a 4 ms gap.
     transport.msPerRead = 1;
     transport.setResponder([](const std::vector<uint8_t>& request, std::vector<uint8_t>& reply) {
         reply = modbusReply(request[0], 1, 2);
@@ -862,9 +858,8 @@ static void test_nothing_is_armed_until_something_is_requested() {
     TEST_ASSERT_EQUAL(DriverCaptureStatus::Idle, runner.report().status);
 }
 
-/// The claim the whole design rests on, tested rather than asserted in a comment: arming does
-/// not take the bus. If it did, the driver could not poll, and there would be nothing to record
-/// -- which is the bug this feature exists to fix.
+/// The claim the whole design rests on: arming does not take the bus. If it did, the driver
+/// could not poll, and there would be nothing to record.
 static void test_arming_never_takes_the_bus() {
     MockTransport       transport;
     DriverCaptureRunner runner(testClock);

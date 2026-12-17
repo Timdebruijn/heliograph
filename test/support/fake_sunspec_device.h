@@ -185,8 +185,7 @@ public:
 
     /// Leave the first N replies intact before `corruptCrc` starts biting. Without this a test
     /// wrecks the very first read too, so the driver never gets past its opening exchange and
-    /// everything downstream stays unexercised -- which is exactly how a swallowed status in the
-    /// SunSpec chain walk survived its own test.
+    /// everything downstream stays unexercised.
     uint32_t intactReplies = 0;
 
 private:

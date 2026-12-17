@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The Prometheus exposition: which channels reach a scraper, and in what shape.
 //
-// This output had no suite of its own. It was exercised sideways from test_rest, which is how
-// it went unnoticed that it exported 8 of the 33 channels the model carries -- both MPPT
-// strings, every battery reading, the second and third phase and the operating hours reached
-// the REST API and MQTT and stopped here.
-//
+// Every channel the model carries must reach a scraper, not only the ones REST and MQTT share.
 // The shape matters as much as the coverage. A metric name is an external contract: once it is
 // in somebody's dashboard and alert rules, it is not a name any more, it is an interface.
 
@@ -41,7 +37,7 @@ void report(DeviceState& s, const char* id, MeasurementType type, Unit unit, con
     s.measurements.set(id, value, 1000);
 }
 
-/// A single-phase inverter with one string: the shape of Tim's TL3000.
+/// A single-phase inverter with one string.
 DeviceState singlePhase() {
     DeviceState s;
     s.identity.driverId = "eversolar_legacy";
@@ -120,10 +116,8 @@ static void test_one_help_and_one_type_however_many_phases() {
 
 static void test_a_battery_is_its_own_metric_prefix() {
     DeviceState s = hybrid();
-    // BOTH temperatures, on purpose. The first version of this test asserted that the inverter
-    // one was absent -- which it was, because the fixture never reported it. It passed without
-    // saying anything about the prefixes, which is the failure mode a test like this exists to
-    // avoid rather than demonstrate.
+    // BOTH temperatures, on purpose: with only the battery one reported, the test would say
+    // nothing about the prefixes.
     report(s, measurement_id::kTemperature, MeasurementType::Temperature, Unit::Celsius,
            "Inverter °C", 47.1);
     const std::string text = metricsOf(s);
@@ -152,8 +146,9 @@ static void test_a_channel_the_inverter_lacks_produces_nothing_at_all() {
 
 static void test_battery_inputs_are_labelled_and_apart_from_the_whole() {
     DeviceState s = hybrid();
-    // The Deye shape (#242): the inverter's total in the plain id, each input beside it, with the
-    // two inputs working against each other -- which is exactly when a mixed family would lie.
+    // The multi-battery shape (#242): the inverter's total in the plain id, each input beside it,
+    // with the two inputs working against each other -- which is exactly when a mixed family
+    // would lie.
     report(s, measurement_id::kBatteryPort1Power, MeasurementType::Power, Unit::Watt, "P1 W", 98);
     report(s, measurement_id::kBatteryPort2Power, MeasurementType::Power, Unit::Watt, "P2 W", -171);
     const std::string text = metricsOf(s);

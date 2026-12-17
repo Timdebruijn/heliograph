@@ -2,12 +2,9 @@
 //
 // Modbus RTU's trailing checksum, appended the one way the wire accepts it: LOW byte first.
 //
-// This lived inline as the same three lines in sixteen places -- every hand-built request in
-// test_capture, every scripted reply in test_modbus_profile and test_modbus, and the fake
-// SunSpec device. A byte order written out sixteen times is sixteen chances to write it
-// backwards once, and a test that builds its frame backwards and then asserts against a decoder
-// that reads it backwards passes. Both halves have to agree with the bus, not merely with each
-// other, so the order belongs in one place.
+// A test that builds its frame with the bytes swapped and asserts against a decoder that reads
+// them swapped passes, so the order lives in one place: both halves have to agree with the bus,
+// not merely with each other.
 //
 // Only for frames assembled in a std::vector. test_modbus/rtu.cpp keeps its own arithmetic: it
 // is the suite that tests crc16 itself, and a helper built on the thing under test would assert
