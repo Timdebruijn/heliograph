@@ -127,8 +127,8 @@ static void test_corrupt_checksum_is_rejected() {
 
 static void test_a_bad_checksum_still_reports_the_frame_length_for_resync() {
     // The driver skips `frameLength` bytes to resync after a corrupt frame. Header and
-    // length byte were already validated on this path, so the length is trustworthy;
-    // leaving it at 0 degraded resync to one byte per attempt through the whole frame.
+    // length byte were already validated on this path, so the length is trustworthy; a 0
+    // would make resync crawl through the frame one byte at a time.
     Frame f;
     TEST_ASSERT_EQUAL(ParseResult::BadChecksum,
                       parseFrame(fx::kRespBadChecksum, fx::kRespBadChecksumLen, f));
@@ -138,8 +138,8 @@ static void test_a_bad_checksum_still_reports_the_frame_length_for_resync() {
 static void test_all_zero_frame_is_rejected() {
     // An idle bus reading as zeros must never surface as a real zero measurement. Its
     // checksum "passes" (0 == 0), which is why the reference implementation needs an
-    // explicit csum > 0 guard -- it does not validate the header. We do, so the frame is
-    // rejected earlier and on a stronger ground.
+    // explicit csum > 0 guard: it does not validate the header. We do, so the frame is
+    // rejected on the header instead.
     TEST_ASSERT_EQUAL_UINT16(0, checksum(fx::kAllZeroFrame, fx::kAllZeroFrameLen - 2));
 
     Frame f;

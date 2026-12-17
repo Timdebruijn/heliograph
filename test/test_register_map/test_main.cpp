@@ -98,9 +98,8 @@ static void test_relay_registers_use_the_sentinel_without_hardware() {
 }
 
 static void test_firmware_version_registers_report_the_running_version() {
-    // Regression: bridgeInfo() populated only the version STRING, never these numeric fields,
-    // so registers 820-822 shipped the 0.1.0 struct default for every release. Distinct
-    // 1.2.3 here proves the real values flow through rather than coinciding with a default.
+    // 1.2.3 differs from the struct defaults, so it proves the real values flow through rather
+    // than coinciding with a default.
     EversolarRig r;
     r.bridge.firmwareMajor = 1;
     r.bridge.firmwareMinor = 2;
@@ -117,7 +116,7 @@ static void test_firmware_version_registers_report_the_running_version() {
 
 // Registers 824-827. The all-ones sentinel distinguishes "this board has no PSRAM" from
 // "it has PSRAM and none is free" -- 0 would collapse the two, and only one of them is a
-// reason to page somebody. kDiagFreeHeap is MALLOC_CAP_INTERNAL and never covered this.
+// reason to page somebody. kDiagFreeHeap is internal SRAM only and does not cover PSRAM.
 static void test_psram_registers_report_size_and_free() {
     EversolarRig r;
     r.bridge.psramSizeBytes = 8388608;
@@ -436,9 +435,9 @@ static void test_counters_are_published() {
 // --- the architectural claim ------------------------------------------------------------------
 
 static void test_the_mock_hybrid_populates_the_same_map_with_no_output_changes() {
-    // The whole point of the mock driver. A three-phase hybrid with two MPPTs and a battery
-    // renders through exactly the code the single-phase EverSolar uses. If any of this had
-    // been hardcoded around one device, this test could not pass.
+    // The whole point of the mock driver: a three-phase hybrid with two MPPTs and a battery
+    // renders through exactly the code the single-phase driver above uses. Anything hardcoded
+    // around one device would fail here.
     mock::MockOptions o;
     mock::MockDriver  driver(clockFn, o);
     StateStore        store;
@@ -488,47 +487,42 @@ static void test_a_writable_driver_flips_the_read_only_register() {
     map.update(*store.snapshot(), BridgeInfo{}, diag.snapshot(), g_now);
 
     TEST_ASSERT_EQUAL_UINT16(0, map.at(reg::kDriverReadOnly));
-    // The registers must carry the driver's WRITE set, not merely something non-empty. This
-    // was TEST_ASSERT_TRUE(anyWriteBit) -- an OR across the four registers -- and mutation
-    // testing published the READ bitmap into them instead: every working driver has a
-    // non-empty read set, so the OR stayed true and the one test that says which channels are
-    // writable agreed with the wrong bitmap. A client reading it would have been told it could
-    // write everything the device can report.
+    // The registers must carry the driver's WRITE set, not merely something non-empty: every
+    // working driver has a non-empty read set, and publishing that instead would tell a client
+    // it could write everything the device can report.
     const auto&    caps  = driver.capabilities();
     const uint64_t wrote = (static_cast<uint64_t>(map.at(reg::kCapabilitiesWrite)) << 48) |
                            (static_cast<uint64_t>(map.at(reg::kCapabilitiesWrite + 1)) << 32) |
                            (static_cast<uint64_t>(map.at(reg::kCapabilitiesWrite + 2)) << 16) |
                            static_cast<uint64_t>(map.at(reg::kCapabilitiesWrite + 3));
     TEST_ASSERT_EQUAL_UINT64(caps.write.to_ullong(), wrote);
-    // Without this the assertion above could not tell the two bitmaps apart, and would go
-    // quietly vacuous again the day the mock's sets happened to coincide.
+    // Without this the assertion above could not tell the two bitmaps apart.
     TEST_ASSERT_TRUE_MESSAGE(caps.read.to_ullong() != caps.write.to_ullong(),
                              "the fixture must declare different read and write sets");
 }
 
-// The agreement below is only tested AFTER a poll. Before one -- at boot, or all night on an
-// inverter that never answers -- the constructor's blanket 0xFFFF fill hit the bitmap too,
-// where every bit set means "all of this is valid". So a map full of NaN announced itself as
-// trustworthy, and a client that trusts the bit and cannot represent NaN would have recorded
-// garbage as a real reading.
+// Before the first poll -- at boot, or all night on an inverter that never answers -- the data
+// registers are all-ones, but in the validity bitmap every bit set means "all of this is
+// valid". A map full of NaN must not announce itself as trustworthy to a client that trusts the
+// bit and cannot represent NaN.
 static void test_a_fresh_map_claims_nothing_is_valid() {
     RegisterMap map;
 
     for (size_t i = 0; i < reg::kValidityBitmapRegisters; ++i) {
         TEST_ASSERT_EQUAL_HEX16(0, map.at(static_cast<uint16_t>(reg::kValidityBitmap + i)));
     }
-    // Spot-check through the accessor as well, including the reserved bits past the defined
-    // range that setValidity() never touches and that used to read as 1 forever.
+    // Spot-check through the accessor as well, which also covers the reserved bits past the
+    // defined range that setValidity() never touches.
     TEST_ASSERT_FALSE(map.validityBit(ValidityBit::AcPowerTotal));
     TEST_ASSERT_FALSE(map.validityBit(ValidityBit::EnergyTotal));
-    // ...while the data registers still read as unknown, which was always right.
+    // ...while the data registers still read as unknown.
     TEST_ASSERT_EQUAL_HEX16(kInvalidU16, map.at(reg::kAcPowerTotal));
 }
 
-// The bitmap was not the only place all-ones reads as an assertion. refresh() only runs once a
+// The bitmap is not the only place all-ones reads as an assertion. refresh() only runs once a
 // driver exists and has begun, so on a bridge with no driver selected -- or one whose inverter
-// never answered -- these are what a Modbus client reads for the ENTIRE uptime, not for a boot
-// window. "Everything is online, valid, and writable in 64 ways" is a confident lie.
+// never answered -- these are what a Modbus client reads for the ENTIRE uptime. "Everything is
+// online, valid, and writable in 64 ways" would be a confident lie.
 static void test_a_fresh_map_asserts_nothing_it_has_not_measured() {
     RegisterMap map;
 
@@ -579,11 +573,9 @@ static void test_validity_bitmap_and_nan_always_agree() {
 
 // Strings 3 to 5 land in their own slots, and the fifth one stops short of the battery block.
 //
-// A profile has always been able to DECLARE up to eight trackers while only two had registers to
-// land in, so a four-string hybrid reported "4 MPPTs" and published two of them. The arithmetic
-// is what needs pinning rather than the plumbing: base + i * stride is easy to get right and
-// silent when wrong -- string 5 lands on 280, and one slot further would overwrite battery SoC
-// at 300 with a string voltage, which no client could tell from a real reading.
+// The arithmetic is what needs pinning rather than the plumbing: base + i * stride is silent
+// when wrong -- string 5 lands on 280, and one slot further would overwrite battery SoC at 300
+// with a string voltage, which no client could tell from a real reading.
 static void test_strings_three_to_five_land_in_their_own_slots() {
     StateStore  store;
     Diagnostics diag;
@@ -649,13 +641,10 @@ static void test_house_load_is_published_separately_from_the_grid_rails() {
     TEST_ASSERT_TRUE(reg::kLoadPower >= reg::kGridExportPower + 2);
 }
 
-// The whole reason this channel exists is that it carries a sign, so that is what gets asserted:
-// a negative value has to survive the round trip through two 16-bit registers unchanged.
-//
-// An unsigned rail cannot express export at all, which is why a device whose only grid register is
-// signed had nowhere to publish it. If this channel ever lost its sign on the way out it would
-// silently report an exporting house as importing the same amount -- a reading that looks entirely
-// plausible and is exactly backwards.
+// This channel exists to carry a sign: a negative value has to survive the round trip through
+// two 16-bit registers unchanged. An unsigned rail cannot express export, and losing the sign
+// would report an exporting house as importing the same amount -- plausible and exactly
+// backwards.
 static void test_net_grid_power_carries_its_sign_through_the_registers() {
     Diagnostics diag;
     BridgeInfo  bridge;
@@ -708,10 +697,8 @@ static void test_net_grid_power_and_the_rails_do_not_infer_each_other() {
 
     map.update(state, bridge, diag.snapshot(), g_now);
 
-    // Assert the net channel arrived FIRST. Without this the rest of the test passes just as
-    // happily when nothing is published at all -- everything is NaN then, including the rails it
-    // is checking, so "the rails were not inferred" would be true for the wrong reason. Found by
-    // deleting the publish call and watching this test stay green.
+    // Assert the net channel arrived FIRST. If nothing is published at all, everything is NaN,
+    // including the rails, and "the rails were not inferred" would hold for the wrong reason.
     TEST_ASSERT_FLOAT_WITHIN(0.01f, -800.0f, decodeFloat(map, reg::kGridPower));
     TEST_ASSERT_TRUE(map.validityBit(ValidityBit::GridPower));
 

@@ -130,9 +130,8 @@ static void test_eversolar_descriptor_states_the_truth() {
     TEST_ASSERT_FALSE(d->supportsWrite);  // the protocol defines no write operation
     TEST_ASSERT_TRUE(d->supportsRead);
     TEST_ASSERT_TRUE(d->supportsAutoDetection);
-    // Stable: eight clean unassisted sunrises on the production bridge, which
-    // is the only way the recovery path can be observed -- see the descriptor for the count and
-    // what the level still does not claim.
+    // Stable: eight clean unassisted sunrises on the production bridge, the only way the recovery
+    // path can be observed. The descriptor has the count and what the level still does not claim.
     TEST_ASSERT_EQUAL(DriverSupportLevel::Stable, d->supportLevel);
     // Exactly one profile: 9600 8N1 is all the reference implementation ever uses.
     TEST_ASSERT_EQUAL_size_t(1, d->recommendedSerialProfiles.size());
@@ -172,10 +171,9 @@ static void test_compile_time_selection_excludes_drivers() {
 }
 
 static void test_a_factory_built_mock_actually_produces_readings() {
-    // The gap this closes: every other test injects its own clock, so the factories -- the one
-    // path the firmware uses -- were never exercised. They passed nullptr, MockDriver fell back
-    // to now = 0, and the simulated day sat at midnight forever. On hardware that showed up as
-    // a permanent 0 W and nothing in the tests said a word.
+    // Smoke test through the factory, the path the firmware uses: the driver must begin and poll
+    // Ok with its identity set. The clock itself is asserted in
+    // test_a_factory_built_mock_has_a_running_clock.
 #if ENABLE_DRIVER_MOCK
     DriverRegistry r;
     MockTransport  t;
@@ -185,7 +183,7 @@ static void test_a_factory_built_mock_actually_produces_readings() {
     TEST_ASSERT_NOT_NULL(driver.get());
     TEST_ASSERT_TRUE(driver->begin(t));
 
-    // Sample across a full simulated day. A frozen clock yields the same value every time.
+    // Poll for up to about a second (60 x 20 ms).
     bool sawNonZero = false;
     for (int i = 0; i < 60; ++i) {
         DeviceState state;
@@ -197,10 +195,10 @@ static void test_a_factory_built_mock_actually_produces_readings() {
             sawNonZero = true;
             break;
         }
-        // The default simulated day is short on purpose so this terminates quickly.
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
-    // Not asserting a specific value: only that the clock advances and the curve moves.
+    // Only the identity is asserted here: sawNonZero depends on where in the day the clock
+    // starts. The next test covers that the clock advances.
     TEST_ASSERT_TRUE_MESSAGE(driver->identity().serialNumber.size() > 0, "identity must be set");
     (void)sawNonZero;
 #else
@@ -240,7 +238,8 @@ static void test_a_factory_built_mock_has_a_running_clock() {
 }
 
 static void test_driver_ids_are_stable_strings() {
-    // Renaming an id silently orphans a user's stored configuration, so pin them here.
+    // Driver ids key the stored configuration, so a renamed id silently orphans it. This only
+    // checks that ids and names are non-empty and the id has no spaces; it does not list them.
     DriverRegistry r;
     registerBuiltinDrivers(r);
     for (const auto& d : r.availableDrivers()) {
@@ -250,11 +249,9 @@ static void test_driver_ids_are_stable_strings() {
     }
 }
 
-// The config stores driver options (unit_id, profile, layout) and the API validates them --
-// but they used to never reach the driver: create() called
-// the factory with the transport only, so every driver ran on factory defaults and a
-// configured unit_id was silently ignored. This pins the wiring end to end: an option set
-// on create() must change what goes onto the bus.
+// The config stores driver options and the API validates them; this pins the wiring end to end.
+// An option set on create() must reach the factory and change what goes onto the bus, or a
+// configured unit_id is silently ignored.
 static void test_configured_options_reach_the_created_driver() {
     DriverRegistry registry;
     registerBuiltinDrivers(registry);
@@ -282,8 +279,8 @@ static DriverDescriptor boundedDescriptor() {
 
 // A driver's own parser is too late to be the only check: by the time it falls back the value
 // is already stored, and on a bus of identical inverters the address it falls back to is the
-// one the first device uses -- so a typo'd unit id surfaced as an id collision naming a
-// duplicate the configuration does not contain.
+// one the first device uses, so a typo'd unit id would surface as a collision with a duplicate
+// the configuration does not contain.
 static void test_a_numeric_option_out_of_range_is_refused() {
     const auto        d = boundedDescriptor();
     DriverOptionError e;
@@ -295,7 +292,7 @@ static void test_a_numeric_option_out_of_range_is_refused() {
 }
 
 // Refused rather than parsed leniently: strtol would read "3x" as 3, and storing 3 for a value
-// the user typed as something else is the same silent substitution this exists to remove.
+// the user typed as something else is a silent substitution.
 static void test_a_numeric_option_that_is_not_a_number_is_refused() {
     const auto        d = boundedDescriptor();
     DriverOptionError e;
@@ -304,12 +301,10 @@ static void test_a_numeric_option_that_is_not_a_number_is_refused() {
     TEST_ASSERT_FALSE(validateDriverOptions(d, {{"unit_id", "one"}}, e));
 }
 
-// An option with no bounds declared stays free-form, which is what every non-addressing option
-// is. isNumeric() keys on the bounds, not on the value looking like a number.
-// strtol is lenient in three ways that all end up STORED verbatim: it skips leading
-// whitespace, accepts a leading '+', and accepts leading zeros. "007" then slipped past the
-// settings page's duplicate-address check, which compares strings -- so two rows could claim
-// the same unit and only the boot-time collision guard noticed.
+// strtol is lenient in three ways that would all be STORED verbatim: it skips leading
+// whitespace, accepts a leading '+', and accepts leading zeros. "007" would slip past the
+// settings page's duplicate-address check, which compares strings, so two rows could claim the
+// same unit and only the boot-time collision guard would notice.
 static void test_a_sloppy_but_parseable_number_is_refused() {
     const auto        d = boundedDescriptor();
     DriverOptionError e;
@@ -321,7 +316,7 @@ static void test_a_sloppy_but_parseable_number_is_refused() {
 }
 
 // A bound that legitimately starts at zero must still be numeric -- the SunSpec base register
-// is exactly that, and declaring 1 made the descriptor stricter than its own parser.
+// is exactly that.
 static void test_a_range_starting_at_zero_is_still_numeric() {
     DriverDescriptor d;
     d.id      = "based";
@@ -335,8 +330,8 @@ static void test_a_range_starting_at_zero_is_still_numeric() {
 // --- numericOption: the read-back path, deliberately not the same rule as the gate above -----
 
 // The gate refuses what a user TYPES. This is what the firmware READS back out of a stored
-// config, and the two must not be confused: refusing to start a driver over a leading zero
-// written by an older build would be the wrong answer.
+// config, and the two must not be confused: refusing to start a driver over a stored leading
+// zero would be the wrong answer.
 static void test_numeric_option_reads_a_value_inside_the_declared_range() {
     const auto d = boundedDescriptor();
     long       out = 0;
@@ -348,8 +343,8 @@ static void test_numeric_option_reads_a_value_inside_the_declared_range() {
     TEST_ASSERT_EQUAL_INT32(247, out);
 }
 
-// The whole point of the change: the range comes from the DriverOption row, so a factory can
-// no longer disagree with its own declaration.
+// The range comes from the DriverOption row, so a factory cannot disagree with its own
+// declaration.
 static void test_numeric_option_refuses_what_the_declaration_refuses() {
     const auto d = boundedDescriptor();
     long       out = 99;
@@ -401,7 +396,7 @@ static void test_numeric_option_refuses_unknown_and_non_numeric_keys() {
 }
 
 // A range that legitimately starts at zero must read back too, not just validate -- this is
-// the SunSpec base register, and it is the pair that had drifted.
+// the SunSpec base register.
 static void test_numeric_option_handles_a_range_starting_at_zero() {
     DriverDescriptor d;
     d.id      = "based";
@@ -415,6 +410,8 @@ static void test_numeric_option_handles_a_range_starting_at_zero() {
     TEST_ASSERT_EQUAL_INT32(65534, out);
 }
 
+// An option with no bounds declared stays free-form, which is what every non-addressing option
+// is. isNumeric() keys on the bounds, not on the value looking like a number.
 static void test_an_unbounded_option_stays_free_form() {
     DriverDescriptor d;
     d.id      = "free";
@@ -426,10 +423,9 @@ static void test_an_unbounded_option_stays_free_form() {
 
 // --- the mock as a fleet --------------------------------------------------------------------
 
-/// The defect this option exists to remove. Every mock reported one hardcoded serial, and
-/// deviceId() prefers the serial -- so a second mock under `additional_devices` resolved to the
-/// same id and was dropped at boot as a duplicate. The descriptor claimed
-/// supportsMultipleDevices while no two instances could differ in anything.
+/// deviceId() prefers the serial, so two mocks with one hardcoded serial would resolve to the
+/// same id and the second, under `additional_devices`, would be dropped at boot as a duplicate.
+/// Each instance needs its own.
 static void test_two_mock_instances_get_different_device_ids() {
     test::MockTransport transport;
     DriverRegistry      registry;
@@ -478,9 +474,8 @@ static void test_instances_are_staggered_so_they_do_not_report_in_lockstep() {
     registerBuiltinDrivers(registry);
 
     // Built directly with a FROZEN clock rather than through the factory, which uses
-    // steady_clock: the simulated day is only ten minutes long, so a real clock puts these
-    // three at an arbitrary point on the curve and the assertions below would pass or fail
-    // depending on when the suite happened to run.
+    // steady_clock: the simulated day is only ten minutes long, so a real clock would put these
+    // at an arbitrary point on the curve and the assertions would depend on when the suite ran.
     const auto powerOf = [](uint8_t unit) {
         mock::MockOptions options;
         options.instance = unit;
@@ -508,14 +503,10 @@ static void test_instances_are_staggered_so_they_do_not_report_in_lockstep() {
     }
 }
 
-/// The second thing the stagger buys, and the reason it is not a nicety. Later in the day the
-/// fleet is a MIX of producing and dark devices, which is the only way to reach the rule that a
-/// total is null when no device reported the channel rather than 0. A fleet rising and setting
-/// in unison never produces that state.
-///
-/// Pinned because it is now a documented property. It also guards the geometry from the other
-/// side: a stagger wide enough to be interesting must not be so wide that instances are dark at
-/// boot, which the test above asserts.
+/// Later in the day the fleet is a MIX of producing and dark devices, which is the only way to
+/// reach the rule that a total is null when no device reported the channel rather than 0. A
+/// fleet rising and setting in unison never produces that state. The test above guards the
+/// other side: the stagger must not be so wide that instances are dark at boot.
 static void test_a_running_fleet_ends_up_part_producing_and_part_dark() {
     const auto powerAt = [](uint64_t nowMs, uint8_t unit) {
         mock::MockOptions options;
@@ -592,9 +583,9 @@ struct SteppedMock {
 }  // namespace
 #endif
 
-/// The defect: `energy.today` was the power curve scaled, so it climbed to midday and then fell
-/// back to zero by sunset. The afternoon is where that shows -- at equal power either side of
-/// noon the old code returned equal energy, which is only true if the morning produced nothing.
+/// `energy.today` is the integral of the power curve, not the curve scaled: it must keep
+/// climbing through the afternoon and hold at sunset, not fall back with the power. At equal
+/// power either side of noon the energy differs, because the morning has already produced.
 static void test_energy_today_only_ever_climbs_within_a_day() {
 #if ENABLE_DRIVER_MOCK
     SteppedMock m;
@@ -611,8 +602,7 @@ static void test_energy_today_only_ever_climbs_within_a_day() {
         previous = today;
     }
 
-    // Morning and afternoon at the same instantaneous power: the same reading under the old
-    // code, and necessarily different once it is an integral.
+    // Morning and afternoon at the same instantaneous power, yet necessarily different energy.
     m.now                 = kMidnight + 375;  // phase 0.375, climbing
     const double morning  = m.read(measurement_id::kEnergyToday);
     m.now                 = kMidnight + 625;  // phase 0.625, same power, falling
@@ -630,7 +620,7 @@ static void test_energy_today_only_ever_climbs_within_a_day() {
 
 /// The lifetime counter has to survive the seam that resets the daily one -- the moment the two
 /// disagree it either jumps or goes backwards, and a total that goes backwards is a meter reset
-/// to everything downstream. It used to be a constant, so nothing here was exercised at all.
+/// to everything downstream.
 static void test_energy_total_crosses_midnight_without_a_step() {
 #if ENABLE_DRIVER_MOCK
     SteppedMock m;
@@ -665,10 +655,9 @@ static void test_energy_total_crosses_midnight_without_a_step() {
 }
 
 /// measurement.h asks a driver reading separate charge/discharge rails to publish the combined
-/// `battery.power` as well. The mock read them separately and published only the rails, so the
-/// sign convention had no test and every consumer of the combined channel -- the dashboard
-/// column, the Home Assistant entity, the MQTT topic -- had nothing to show on the one
-/// device that runs without hardware.
+/// `battery.power` as well. The mock is the one device that runs without hardware, so it has to
+/// supply the combined channel (charge positive) for every consumer of it -- the dashboard
+/// column, the Home Assistant entity, the MQTT topic.
 static void test_the_mock_publishes_combined_battery_power() {
 #if ENABLE_DRIVER_MOCK
     SteppedMock m;

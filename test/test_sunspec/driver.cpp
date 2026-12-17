@@ -297,7 +297,6 @@ static void test_a_chain_without_an_inverter_model_is_low_confidence_and_cannot_
 // begin() must configure the line. Without it, a bridge that boots straight into this driver
 // -- every reboot once it is the selected driver -- polls an unconfigured UART and hears
 // nothing forever, while a discovery run masks the bug by configuring the transport itself.
-// The sibling Modbus driver carries a comment about exactly this; the trap is easy to re-enter.
 static void test_begin_configures_the_serial_line() {
     Rig r;
     buildTypical(r.device);
@@ -344,8 +343,8 @@ static void test_an_unreadable_device_is_not_reported_as_line_corruption() {
     TEST_ASSERT_NOT_EQUAL(PollResult::ChecksumError, result);
 }
 
-// A perfectly healthy Modbus device that simply is not SunSpec used to be reported as Timeout,
-// which accused the wiring of a fault that does not exist. It answers promptly; the marker is
+// A healthy Modbus device that simply is not SunSpec must not be reported as Timeout, which
+// would accuse the wiring of a fault that does not exist. It answers promptly; the marker is
 // just not there.
 static void test_a_device_without_the_marker_is_not_reported_as_a_timeout() {
     Rig r;
@@ -360,9 +359,9 @@ static void test_a_device_without_the_marker_is_not_reported_as_a_timeout() {
     TEST_ASSERT_EQUAL(PollResult::NotRegistered, result);
 }
 
-// The one symptom that indicts the cable. Everything used to collapse into Timeout, so a bus
-// with a bad ground was invisible in the counter the alerting rules key on -- and pointed the
-// field diagnosis at "the inverter is asleep" instead.
+// The one symptom that indicts the cable. It must not collapse into Timeout, or a bus with a
+// bad ground is invisible in the counter the alerting rules key on and the diagnosis points at
+// "the inverter is asleep" instead.
 static void test_a_corrupt_reply_is_reported_as_a_checksum_error() {
     Rig r;
     buildTypical(r.device);
@@ -387,16 +386,15 @@ static void test_corruption_that_starts_mid_chain_is_still_a_checksum_error() {
     auto        d = r.makeDriver();
     DeviceState state;
     TEST_ASSERT_EQUAL(PollResult::ChecksumError, d.poll(state));
-    // Self-evidencing: a fully mapped chain proves the walk completed, so the failure can only
-    // have come out of readModel. Without this the test would silently pass while exercising
-    // the marker read, which is what the sibling test above already covers.
+    // A fully mapped chain proves the walk completed, so the failure came out of readModel and
+    // not out of the marker read the sibling test above already covers.
     TEST_ASSERT_EQUAL_UINT32(2, d.chain().size());
 }
 
 // The marker is there, so something SunSpec-shaped is on the bus, but the very first model
-// header is refused. Nothing gets mapped. The reason the walk stopped used to be discarded
-// here, so the caller's default won and this reported Timeout -- accusing the wiring of a
-// fault on a device that is demonstrably answering.
+// header is refused. Nothing gets mapped, and the reason the walk stopped must reach the
+// caller: its default would be Timeout, accusing the wiring of a fault on a device that is
+// demonstrably answering.
 static void test_a_marker_with_no_readable_models_is_not_reported_as_a_timeout() {
     Rig r;
     r.device.placeMarker();  // marker only; every later register earns an exception
@@ -409,11 +407,9 @@ static void test_a_marker_with_no_readable_models_is_not_reported_as_a_timeout()
 
 // A device advertising an inverter model shorter than this driver can decode. Every read
 // succeeds with a valid CRC, so the tally inside read() sees nothing wrong -- the failure is in
-// the decode, and it has to be counted there. It was not, and because walked_ is not reset on
-// this path the driver loops on the same entry forever: every poll fails, and all three RS485
-// counters read zero for the entire uptime. That is the reading an operator is most likely to
-// act on wrongly, since zero bus errors says "the cable is fine" about a bridge that publishes
-// nothing at all.
+// the decode, and it has to be counted there. walked_ is not reset on this path, so the driver
+// retries the same entry on every poll; without the count all three RS485 counters would read
+// zero while the bridge publishes nothing, and zero bus errors says "the cable is fine".
 static void test_an_undecodable_model_counts_an_invalid_frame() {
     Rig      r;
     uint16_t at = r.device.placeMarker();

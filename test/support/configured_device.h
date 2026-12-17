@@ -3,20 +3,12 @@
 // Builds a DriverSettings by NAME rather than by position. Header-only, like the rest of
 // test/support, so every suite can include it.
 //
-// The aggregate form the tests used --
-//
-//     DriverSettings{"modbus_profile", {{"unit_id", "2"}}}
-//
-// warns about the field it leaves off (-Wmissing-field-initializers on `label`), which is the
-// harmless half. The other half is that it is positional: `label` was added to the end of the
-// struct and every one of these silently kept compiling, now meaning "no label" where before
-// there was no such concept. The next field added to DriverSettings does the same again, and
-// the compiler cannot tell the difference between a field a test declined to set and one it
-// never heard of.
-//
-// C++20 designated initialisers would say this in the language. This project is gnu++17, so it
-// is a function instead -- which has the advantage that a new field with a sensible default
-// needs no change here at all.
+// The aggregate form, `DriverSettings{"modbus_profile", {{"unit_id", "2"}}}`, is positional: a
+// field added to the struct later (as `label` was) keeps such a call compiling while silently
+// meaning "default", and the compiler cannot tell a field a test declined to set from one it
+// never heard of. Naming the fields here avoids that. C++20 designated initialisers would say
+// the same in the language, but this project is gnu++17, so it is a function; a new field with a
+// sensible default needs no change here.
 
 #pragma once
 

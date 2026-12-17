@@ -24,8 +24,7 @@ std::vector<uint16_t> blankInverter() {
     b[0] = kModelInverterThreePhase;
     b[1] = 50;
     // Signed points carry the int16 sentinel, NOT the uint16 one: 0xFFFF in an int16 point
-    // is simply -1, a perfectly valid reading. Getting this wrong in the fixture is the same
-    // mistake a device firmware can make, and it is why the two sentinels are kept distinct.
+    // is simply -1, a valid reading. That is why the two sentinels are kept distinct.
     b[inverter::kW]      = kNotImplementedS16;
     b[inverter::kDCW]    = kNotImplementedS16;
     b[inverter::kTmpCab] = kNotImplementedS16;
@@ -128,10 +127,8 @@ static void test_lifetime_energy_is_converted_to_kwh() {
 }
 
 // 0 is the specification's "not implemented" for an accumulator, like 0x8000/0xFFFF for the
-// 16-bit types. This test used to pin the opposite ("a brand-new inverter really has produced
-// zero"), but a device without the counter then reported 0 kWh lifetime forever, and Home
-// Assistant's total_increasing sensor saw the total collapse to 0 whenever it alternated. A
-// new unit reads unknown until its first watt-hour instead; one watt-hour later it is a value.
+// 16-bit types. Reading it as 0 kWh would make Home Assistant's total_increasing sensor see the
+// total collapse. A new unit reads unknown until its first watt-hour; then it is a value.
 static void test_a_zero_accumulator_is_not_implemented_not_zero() {
     auto b = blankInverter();
     b[inverter::kWH]     = 0;

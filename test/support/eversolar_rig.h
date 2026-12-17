@@ -3,17 +3,13 @@
 // The real EverSolar driver against the simulated inverter, plus the BridgeInfo that goes with
 // it -- the fixture the MQTT and REST suites both poll to get a populated DeviceState.
 //
-// Thirty-five lines were byte-for-byte identical in test_mqtt and test_rest -- the whole fixture
-// block bar one doc comment that only test_mqtt carried -- including five literal bridge values
-// (id, RSSI, uptime, heap, firmware version). Those literals are what made it worth extracting
-// rather than tolerating: the two suites assert on the SAME payload builders reading the SAME
-// BridgeInfo, so the day one copy's uptime or version drifted, one suite would have started
-// describing a bridge the other did not, with nothing to say which was right.
+// The two suites assert on the SAME payload builders reading the SAME BridgeInfo, so one shared
+// set of bridge values (id, RSSI, uptime, heap, firmware version) keeps them describing the
+// same bridge.
 //
 // The fake clock lives here too, because Rig::poll() feeds it to DeviceContext. It keeps the
-// name `g_now` deliberately: the two suites reference it about ninety times between them, and
-// renaming those to gain a shared declaration would have been churn rather than cleanup. Pull it
-// in with `using heliograph::test::g_now;` and every existing call site still reads the same.
+// name `g_now` so the suites' many call sites stay unchanged; pull it in with
+// `using heliograph::test::g_now;`.
 
 #pragma once
 

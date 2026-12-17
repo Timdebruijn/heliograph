@@ -36,10 +36,9 @@ static Configuration provisionedConfig() {
     return c;
 }
 
-/// A full-section PATCH of the shape the settings form used to send when only the Modbus
-/// checkbox was cleared. Kept verbatim as a back-compat case rather than updated: the current
-/// form no longer sends admin_username unless it is typed, and always sends read_only_mode, so
-/// this body is now an OLD client's -- which is exactly what makes it worth still accepting.
+/// A full-section PATCH as an older settings form sent it when only the Modbus checkbox was
+/// cleared. Kept verbatim because old clients must still be accepted: the current form sends
+/// admin_username only when it is typed, and always sends read_only_mode.
 static void test_turning_modbus_off_leaves_mqtt_running_after_a_restart() {
     MemoryBackend      backend;
     ConfigurationStore store(backend);
@@ -259,11 +258,9 @@ static void collectKeyPaths(JsonVariantConst v, const std::string& prefix,
 /// per-caller tail. This asserts that the tail is the ONLY thing that differs: every key in one
 /// must appear in the other, except the credential keys listed here by name.
 ///
-/// It exists because the failure it guards is silent. Before the writers were merged, a setting
-/// added to serializeConfig and forgotten in serializeConfigForStorage produced a settings page
-/// that showed the field, accepted a change, reported success, and lost it on the next reboot --
-/// nothing threw and nothing logged. Merging the writers makes that mistake hard; this makes it
-/// impossible to land unnoticed, including if someone later adds a field to one tail instead of
+/// The failure it guards is silent: a setting added to the API document but not the stored one
+/// shows on the settings page, accepts a change, reports success, and is lost on the next
+/// reboot -- nothing throws and nothing logs. This catches a field added to one tail instead of
 /// to writeCommon().
 static void test_the_two_config_documents_differ_only_in_their_credentials() {
     const auto  c = provisionedConfig();
@@ -522,9 +519,8 @@ static void test_a_rollback_slot_that_does_not_fit_is_reported_not_fatal() {
     TEST_ASSERT_EQUAL_STRING("restored anyway", live.bridgeName.c_str());
 }
 
-/// A restore that is saved without its undo copy must not leave an older one behind. The slot
-/// then held the configuration from before the restore BEFORE this one: the answer said no undo
-/// was stored, and pressing undo went back two restores.
+/// A restore that is saved without its undo copy must not leave an older one behind: the answer
+/// says no undo was stored, so a leftover slot would make undo go back two restores.
 static void test_a_restore_saved_without_its_undo_copy_drops_the_older_one() {
     OneKeyRefused      backend;
     ConfigurationStore store(backend);
@@ -553,10 +549,9 @@ static void test_a_restore_saved_without_its_undo_copy_drops_the_older_one() {
     TEST_ASSERT_EQUAL_STRING("three", live.bridgeName.c_str());
 }
 
-/// A restore that is refused must leave the undo copy of the restore before it alone. The stash
-/// used to be its own call ahead of the save, so by the time the save said no, the undo point
-/// had already been replaced by a copy of what was running: undo then did nothing, and the
-/// configuration it should have gone back to was gone.
+/// A restore that is refused must leave the undo copy of the restore before it alone. Replacing
+/// the undo point before the save is known to succeed would leave a copy of what is running, so
+/// undo would do nothing and the configuration it should go back to would be gone.
 static void test_a_refused_restore_leaves_the_earlier_undo_copy_alone() {
     OneKeyRefused      backend;
     ConfigurationStore store(backend);
@@ -584,7 +579,7 @@ static void test_a_refused_restore_leaves_the_earlier_undo_copy_alone() {
     TEST_ASSERT_EQUAL_STRING(undoToOne.c_str(), backend.raw(kStorageKeyRollback).c_str());
     TEST_ASSERT_EQUAL_STRING(liveTwo.c_str(), backend.raw(kStorageKeyConfig).c_str());
 
-    // Refused by the flash, after the stash went in: the stash is taken back out.
+    // Refused by the flash, after the stash went in: the earlier undo copy is put back.
     auto three       = provisionedConfig();
     three.bridgeName = "three";
     backend.refused  = kStorageKeyConfig;
@@ -685,10 +680,9 @@ static void test_a_newer_version_is_refused_not_guessed_at() {
     TEST_ASSERT_EQUAL_STRING("untouched", c.bridgeName.c_str());
 }
 
-// The rollback-safety complement: a FutureVersion config must not cost
-// the device its network identity. After a rollback the OLDER binary reads a NEWER config;
-// refusing the whole document put the device in the setup AP at exactly the moment the
-// rollback safety net fired -- worse off than before the update. Credentials (WiFi + admin)
+// A FutureVersion config must not cost the device its network identity. After a rollback the
+// OLDER binary reads a NEWER config; refusing the whole document would put the device in the
+// setup AP at exactly the moment the rollback safety net fired. Credentials (WiFi + admin)
 // have been stable since version 1 and are salvaged (with the hostname and static address, see
 // the tests below); feature settings stay at defaults.
 static void test_a_newer_version_still_keeps_the_network_identity() {
@@ -768,22 +762,15 @@ static void test_the_stored_blob_fits_nvs_comfortably() {
     TEST_ASSERT_TRUE(serializeConfigForStorage(c, blob));
     TEST_ASSERT_TRUE(blob.size() < kMaxStoredConfigBytes);
 
-    // The property that actually matters: even everything-at-maximum leaves most of the entry
-    // free, so the next field to be added is not a cliff. Measured 1822 of 3900 when static
-    // addressing was added; the assertion was half the cap, so it had room to drift and
-    // still failed before anything was at risk. It tripped at 1972 when
-    // control.inverter_writes_enabled was added (1928 before it, +44, most of it the JSON
-    // nesting): raised to 2100, deliberately and with the numbers written down, like the
-    // typical-blob canary below. That gives up "most of the entry free" -- 2100 leaves 46% --
-    // so the next trip is the moment to look at the blob's shape rather than raise it again.
+    // The property that actually matters: even everything-at-maximum leaves a good part of the
+    // entry free, so the next field to be added is not a cliff. 2100 of 3900 leaves 46%, so
+    // the next trip is the moment to look at the blob's shape rather than raise it again.
     TEST_ASSERT_TRUE_MESSAGE(blob.size() < 2100, std::to_string(blob.size()).c_str());
 
     std::string typical;
     TEST_ASSERT_TRUE(serializeConfigForStorage(provisionedConfig(), typical));
-    // A canary, not a limit. Moved from 1000 to 1200 when the five addressing fields were added
-    // -- they are emitted empty on a DHCP bridge, which costs ~55 bytes and took a typical blob
-    // from 983 to 1038. Raised deliberately and with the numbers written down, because a
-    // threshold quietly nudged whenever it trips stops being evidence of anything.
+    // A canary, not a limit. Raise it deliberately, with the numbers written down: a threshold
+    // quietly nudged whenever it trips stops being evidence of anything.
     TEST_ASSERT_TRUE_MESSAGE(typical.size() < 1200, std::to_string(typical.size()).c_str());
 }
 
@@ -839,11 +826,9 @@ static Configuration staticConfig() {
 /// is the point — it needs no per-field maintenance, so it keeps working for fields nobody has
 /// thought of yet.
 ///
-/// Written because exactly this went wrong while adding static addressing: the five new keys
-/// were added to writeCommon and forgotten in deserializeConfigFromStorage, so a bridge would
-/// have saved its static address and come back on DHCP after a reboot. The writer-vs-writer
-/// drift check could not see it — it compares the two documents to each other, and both were
-/// correct. Nothing else in the suite covered the return trip in full.
+/// A key added to writeCommon and forgotten in deserializeConfigFromStorage would, for example,
+/// save a static address and come back on DHCP after a reboot. The writer-vs-writer drift check
+/// cannot see that: it compares the two documents to each other, and both are correct.
 static void test_everything_the_writer_emits_the_reader_takes_back() {
     auto c = staticConfig();
     c.additionalDevices.push_back([] {
@@ -970,9 +955,9 @@ static void test_a_gateway_on_the_network_or_broadcast_address_is_refused() {
     }
 }
 
-/// THE quiet one. With no DNS the stack resolves nothing: the bridge boots, answers on its
-/// address, looks healthy -- and never syncs its clock, because pool.ntp.org is a name. Nothing
-/// throws. This is the only moment anyone is looking.
+/// With no DNS the stack resolves nothing: the bridge boots, answers on its address, looks
+/// healthy -- and never syncs its clock, because pool.ntp.org is a name. Nothing throws, so the
+/// PATCH is the only moment anyone is looking.
 static void test_a_static_address_with_no_dns_is_refused_while_a_name_is_configured() {
     ConfigError e;
 
@@ -1014,10 +999,10 @@ static void test_no_dns_is_fine_when_nothing_is_configured_by_name() {
     TEST_ASSERT_TRUE_MESSAGE(validate(c, e), e.field.c_str());
 }
 
-/// The other quiet one, found reviewing the first. ntp.use_dhcp means "take the server from the
-/// DHCP lease" -- and a static address has no lease. Index 0 is never filled, and with an empty
-/// ntp.server index 1 is never set either, so NTP runs with no server at all: the clock never
-/// syncs and every log line stays stamped from uptime. The DHCP path may leave the server empty
+/// ntp.use_dhcp means "take the server from the DHCP lease" -- and a static address has no
+/// lease. Index 0 is never filled, and with an empty ntp.server index 1 is never set either, so
+/// NTP runs with no server at all: the clock never syncs and every log line stays stamped from
+/// uptime. The DHCP path may leave the server empty
 /// because the lease covers it; that reasoning does not survive a static address.
 static void test_a_static_address_needs_an_ntp_server_even_with_use_dhcp_on() {
     auto c        = staticConfig();
@@ -1118,8 +1103,8 @@ static void test_a_few_failures_keep_trying_rather_than_open_a_portal() {
 }
 
 static void test_enough_failures_open_the_portal() {
-    // With no reset button on this board, this is the only way out of a wrong password
-    // short of reflashing over USB.
+    // The only way out of a wrong password that keeps the rest of the settings: the BOOT-hold
+    // factory reset wipes everything, and a plain reset button only reboots.
     const ProvisioningPolicy p;
     TEST_ASSERT_EQUAL(ProvisioningState::PortalAfterFailures,
                       decideState(p, true, false, p.failuresBeforePortal));
@@ -1176,11 +1161,9 @@ static void test_non_firmware_is_rejected() {
     TEST_ASSERT_FALSE(looksLikeFirmware(html, 0));
 }
 
-// The whole point of the override: it has to survive the restart. Discovery runs, reports the
-// profile the device answered at, the wizard saves it -- and then the bridge reboots. If NVS
-// does not carry it, setup() configures the driver's own first profile and the inverter that
-// was just positively identified goes quiet, with the wizard's own screenshot showing the
-// right numbers.
+// The override has to survive the restart. Discovery reports the profile the device answered
+// at and the wizard saves it; if NVS does not carry it, setup() configures the driver's own
+// first profile and the inverter that was just positively identified goes quiet.
 static void test_a_serial_override_survives_a_restart() {
     MemoryBackend      backend;
     ConfigurationStore store(backend);
@@ -1274,11 +1257,10 @@ static void test_a_nameless_stored_device_is_dropped_not_fatal() {
 
 // Config version 2: the table-driven Modbus driver's id stopped naming one vendor.
 //
-// Without this migration a bridge that had been polling inverters for months would come up with
-// a stored driver id matching no compiled-in driver -- no inverter at all, and nothing on the
-// dashboard to say why. Both places an id is stored have to move, which is the half of this that
-// is easy to miss: migrating only the primary driver leaves a three-inverter bus reporting one
-// inverter, and a dashboard that still shows data looks like a working bridge.
+// Without this migration a stored driver id would match no compiled-in driver: no inverter at
+// all, and nothing on the dashboard to say why. Both places an id is stored have to move:
+// migrating only the primary driver leaves a three-inverter bus reporting one inverter, and a
+// dashboard that still shows data looks like a working bridge.
 static void test_the_renamed_profile_driver_id_is_migrated_everywhere() {
     MemoryBackend      backend;
     ConfigurationStore store(backend);
@@ -1301,14 +1283,14 @@ static void test_the_renamed_profile_driver_id_is_migrated_everywhere() {
     TEST_ASSERT_EQUAL_STRING("mic_tl_x", loaded.driver.options.at("profile").c_str());
 }
 
-// Which device ids were announced to the broker is the one fact nothing else survives a reboot
-// knowing -- and without it a removed device's retained Home Assistant entities can never be
-// cleared. Kept out of Configuration on purpose: it is not a user setting, must not appear in
-// GET /config, and must not take part in the reboot-required diff.
+/// Which device ids were announced to the broker is the one fact nothing else survives a reboot
+/// knowing -- without it a removed device's retained Home Assistant entities can never be
+/// cleared. Kept out of Configuration on purpose: it is not a user setting, must not appear in
+/// GET /config, and must not take part in the reboot-required diff.
+///
 /// The prefixes are recorded WITH the ids, because every topic MqttOutput builds comes from the
 /// current configuration: once base_topic or discovery_prefix changes there is nothing left that
-/// knows where the previous tree was. Recording it after the fact is impossible, which is why
-/// this lands before anything that uses it.
+/// knows where the previous tree was.
 static void test_the_announcement_records_the_tree_it_went_to() {
     MemoryBackend      backend;
     ConfigurationStore store(backend);
@@ -1382,9 +1364,9 @@ static void test_announced_devices_round_trip_and_start_empty() {
     TEST_ASSERT_TRUE(store.announcement().devices.empty());
 }
 
-// The key first shipped as a plain array of ids. Reading one back as non-primary is not a
-// courtesy: it is what those entries meant, so a bridge flashed with a build from between the
-// two shapes still clears its per-device topics instead of starting from nothing.
+// The key used to hold a plain array of ids. Reading one back as non-primary is not a
+// courtesy: it is what those entries meant, so a bridge upgraded across the change still clears
+// its per-device topics instead of starting from nothing.
 static void test_announced_bookkeeping_reads_the_flat_id_list() {
     MemoryBackend      backend;
     ConfigurationStore store(backend);
@@ -1582,10 +1564,10 @@ static void test_boot_is_confirmed_only_when_networked_and_settled() {
     TEST_ASSERT_TRUE(shouldConfirmHealthyBoot(true, kHealthyBootThresholdMs + 120000, false, false));
 }
 
-// The bounded offline fallback: a healthy image behind a long router
-// outage must not be silently rolled back by the next power blip. It confirms without WiFi
-// once it has BOTH been up for the long threshold AND proven it does its actual job (a
-// successful inverter poll). Either alone is not enough.
+// The bounded offline fallback: a healthy image behind a long router outage must not be
+// silently rolled back by the next power blip. It confirms without WiFi once it has BOTH been
+// up for the long threshold AND proven it does its actual job (a successful inverter poll).
+// Either alone is not enough.
 static void test_a_working_bridge_confirms_eventually_even_without_wifi() {
     using ota::kHealthyBootThresholdMs;
     using ota::kOfflineConfirmThresholdMs;
@@ -1644,9 +1626,9 @@ static void test_a_stored_short_admin_password_still_loads() {
     TEST_ASSERT_EQUAL_STRING("broker.lan", loaded.mqtt.host.c_str());
 }
 
-// A rollback used to bring a static-IP bridge back on a DHCP lease: an address nobody is looking
-// at, with the bookmark, the reverse proxy and the Home Assistant integration all pointing at
-// the old one. The static address is identity too, and salvaged like the rest of it.
+// A rollback must not bring a static-IP bridge back on a DHCP lease: bookmarks, the reverse
+// proxy and the Home Assistant integration all point at the old address. The static address is
+// identity too, and salvaged like the rest of it.
 static void test_a_rollback_keeps_a_static_address() {
     MemoryBackend      backend;
     ConfigurationStore store(backend);

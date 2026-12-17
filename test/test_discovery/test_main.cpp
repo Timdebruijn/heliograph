@@ -31,16 +31,13 @@ public:
         std::string model      = "Model-1";
         /// Second and later probes report this serial instead, simulating an unstable match.
         std::string serialOnRepeat;
-        /// The same, for the model. probesAgree() compares serial AND model, and only the
-        /// serial half was ever varied -- so dropping the model comparison changed nothing.
+        /// The same, for the model: probesAgree() compares serial AND model.
         std::string modelOnRepeat;
         bool        writeAttempted = false;
         /// Non-zero: begin() reconfigures the line to this, as every real driver does.
         uint32_t    begunAtBaud = 0;
         /// Non-zero: probe() only answers when `bus` is actually at this rate. `bus` is the
-        /// test's own MockTransport -- the base Transport exposes no way to read back the
-        /// configured line settings, and adding one just for a test would be the tail wagging
-        /// the dog.
+        /// test's own MockTransport; the base Transport cannot read back its line settings.
         uint32_t             respondsOnlyAtBaud = 0;
         const MockTransport* bus                = nullptr;
     };
@@ -51,7 +48,6 @@ public:
 
     // Real drivers configure the UART here, from their own first recommended profile, because a
     // driver started straight from config must not depend on a discovery run having done it.
-    // Modelled so the profile sweep is tested against the behaviour it actually has to survive.
     bool begin(Transport& t) override {
         if (script_->begunAtBaud != 0) {
             SerialProfile own;
@@ -119,22 +115,20 @@ static void addDriver(DriverRegistry& r, const DriverDescriptor& d, FakeDriver::
 
 // --- a bus with several devices on it --------------------------------------------------------
 //
-// Discovery created every candidate driver with no options, so every Modbus driver probed at
-// its declared default unit id and nothing else. On a chain of identical inverters the wizard's
-// answer to "which inverters are on this bus" was "there is one at address 1".
+// Probing every driver with no options would find only the device at its default unit id. On a
+// chain of identical inverters the sweep has to answer "which inverters are on this bus".
 
 /// A bus where devices sit at fixed addresses. The driver is built with the options the engine
 /// probed with, so a probe only answers when something is actually at that address.
 struct AddressBus {
     std::vector<std::string> occupied;
-    /// Every address probed, in order. The cost of a sweep is a property worth pinning: this
-    /// runs on a live RS485 bus with the poll loop stopped.
+    /// Every address probed, in order. The cost of a sweep matters: it runs on a live RS485 bus
+    /// with the poll loop stopped.
     std::vector<std::string> probed;
     /// Same serial at every address, for the one-device-two-addresses case.
     bool sharedSerial = false;
     /// No serial at all, which several protocols genuinely cannot report. Two silent-serial
-    /// units are two units, and mergeDuplicateSerials() has a guard saying so that no fixture
-    /// ever reached.
+    /// units are two units.
     bool emptySerial = false;
 };
 
@@ -191,9 +185,8 @@ static DriverDescriptor addressedDesc(const std::string& id, const std::string& 
 static void addAddressedDriver(DriverRegistry& r, const DriverDescriptor& d, AddressBus* bus) {
     r.registerDriver(d, [d, bus](Transport&,
                                  const DriverOptions& options) -> std::unique_ptr<InverterDriver> {
-        // Falls back to the declared default exactly as every real driver's optionsFrom() does.
-        // Without that, "probed with no options" would look like "probed at no address", and
-        // the quick-mode test below would be asserting the fake rather than the engine.
+        // Falls back to the declared default as the real drivers do, so "probed with no options"
+        // still probes at the default address.
         return std::make_unique<AddressedDriver>(d, bus, d.optionOr(options, "unit_id"));
     });
 }
@@ -221,13 +214,12 @@ static void test_extended_discovery_finds_devices_at_other_addresses() {
     TEST_ASSERT_EQUAL_STRING("1", out.selectedOptions.at("unit_id").c_str());
 }
 
-// Quick mode is the one that runs by default and on a bus that may already be in service.
-// Its cost must not change: one probe per driver, at the driver's own default.
+// Quick mode runs by default, on a bus that may already be in service: one probe per driver,
+// at the driver's own default.
 //
-// And it must carry NO options. Passing the driver's default looks equivalent -- same value,
-// same probe -- but the wizard prefers a discovered address over the stored configuration, so a
-// quick candidate claiming an address it never discovered would propose the default to a bridge
-// configured at unit id 7.
+// And it must carry NO options. Passing the driver's default looks equivalent, but the wizard
+// prefers a discovered address over the stored configuration, so a quick candidate claiming an
+// address it never discovered would propose the default to a bridge configured at unit id 7.
 static void test_quick_discovery_probes_the_default_address_and_claims_nothing() {
     DriverRegistry reg;
     MockTransport  t;
@@ -248,9 +240,8 @@ static void test_quick_discovery_probes_the_default_address_and_claims_nothing()
     TEST_ASSERT_TRUE(out.sweptAddresses.empty());
 }
 
-// The driver's own default is always tried, whatever the sweep set says. SolaX registers at 10,
-// which is outside 1..8 -- a wizard that stopped finding the device it used to find would be a
-// regression dressed as a feature.
+// The driver's own default is always tried, whatever the sweep set says: a default of 10 lies
+// outside the swept 1..8 and must still be found.
 static void test_the_drivers_own_default_is_probed_even_outside_the_sweep() {
     DriverRegistry reg;
     MockTransport  t;
@@ -266,8 +257,8 @@ static void test_the_drivers_own_default_is_probed_even_outside_the_sweep() {
     TEST_ASSERT_EQUAL_STRING("10", bus.probed[0].c_str());  // its own default first
 }
 
-// The option bounds are the protocol's. Probing outside them is transactions the driver would
-// refuse anyway, on someone's live bus.
+// The option bounds are the protocol's; probing outside them is a transaction the driver would
+// refuse anyway.
 static void test_the_sweep_stays_inside_the_declared_bounds() {
     DriverRegistry reg;
     MockTransport  t;
@@ -282,8 +273,7 @@ static void test_the_sweep_stays_inside_the_declared_bounds() {
     TEST_ASSERT_EQUAL_STRING("3", bus.probed.back().c_str());
 }
 
-// A protocol that addresses devices itself has nothing to sweep, and must not be probed eight
-// times to establish that.
+// A protocol that addresses devices itself has nothing to sweep.
 static void test_a_driver_without_an_address_option_is_probed_once() {
     DriverRegistry     reg;
     MockTransport      t;
@@ -300,8 +290,7 @@ static void test_a_driver_without_an_address_option_is_probed_once() {
 }
 
 // The margin rule guards against ambiguity about which PROTOCOL a device speaks. Three
-// inverters of the same make are not ambiguous -- and reading them as "too close to call" would
-// have made the sweep defeat auto-selection on exactly the bus it was built for.
+// inverters of the same make are not ambiguous, and must not read as "too close to call".
 static void test_identical_inverters_do_not_block_auto_selection() {
     DriverRegistry reg;
     MockTransport  t;
@@ -342,10 +331,9 @@ static void test_one_device_answering_at_two_addresses_is_reported_once() {
 }
 
 // Two units left on one address answer together and their replies collide into a bad checksum.
-// The probe reports that as "did not respond" -- deliberately, so garbage at the wrong baud rate
-// cannot abort the profile sweep -- and it used to be discarded with the failed probe. It is the
-// one fault a sweep can name that nothing else can, and it is the likeliest mistake on a chain
-// of identical inverters.
+// The probe reports that as "did not respond", so garbage at the wrong baud rate cannot abort
+// the profile sweep, but the traffic is kept: it is the one fault a sweep can name that nothing
+// else can, and the likeliest mistake on a chain of identical inverters.
 class NoisyDriver : public InverterDriver {
 public:
     NoisyDriver(DriverDescriptor d, std::string address)
@@ -417,8 +405,8 @@ static void test_traffic_without_an_identification_is_not_reported_as_bad_wiring
 }
 
 // One bus, one set of line settings. Once something answers at a profile, the driver's other
-// baud rates are silence by construction -- and at eight addresses each, trying them anyway is
-// the difference between a slow sweep and an unusable one. Nothing pinned this.
+// baud rates are silence by construction, and at eight addresses each, trying them anyway makes
+// the sweep unusably slow.
 static void test_the_remaining_profiles_are_not_swept_once_one_answers() {
     DriverRegistry reg;
     MockTransport  t;
@@ -438,8 +426,7 @@ static void test_the_remaining_profiles_are_not_swept_once_one_answers() {
 }
 
 // The driver's default is probed first and is not necessarily the lowest address, so keeping
-// "the first one probed" would report a device at the higher of the two while claiming the
-// lower. Only reachable for a driver whose default sits above the sweep range.
+// "the first one probed" would report the higher address of the two.
 static void test_a_duplicate_is_kept_at_the_lowest_address_not_the_first_probed() {
     DriverRegistry reg;
     MockTransport  t;
@@ -456,7 +443,7 @@ static void test_a_duplicate_is_kept_at_the_lowest_address_not_the_first_probed(
 }
 
 // A driver naming an option that is not numeric, or not declared at all, has nothing a sweep
-// can use. Probing it over 1..8 is eight transactions the driver would refuse.
+// can use.
 static void test_an_unsweepable_address_option_is_not_swept() {
     DriverRegistry reg;
     MockTransport  t;
@@ -477,8 +464,8 @@ static void test_an_unsweepable_address_option_is_not_swept() {
     TEST_ASSERT_EQUAL_size_t(2, bus.probed.size());  // one probe each, not nine
 }
 
-// The watchdog reason for the callback: an extended sweep is dozens of response timeouts inside
-// one rs485Task iteration, and the task watchdog does not care that the delay is legitimate.
+// The callback exists for the task watchdog: an extended sweep is dozens of response timeouts
+// inside one rs485Task iteration.
 static void test_every_probe_ticks_the_caller() {
     DriverRegistry reg;
     MockTransport  t;
@@ -512,7 +499,7 @@ static void test_single_convincing_match_is_auto_selected() {
 }
 
 static void test_clear_winner_over_a_weak_match_is_auto_selected() {
-    // The example from the brief: 97 vs 35 is not a close call.
+    // 97 vs 35 is not a close call.
     DriverRegistry     reg;
     MockTransport      t;
     FakeDriver::Script strong;
@@ -536,8 +523,8 @@ static void test_clear_winner_over_a_weak_match_is_auto_selected() {
 // --- when not to decide ---------------------------------------------------------------------
 
 static void test_two_close_candidates_are_never_auto_selected() {
-    // The other example from the brief: Growatt MIC 82 vs MIN 78. Guessing here means
-    // silently reading the wrong register map, which looks like plausible data.
+    // 82 vs 78 is a close call. Guessing here means silently reading the wrong register map,
+    // which looks like plausible data.
     DriverRegistry     reg;
     MockTransport      t;
     FakeDriver::Script a;
@@ -587,21 +574,9 @@ static void test_threshold_is_configurable() {
     TEST_ASSERT_TRUE(e.run(DiscoveryMode::Quick, c).autoSelected);
 }
 
-// probesAgree() compares responded, serial AND model. Only the serial half was ever varied by
-// a fixture, so deleting the model comparison left the suite green: a device naming a different
-// model on the second ask would have been called consistent and auto-selected.
-// Two descriptor guards that nothing reached. Both defend the wizard against a MALFORMED
-// driver declaration rather than against a misbehaving device, so no fixture built to describe
-// a device ever produced one -- which is precisely why they went unverified.
-
-// A numeric address option with no default cannot be swept: probesFor() puts the driver's own
-// default first and always includes it, so an empty one would sweep an address the driver never
-// declared. Removing the defaultValue requirement left the suite green.
-// The mirror image of the one-device-two-addresses case. mergeDuplicateSerials() folds
-// candidates that share a serial, and skips any candidate whose serial is EMPTY -- because
-// nothing can be matched on, so two silent units are two units. No fixture ever had two
-// responding candidates without a serial, so deleting that guard went unnoticed: it would have
-// collapsed two genuinely distinct inverters into one, and the owner would configure half a bus.
+// The mirror image of the one-device-two-addresses case. mergeDuplicateSerials() skips any
+// candidate whose serial is EMPTY: nothing can be matched on, so two silent units are two
+// units. Folding them would collapse two distinct inverters into one.
 static void test_two_devices_without_serial_numbers_are_not_folded_into_one() {
     DriverRegistry reg;
     MockTransport  t;
@@ -616,23 +591,24 @@ static void test_two_devices_without_serial_numbers_are_not_folded_into_one() {
     TEST_ASSERT_EQUAL_size_t(2, out.candidates.size());
 }
 
+// A numeric address option with no default cannot be swept: addressesFor() puts the driver's
+// own default first and always includes it, so an empty one would sweep an address the driver
+// never declared.
 static void test_an_address_option_without_a_default_is_not_sweepable() {
     TEST_ASSERT_TRUE(addressedDesc("ok", "1").hasSweepableAddress());
     TEST_ASSERT_FALSE_MESSAGE(addressedDesc("no-default", "").hasSweepableAddress(),
                               "a numeric address option with no default cannot anchor a sweep");
 }
 
-// A default outside the option's OWN declared bounds. The guard's comment names the failure
-// exactly: such a value "would be probed, reported, offered by the wizard, and then refused by
-// the PATCH gate: a dead end". No driver in the suite declared one, so the bounds check was
-// validated by nothing.
+// A default outside the option's OWN declared bounds would be probed, reported, offered by the
+// wizard, and then refused by the PATCH gate: a dead end.
 static void test_a_default_outside_its_own_bounds_is_refused_rather_than_offered() {
     const DriverDescriptor inRange = addressedDesc("sane", "5", 1, 8);
     long                   out     = 0;
     TEST_ASSERT_TRUE(inRange.numericOption({}, "unit_id", out));
     TEST_ASSERT_EQUAL_INT32(5, out);
 
-    // 10 is SolaX's real default and outside a 1..8 declaration -- the shape this guards.
+    // 10 lies outside a 1..8 declaration -- the shape this guards.
     const DriverDescriptor contradictory = addressedDesc("contradictory", "10", 1, 8);
     out = 0;
     TEST_ASSERT_FALSE_MESSAGE(contradictory.numericOption({}, "unit_id", out),
@@ -658,10 +634,9 @@ static void test_a_device_that_names_a_different_model_on_the_second_ask_is_inco
     TEST_ASSERT_FALSE(out.autoSelected);
 }
 
-// The consistency veto sits AFTER the confidence threshold, and the existing test scores 100 --
-// halved to 50, already below the threshold of 80. So the threshold did the blocking and the
-// veto itself was never exercised: removing it changed nothing. A score that survives halving
-// is what puts the veto on its own.
+// The consistency veto sits AFTER the confidence threshold. A score of 100 halves to 50 and is
+// blocked by the threshold anyway, so this one starts high enough to survive halving and put
+// the veto on its own.
 static void test_the_consistency_veto_blocks_on_its_own_not_only_via_the_threshold() {
     DriverRegistry     reg;
     MockTransport      t;
@@ -678,8 +653,8 @@ static void test_the_consistency_veto_blocks_on_its_own_not_only_via_the_thresho
     TEST_ASSERT_FALSE_MESSAGE(out.autoSelected, "an inconsistent probe must not be selected");
     TEST_ASSERT_TRUE(out.reason.find("disagreed") != std::string::npos);
 
-    // The same candidate WITH the veto disabled is selected -- which is what proves the veto
-    // did the blocking, and not the threshold or the margin.
+    // With the veto disabled the same candidate is selected, which proves the veto did the
+    // blocking and not the threshold or the margin.
     DriverRegistry     reg2;
     MockTransport      t2;
     FakeDriver::Script s2 = s;
@@ -691,9 +666,8 @@ static void test_the_consistency_veto_blocks_on_its_own_not_only_via_the_thresho
 }
 
 // mergeDuplicateSerials() folds two candidates together only when the DRIVER ID matches as well
-// as the serial. No fixture ever had two different drivers reporting the same serial, so
-// dropping the id comparison went unnoticed -- and it would have silently deleted one of two
-// genuinely different protocol candidates, which is exactly the disambiguation the user needs.
+// as the serial. Two different drivers reporting one serial are two protocol candidates, and
+// the user needs both to disambiguate.
 static void test_two_different_drivers_reporting_one_serial_stay_two_candidates() {
     DriverRegistry     reg;
     MockTransport      t;
@@ -820,12 +794,9 @@ static void test_drivers_are_skipped_on_an_unsupported_transport() {
     TEST_ASSERT_EQUAL_size_t(0, e.run(DiscoveryMode::Quick).candidates.size());
 }
 
-// The sweep has to survive begin() reconfiguring the line. Every real driver does that, on
-// purpose: a driver started straight from config must not depend on a discovery run having set
-// up the UART, which was a real bug once. But it silently undid the sweep -- the engine set the
-// profile, begin() put it straight back to the driver's own default, and every iteration probed
-// at the same rate. A device shipped at the family's other baud rate simply could not be found,
-// and the failure looked exactly like bad wiring.
+// The sweep has to survive begin() reconfiguring the line, which every real driver does. The
+// engine re-applies the profile after begin(); without that, every iteration probes at the
+// driver's own default rate and a device at the family's other baud rate looks like bad wiring.
 static void test_a_device_on_the_second_profile_is_still_found() {
     DriverRegistry     reg;
     MockTransport      t;

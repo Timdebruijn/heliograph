@@ -162,8 +162,7 @@ static void test_a_null_line_is_ignored() {
 // A hex dump of nothing is the empty dump, not whatever was on the stack. Rs485Transport::write
 // hands traceHex the byte count it actually wrote, which is 0 when the UART write fails -- so
 // the one caller that does not pre-check for emptiness is also the one that reaches it on a
-// fault. The buffer used to be filled only by the formatting loop, which at len == 0 never
-// runs.
+// fault. The formatting loop does not run at len == 0, so the buffer must start initialised.
 static void test_trace_hex_of_zero_bytes_prints_no_bytes() {
     const auto previous = heliograph::log::level();
     heliograph::log::setLevel(heliograph::LogLevel::Trace);

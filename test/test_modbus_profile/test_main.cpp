@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
-// Profile-driven Modbus driver: pure register->canonical decoding, and the poll path against a
-// scripted SPH. The register map itself is unvalidated hardware-wise; these tests pin the
-// DECODING (scaling, 16/32-bit, sign, undeclared-when-unread) so a wrong value on the bench
-// means a wrong table row, not a wrong decoder.
+// Profile-driven Modbus driver: pure register->canonical decoding, per-profile frame decodes,
+// the poll path against a scripted device, the write path and the TRACE register dump. The
+// register maps are unvalidated on hardware; these tests pin the DECODING (scaling, 16/32-bit,
+// sign, undeclared-when-unread) so a wrong value on the bench means a wrong table row, not a
+// wrong decoder.
 
 #include <unity.h>
 
@@ -36,8 +37,8 @@ static void setReg(BlockData& b, uint16_t addr, uint16_t value) {
 }
 
 // --- [status_register] ---------------------------------------------------------------------
-// The table is a tester's three-phase hybrid, as they wrote it out. A profile copy with the
-// register pointed into one hand-built block, so the decode is tested apart from any real map.
+// A status table of its own, attached to a copy of the Deye profile by profileWithStatus(), so
+// the decode is tested apart from any real map.
 constexpr EnumOption kTestStatusNames[] = {
     {0, "Standby"}, {1, "Self-check"}, {2, "Normal"}, {3, "Alarm"}, {4, "Fault"},
 };
@@ -154,9 +155,7 @@ static void test_pv_power_is_an_unsigned_32bit_pair() {
 }
 
 // A biased register: the device stores temperature offset so it never goes negative on the wire,
-// reporting 1000 for 0 degrees. Without an offset the choice was publishing 100 C or publishing
-// no temperature at all, and temperature is not an optional channel -- it is the one that says
-// an inverter is derating in a hot loft.
+// reporting 1000 for 0 degrees. The offset recovers it; without one the reading would be 100 C.
 static void test_a_biased_register_decodes_through_its_offset() {
     static const RegBlock kBlock[] = {{RegSpace::Input, 0, 8}};
     static const RegisterMapping kMappings[] = {
@@ -195,9 +194,7 @@ static void test_a_biased_register_decodes_through_its_offset() {
 }
 
 // A negative scale negates, which is how a device reporting the opposite sign convention to ours
-// is corrected in data rather than in C++. Pinned because the docs claimed for a while that this
-// was impossible while the decoder had always allowed it -- so the capability was real and
-// undocumented, which is the state in which somebody eventually "fixes" it by adding an abs().
+// is corrected in data rather than in C++.
 static void test_a_negative_scale_negates_the_reading() {
     static const RegBlock kBlock[] = {{RegSpace::Input, 0, 8}};
     static const RegisterMapping kMappings[] = {
@@ -231,7 +228,7 @@ static void test_a_negative_scale_negates_the_reading() {
 // A 32-bit value whose LOW word sits at the lower address. Nearly every Modbus inverter is the
 // other way round, which is why high-word-first is the default -- but a vendor datasheet that
 // specifies this order for a register it also recommends using is not something to decline to
-// read. Getting it backwards is not a rounding error: the pair below decodes as ~34 MW.
+// read. Getting it backwards is not a rounding error: the pair below decodes as ~131 MW.
 static void test_a_low_word_first_pair_decodes_the_other_way_round() {
     static const RegBlock kBlock[] = {{RegSpace::Input, 0, 8}};
     static const RegisterMapping kLowFirst[] = {
@@ -267,7 +264,7 @@ static void test_a_low_word_first_pair_decodes_the_other_way_round() {
 
 // Sign extension has to happen AFTER the words are put in the right order, or a negative value
 // reassembles as a large positive one -- and on a battery register that is the difference
-// between "charging at 2 kW" and "discharging at 4.29 gigawatts".
+// between "discharging at 2 kW" and "charging at 4.29 gigawatts".
 static void test_a_low_word_first_pair_still_sign_extends() {
     static const RegBlock kBlock[] = {{RegSpace::Input, 0, 8}};
     static const RegisterMapping kMappings[] = {
@@ -490,10 +487,9 @@ static heliograph::test::Responder alwaysException() {
 }
 
 // Present, correctly addressed, refusing every range this profile asks for: a wrong profile or
-// unit id, not a wire fault. This used to report InvalidFrame, which pointed the field
-// diagnosis at the cabling and contradicted the bus counters -- an exception rightly moves
-// none of them, so the poll failed every ten seconds while all three RS485 counters read zero.
-// SunSpec has always called this NotRegistered; the two Modbus drivers now agree.
+// unit id, not a wire fault. InvalidFrame would point the diagnosis at the cabling while all
+// three RS485 counters read zero, since an exception rightly moves none of them. The SunSpec
+// driver reports the same case as NotRegistered.
 static void test_all_blocks_refused_is_not_registered() {
     MockTransport transport;
     transport.setResponder(alwaysException());
@@ -562,10 +558,8 @@ static void test_a_refused_block_outranks_a_timeout_in_the_outcome() {
 
 // A bus with a bad ground or missing termination shows up as CRC failures, and that is the one
 // symptom the alerting rules watch -- every night legitimately produces timeouts, so a rule
-// built on those would drown. Until this was fixed the codec folded CRC into a generic protocol
-// error and the driver reported InvalidFrame, making PollResult::ChecksumError structurally
-// unreachable on a Modbus bus: the counter existed, the metric existed, the alert existed, and
-// nothing could ever raise it.
+// built on those would drown. CRC must surface as ChecksumError and not fold into a generic
+// InvalidFrame, or the counter, the metric and the alert could never fire.
 static void test_a_corrupt_reply_is_reported_as_a_checksum_error() {
     MockTransport transport;
     transport.setResponder([](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
@@ -588,11 +582,10 @@ static void test_a_corrupt_reply_is_reported_as_a_checksum_error() {
     TEST_ASSERT_EQUAL(PollResult::ChecksumError, driver.poll(state));
 }
 
-// The degrading bus, which is the case the metric exists for and the one it used to miss
-// entirely. One block comes back corrupt, the other decodes; the poll therefore succeeds --
-// correctly, there IS usable data -- and for as long as the counter was derived from that
-// verdict the checksum metric stayed at zero. A third of the frames on the floor and the
-// dashboard said the wire was fine. The tally has to move on the transaction, not the poll.
+// The degrading bus, which is the case the metric exists for. One block comes back corrupt, the
+// other decodes, so the poll succeeds -- correctly, there IS usable data -- and a counter derived
+// from that verdict would stay at zero while frames are being lost. The tally has to move on the
+// transaction, not the poll.
 static void test_a_corrupt_block_is_counted_even_when_the_poll_succeeds() {
     MockTransport transport;
     transport.setResponder([](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
@@ -726,8 +719,7 @@ static void test_an_intact_reply_from_another_unit_is_not_a_checksum_error() {
 }
 
 static void test_a_sustained_noise_trickle_hits_the_transaction_deadline() {
-    // Same bound as the eversolar driver: a line that never completes a frame must not hold
-    // the bus indefinitely.
+    // A line that never completes a frame must not hold the bus indefinitely.
     MockTransport transport;
     transport.infiniteNoise = true;
     transport.msPerRead     = 100;
@@ -810,15 +802,13 @@ static void test_the_profile_registry_finds_sph_and_rejects_unknown_ids() {
 
 // --- MIC TL-X profile -----------------------------------------------------------------------
 
-// A second profile in the build is the moment the `profile` option stops being cosmetic: pick
-// the wrong one and you get another family's map applied to your inverter. The descriptor now
-// enumerates the ids so validateDriverOptions refuses a typo at configuration time, instead of
-// optionsFrom() silently falling back to SPH.
+// With more than one profile in the build the `profile` option is not cosmetic: pick the wrong
+// one and another family's map is applied to your inverter. The descriptor enumerates the ids so
+// validateDriverOptions refuses a typo at configuration time, instead of optionsFrom() silently
+// falling back to SPH.
 static void test_the_profile_option_enumerates_every_compiled_profile() {
-    // Deliberately no hardcoded count. This test pins that the option lists EVERY compiled
-    // profile, which is a relationship, not a number -- asserting "2" made adding a profile fail
-    // a test about the option list, which teaches the wrong lesson and invites bumping the
-    // literal without checking what it guards.
+    // Deliberately no hardcoded count: the option must list EVERY compiled profile, which is a
+    // relationship, not a number.
     TEST_ASSERT_TRUE(profileCount() >= 2);
 
     const auto& allowed = descriptor().options[1].allowedValues;
@@ -862,10 +852,9 @@ static void test_the_mic_profile_describes_a_single_phase_single_tracker_string_
 }
 
 // Which register generation a MIC populates is NOT settled: the vendor CSV marks the 3000
-// range "Use for TL-X and TL-XH", so it is not hybrid-only the way an earlier draft of the
-// profile claimed. The profile therefore PROBES 3000 while MAPPING nothing from it -- the
-// bring-up dump answers the question, and until it does, no published reading may come from
-// a range nobody has confirmed this device speaks.
+// range "Use for TL-X and TL-XH", so it is not hybrid-only. The profile therefore PROBES 3000
+// while MAPPING nothing from it -- the bring-up dump answers the question, and until it does,
+// no published reading may come from a range nobody has confirmed this device speaks.
 static void test_the_mic_profile_probes_3000_but_publishes_nothing_from_it() {
     const DeviceProfile* mic = findProfile("mic_tl_x");
     TEST_ASSERT_NOT_NULL(mic);
@@ -1071,12 +1060,6 @@ const WriteMapping kUnverifiedWrites[] = {
 
 }  // namespace
 
-// THE GATE THAT MATTERS MOST, and the one nothing was checking.
-//
-// A test existed asserting that the shipped row carries verified = false -- but that is a fact
-// about the DATA. Nothing asserted the driver acts on it, so deleting the check in writeFor()
-// left every test green while unverified research became a live control surface on somebody's
-// inverter. Found by mutation-testing this change, not by reading it.
 // --- the Deye/Sunsynk single-phase hybrid profile ------------------------------------------
 
 namespace {
@@ -1883,7 +1866,7 @@ static void test_the_mic_and_min_profiles_share_a_layout_and_differ_in_strings()
 
 // --- Deye three-phase LV, one battery and two -----------------------------------------------
 //
-// Two profiles for one family (#242): the dual variant is the plain map plus each battery input.
+// Two profiles for one family: the dual variant is the plain map plus each battery input.
 // Nothing ties them together except this test. A row fixed in one and not the other would make
 // the same inverter read differently depending on how many batteries its owner declared.
 static void test_the_dual_battery_deye_map_is_the_single_one_plus_ports() {
@@ -1956,7 +1939,7 @@ static void test_the_dual_deye_map_flips_battery_signs_and_splits_the_inputs() {
     const double net = m.find(measurement_id::kBatteryPort1Current)->value +
                        m.find(measurement_id::kBatteryPort2Current)->value;
     TEST_ASSERT_TRUE(net > 0.0);
-    // Option 1 of #242: no combined SoC exists, so the plain id is input 1's.
+    // No combined SoC exists, so the plain id is input 1's.
     TEST_ASSERT_EQUAL_DOUBLE(64.0, m.find(measurement_id::kBatterySoc)->value);
     TEST_ASSERT_EQUAL_DOUBLE(64.0, m.find(measurement_id::kBatteryPort1Soc)->value);
     TEST_ASSERT_EQUAL_DOUBLE(71.0, m.find(measurement_id::kBatteryPort2Soc)->value);
@@ -2088,17 +2071,10 @@ static void test_the_luxpower_profile_decodes_a_realistic_frame() {
     TEST_ASSERT_NULL(m.find(measurement_id::kEnergyToday));
 }
 
-// Word order is a per-FAMILY property, and this pins it per family rather than per row.
-//
-// This is the test that would have caught the bug it exists because of. The Sungrow profile
-// originally declared low-word-first on its battery-power row alone, with a comment asserting
-// that row was "the opposite of every other 32-bit value in this file" -- which was false: the
-// source declares `swap: word` on all 21 of its 32-bit sensors. Six rows were therefore out by a
-// factor of 65536, and the decode test did NOT catch it, because that test was written from the
-// profile and so agreed with the mistake.
-//
-// A frame-decoding test can only confirm the profile matches itself. Asserting the CONVENTION
-// independently is what catches a row that was missed.
+// Word order is a per-FAMILY property, and this pins it per family rather than per row. A
+// frame-decoding test is written from the profile and so agrees with its mistakes; asserting the
+// CONVENTION independently is what catches a single row declared the other way round (out by a
+// factor of 65536). The Sungrow source declares word-swap on all 21 of its 32-bit sensors.
 static void test_the_declared_word_order_is_consistent_within_each_family() {
     struct Family {
         const char* id;
@@ -2136,12 +2112,10 @@ static void test_the_declared_word_order_is_consistent_within_each_family() {
     }
 }
 
-// A profile's status is its own, and cannot be inherited from the driver that reads it.
-//
-// This is the whole point of the field. One driver serves every table here, so the day the
-// first map is confirmed on hardware and modbus_profile is promoted to Beta, nothing may carry
-// the unconfirmed maps up with it. The assertion is deliberately about the RELATIONSHIP, not
-// about today's values: it keeps holding after somebody promotes the driver.
+// A profile's status is its own, and cannot be inherited from the driver that reads it. One
+// driver serves every table here, so the day the first map is confirmed on hardware and
+// modbus_profile is promoted to Beta, nothing may carry the unconfirmed maps up with it. The
+// assertion is about that relationship, not about today's values.
 static void test_promoting_the_driver_cannot_promote_a_profile() {
     // Every compiled-in profile answers for itself. None is confirmed against hardware today,
     // and the driver's own badge is the floor rather than the verdict.
@@ -2195,6 +2169,9 @@ static void test_the_profile_option_labels_line_up_with_their_values() {
     }
 }
 
+// The gate that matters most. That a shipped row carries verified = false is a fact about the
+// DATA; this asserts the DRIVER acts on it, so unverified research cannot become a live control
+// surface on somebody's inverter.
 static void test_an_unverified_row_is_neither_advertised_nor_executed() {
     MockTransport transport;
     echoWrites(transport);
@@ -2203,11 +2180,8 @@ static void test_an_unverified_row_is_neither_advertised_nor_executed() {
     options.profile = &profile;
     ModbusProfileDriver driver(transport, options);
 
-    // Held by VALUE. capabilities() returns by value, so binding a reference into the result
-    // leaves it dangling the moment the full expression ends -- the assertion below then read
-    // freed stack, which happens to still hold the right answer often enough to pass. Caught by
-    // -Wdangling-gsl in the native build, where a second incremental `pio test` had been hiding
-    // it.
+    // Held by VALUE: capabilities() returns by value, so a reference into the result would
+    // dangle as soon as the full expression ends.
     const InverterCapabilities caps = driver.capabilities();
     TEST_ASSERT_FALSE(caps.canWrite(InverterCapability::SetActivePowerLimit));
     TEST_ASSERT_FALSE(
@@ -2488,9 +2462,8 @@ static void test_a_device_that_refuses_is_rejected_not_reported_as_a_fault() {
     TEST_ASSERT_EQUAL(CommandResult::Rejected, driver.execute(cmd));
 }
 
-// The active-power-limit row is research, not a control surface: it stays dormant until a
-// bench session sets verified = true AND the driver grows a write path (execute() still
-// returns Unsupported). Both gates are asserted here so neither can be dropped unnoticed.
+// The active-power-limit row is research, not a control surface: it ships with verified = false
+// and stays dormant until a bench session confirms it.
 static void test_the_mic_power_limit_write_row_is_declared_but_dormant() {
     const DeviceProfile* mic = findProfile("mic_tl_x");
     TEST_ASSERT_NOT_NULL(mic);
@@ -2507,11 +2480,8 @@ static void test_the_mic_power_limit_write_row_is_declared_but_dormant() {
     TEST_ASSERT_EQUAL_DOUBLE(100.0, w.maximum);
     TEST_ASSERT_FALSE(w.verified);
 
-    // And dormant in effect, not just on paper. This used to assert descriptor().supportsWrite
-    // was false, which stopped meaning anything once the driver grew a write path: that flag
-    // answers "can this driver ever write", the answer to which is now yes. What the
-    // shipped profile must guarantee is narrower and more useful -- a device configured with
-    // THIS map advertises no setpoint and refuses the command.
+    // Dormant in effect, not just on paper: a device configured with THIS map advertises no
+    // setpoint and refuses the command.
     MockTransport transport;
     ProfileOptions options;
     options.profile = mic;
@@ -2536,10 +2506,8 @@ static void test_the_mic_power_limit_write_row_is_declared_but_dormant() {
 // register, or shows half of one, sends somebody down the wrong path with a plausible-looking
 // number -- which is worse than no dump at all.
 //
-// It used to be untestable. traceBlock() lives in an anonymous namespace behind
-// `if (!log::enabled(Trace))`, and its buffer was a fixed 128 bytes against a worst case of 67,
-// so the truncation guard could not be reached from anywhere. Making the size a parameter is
-// what makes the last four of these tests possible.
+// formatRegisterLine() takes the buffer size as a parameter so the truncation guard can be
+// reached with a small buffer; traceBlock() uses 128 bytes against a worst case of 67.
 
 static void test_a_line_names_the_register_it_shows() {
     const uint16_t regs[] = {0x0001, 0x0002, 0x0003, 0x0004, 0x0005, 0x0006, 0x0007, 0x0008};
@@ -2601,9 +2569,8 @@ static void test_a_block_with_no_registers_is_still_a_usable_line() {
 
 static void test_a_full_line_fits_the_buffer_the_driver_gives_it() {
     // The driver's own case, at its widest: three-digit unit, "hold", five-digit register, eight
-    // registers. This is the arithmetic the old comment asserted (27 + 40 against 128) and that
-    // nothing checked. If a future format widens past the buffer, this fails here rather than
-    // truncating a dump on a device during bring-up.
+    // registers (27 + 40 characters against 128). If a future format widens past the buffer,
+    // this fails here rather than truncating a dump on a device during bring-up.
     const uint16_t regs[] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
     char           line[128];
     const size_t   n = formatRegisterLine(line, sizeof(line), 255, RegSpace::Holding, 65535, regs, 8);
@@ -2614,22 +2581,21 @@ static void test_a_full_line_fits_the_buffer_the_driver_gives_it() {
 }
 
 static void test_a_buffer_that_runs_out_cuts_back_to_a_whole_register() {
-    // THE case the guard exists for, and the one that was unreachable while the size was a
-    // constant. A partially rendered register would be read as a real value.
+    // THE case the guard exists for: a partially rendered register would be read as a real
+    // value.
     const uint16_t regs[] = {0x0001, 0x0002, 0x0003};
     char           line[30];
     const size_t   n = formatRegisterLine(line, sizeof(line), 1, RegSpace::Input, 40000, regs, 3);
-    // "MODBUS unit 1 in 40000:" is 23 chars; one " 0001" fits in the remaining 7, a second
-    // does not.
+    // "MODBUS unit 1 in 40000:" is 23 chars; one " 0001" fits in the remaining 7 bytes (NUL
+    // included), a second does not.
     TEST_ASSERT_EQUAL_size_t(1, n);
     TEST_ASSERT_EQUAL_STRING("MODBUS unit 1 in 40000: 0001", line);
     TEST_ASSERT_TRUE_MESSAGE(std::strlen(line) < sizeof(line), "must stay inside the buffer");
 }
 
 static void test_a_buffer_too_small_for_the_prefix_still_yields_a_string() {
-    // snprintf reports what it WOULD have written, so `pos` lands past the end here. That is the
-    // value the underflow bug was built on: outSize - pos would wrap to a huge size_t and become
-    // the next call's buffer size.
+    // snprintf reports what it WOULD have written, so `pos` lands past the end here; unguarded,
+    // outSize - pos would wrap to a huge size_t and become the next call's buffer size.
     const uint16_t regs[] = {0x0001};
     char           line[10];
     const size_t   n = formatRegisterLine(line, sizeof(line), 1, RegSpace::Input, 40000, regs, 1);
@@ -2692,10 +2658,9 @@ static std::vector<std::string> dumpLinesAtLevel(LogLevel level) {
     log::setLevel(previous);
 
     // The ring holds kLogBufferLines and overwrites its oldest. clearLines() zeroes the total
-    // too, so this compares one poll's output against one poll's capacity: today that is 26
-    // dump lines plus a handful of others, against 64. A profile with larger blocks could pass
-    // that, and then these tests would quietly be checking a suffix of the dump instead of the
-    // dump -- passing while seeing less, which is the failure mode worth spending two lines on.
+    // too, so this compares one poll's output against one poll's capacity: 26 dump lines plus a
+    // handful of others, against 64. If the dump outgrew the ring these tests would quietly check
+    // a suffix of it.
     const auto lines = log::recentLines(log::kLogBufferLines);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(static_cast<uint32_t>(lines.size()), log::totalLines(),
                                      "log ring overflowed: these tests are no longer seeing the "
@@ -2778,13 +2743,10 @@ static void test_the_dump_advances_eight_registers_per_line() {
 static void test_the_dump_stays_silent_below_trace() {
     // Raw bus contents must never reach the log ring of a bridge running at DEBUG or above.
     //
-    // What this does NOT prove, established by mutation: deleting traceBlock's own
-    // `if (!log::enabled(Trace)) return;` leaves this test green, because log::trace() gates on
-    // the level again inside emit(). Two gates guard this property and only the logger's is
-    // load-bearing for silence. traceBlock's is a cost guard -- it skips the formatting work
-    // whose result emit() would discard -- and a cost guard is not something an assertion about
-    // output can see. Kept as-is: the property is worth locking down even though one of its two
-    // enforcers is invisible from here.
+    // Not proven here: deleting traceBlock's own `if (!log::enabled(Trace)) return;` leaves this
+    // test green, because log::trace() gates on the level again inside emit(). traceBlock's gate
+    // is a cost guard (it skips formatting work emit() would discard), which an assertion about
+    // output cannot see; the logger's gate is the one that keeps the ring silent.
     TEST_ASSERT_EQUAL_size_t(0, dumpLinesAtLevel(LogLevel::Debug).size());
 }
 

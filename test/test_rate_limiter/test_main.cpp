@@ -2,10 +2,8 @@
 // The shared throttle, and the two traps its arithmetic exists to avoid.
 //
 // Both users -- CommandDispatcher for inverter writes, RelayController for DRM contacts --
-// already cover it through their own gate tests. This suite exists because those two prove it
-// twice from the outside while neither states the invariants directly, and because both traps
-// below were found on hardware in one copy and only later fixed in the other. Now there is one
-// copy, and this is where it says what it guarantees.
+// cover it only from the outside through their own gate tests; this is where the limiter's own
+// guarantees are stated directly.
 
 #include <unity.h>
 
@@ -79,7 +77,7 @@ static void test_a_backwards_clock_does_not_refill_the_allowance() {
 
 /// burst 0 means "spacing only, no allowance". The dispatcher's release track has exactly this
 /// shape and deliberately keeps its own fields rather than relying on this equivalence -- but
-/// the equivalence had better be real, or a future caller that does use it gets a surprise.
+/// the equivalence has to be real, or a future caller that does use it gets a surprise.
 static void test_a_zero_burst_leaves_only_the_spacing() {
     RateLimiter limiter{RateLimitPolicy{1000, 0}};
     TEST_ASSERT_TRUE(limiter.allow(500));   // first call: never accepted before

@@ -43,7 +43,7 @@ static InverterCommand cmd(InverterCommandType type, double value) {
 // --- read-only mode ------------------------------------------------------------------------
 
 static void test_read_only_mode_rejects_every_command_type() {
-    // The MVP ships with this on. Nothing that can move an inverter gets past here.
+    // Nothing that can move an inverter gets past read-only mode.
     mock::MockOptions o;
     o.writable = true;
     mock::MockDriver  driver(clockFn, o);
@@ -58,8 +58,8 @@ static void test_read_only_mode_rejects_every_command_type() {
 }
 
 static void test_read_only_mode_beats_a_driver_that_claims_write_capability() {
-    // Checked first and independently, so enabling it is sufficient on its own -- a driver
-    // advertising capabilities it should not have cannot defeat it.
+    // Checked first and independently of the driver, so a driver advertising capabilities it
+    // should not have cannot defeat it.
     mock::MockOptions o;
     o.writable = true;
     mock::MockDriver driver(clockFn, o);
@@ -77,8 +77,8 @@ static void test_read_only_mode_is_the_default() {
 }
 
 static void test_write_path_is_closed_by_default_even_without_read_only_mode() {
-    // Turning read-only mode off -- which the DRM relays need -- must not by itself open the
-    // inverter-write path. A writable driver behind a closed write gate is never reached.
+    // Turning read-only mode off (the DRM relays need that) must not by itself open the
+    // inverter-write path: a writable driver behind a closed write gate is never reached.
     mock::MockOptions o;
     o.writable = true;
     mock::MockDriver driver(clockFn, o);
@@ -96,8 +96,8 @@ static void test_write_path_is_closed_by_default_even_without_read_only_mode() {
     TEST_ASSERT_EQUAL_UINT32(1, driver.acceptedCommands());
 }
 
-/// A driver that closes the write gate while the dispatcher is reading its capabilities -- i.e.
-/// after the first check has passed. Only the late re-check before execute() can catch it.
+/// A driver that closes the write gate while the dispatcher is reading its capabilities, after
+/// the first check has passed. Only the late re-check before execute() can catch it.
 class GateClosingDriver : public mock::MockDriver {
 public:
     GateClosingDriver(CommandDispatcher& d, mock::MockOptions o)
@@ -337,19 +337,16 @@ static void test_the_allowance_refills_after_a_quiet_period() {
     }
     g_now += 2000;
 
-    // THE WHOLE BURST must be back, not just one command. The limiter has two ways to say
-    // yes after a quiet period -- the burst refilling, and the separate "one through per
-    // minInterval" allowance -- and asserting a single Ok cannot tell them apart. It passed
-    // with the refill deleted, which would have shipped a burst of three that behaved like a
-    // burst of one, silently, on the path that asserts a DRM mode.
+    // The WHOLE burst must be back, not just one command. The limiter has two ways to say yes
+    // after a quiet period -- the burst refilling, and the separate "one through per
+    // minInterval" allowance -- and a single Ok cannot tell them apart.
     for (int i = 0; i < 3; ++i) {
         TEST_ASSERT_EQUAL_MESSAGE(
             CommandResult::Ok,
             d.dispatch(cmd(InverterCommandType::SetActivePowerLimitPercent, 50.0), driver).result,
             "the refilled allowance must be the full burst");
     }
-    // And the fourth is refused again, so the refill restored the allowance rather than
-    // removing the limit.
+    // The fourth is refused again: the refill restored the allowance, not removed the limit.
     TEST_ASSERT_EQUAL(CommandResult::RateLimited,
                       d.dispatch(cmd(InverterCommandType::SetActivePowerLimitPercent, 50.0), driver)
                           .result);
@@ -403,8 +400,8 @@ static void test_every_rejection_explains_itself() {
 // --- gate 3 must not be skippable ----------------------------------------------------------
 
 // A driver that stands in for the realistic mistake: it claims a capability it can write but
-// never fills in the matching NumericCapability. That combination used to skip range checking
-// entirely, because the check lived inside `if (nc.supported && nc.writable)`.
+// never fills in the matching NumericCapability. Range checking must not be skippable by
+// leaving that out.
 namespace {
 class BoundlessDriver : public InverterDriver {
 public:
@@ -462,9 +459,8 @@ static void test_a_value_less_command_on_a_boundless_driver_is_also_refused() {
     TEST_ASSERT_EQUAL_UINT32(0, driver.executed);
 }
 
-// Reaching gate 3's enum branch needs a driver that actually declares the mode write -- the
-// mock does not, so it stops at gate 2. An earlier version of this test used the mock and
-// accepted either result, which meant it passed with the enum branch deleted entirely.
+// Reaching gate 3's enum branch needs a driver that actually declares the mode write; the mock
+// does not, so it stops at gate 2.
 namespace {
 /// Declares the mode write AND the modes it accepts, which is what a real profile-driven device
 /// publishes. Values 0/2/3 with a gap, deliberately: a driver whose modes are numbered
@@ -497,11 +493,9 @@ public:
 };
 }  // namespace
 
-// The enum half of the lesson the numeric branch already learned: a driver that sets the write bit
-// without publishing what it accepts is refused, not trusted. Before the EnumCapability existed
-// this case passed the value through unvalidated, so any mode number reached the register --
-// including one the device does not implement, which is a setting nobody has ever tested rather
-// than a value slightly too large.
+// The enum half of the numeric rule: a driver that sets the write bit without publishing what it
+// accepts is refused, not trusted. Otherwise any mode number would reach the register,
+// including one the device does not implement.
 static void test_a_declared_mode_write_without_published_modes_is_refused() {
     BoundlessModeDriver driver;
     CommandDispatcher   d(clockFn);
@@ -563,12 +557,12 @@ static void test_a_mode_command_with_a_selection_reaches_the_driver() {
     TEST_ASSERT_EQUAL_INT32(2, *driver.last.enumValue);
 }
 
-// --- lifting a restriction is never throttled -----------------------------------------------
+// --- run/stop commands are never starved ----------------------------------------------------
 
-// The rate limiter must never be the reason a curtailed inverter stays curtailed. Which way is
-// "safe" is a deliberate choice: this project's failsafe is "bridge dead, inverter keeps
-// producing" (docs/drm.md), so the protected direction is the one that gives production back --
-// the opposite of what a grid-protection stance would pick.
+// The rate limiter must never be the reason a curtailed inverter stays curtailed. Start and Stop
+// ride their own track (changesRunState() in command_dispatcher.cpp): spaced, but never drained by
+// restricting traffic. This project's failsafe is "bridge dead, inverter keeps producing"
+// (docs/drm.md).
 static void test_start_is_never_throttled() {
     mock::MockOptions o;
     o.writable = true;
@@ -590,11 +584,10 @@ static void test_start_is_never_throttled() {
     TEST_ASSERT_EQUAL(CommandResult::Ok, d.dispatch(start, driver).result);
 }
 
-// A limit at its maximum is NOT exempt, deliberately. An earlier version treated "value >=
-// declared maximum" as "explicitly no limit" -- which a driver declaring minimum == maximum, or
-// leaving both at their 0 defaults, turned inside out: full curtailment then satisfied the test
-// and skipped the limiter entirely. Deriving intent from bounds the driver may not have thought
-// about is the same trust gate 3 just removed.
+// A limit at its maximum is NOT exempt, deliberately. Treating "value >= declared maximum" as
+// "no limit" breaks for a driver declaring minimum == maximum, or leaving both at 0: full
+// curtailment would then skip the limiter. Intent is not derived from bounds the driver may not
+// have thought about.
 static void test_a_limit_at_its_maximum_still_pays_for_a_token() {
     mock::MockOptions o;
     o.writable = true;
@@ -642,9 +635,9 @@ static void test_run_state_commands_are_spaced_but_never_starved() {
 }
 
 // Both directions ride that track. Which of stopping or starting is the safer failure depends on
-// whose hazard you reason about, and there is no need to choose: neither carries a value that
-// could be wrong, and RateLimited here is a DROP -- nothing queues or retries -- so losing
-// either is worse than losing "run at 60%", which an automation resends on its next tick.
+// whose hazard is meant, so neither shares the restricting allowance: neither carries a value that
+// could be wrong, and RateLimited is a DROP -- nothing queues or retries -- so losing either is
+// worse than losing "run at 60%", which an automation resends on its next tick.
 static void test_stop_is_not_starved_by_restricting_traffic() {
     mock::MockOptions o;
     o.writable = true;
@@ -666,8 +659,8 @@ static void test_stop_is_not_starved_by_restricting_traffic() {
 }
 
 // A clock that jumps backwards must not refill the allowance. On unsigned types the naive
-// subtraction wraps to an enormous value, which reads as "ages ago" -- the throttle would fail
-// open, which is the wrong direction for a gate.
+// subtraction wraps to an enormous value, which reads as "ages ago": the throttle would fail
+// open.
 static void test_a_backwards_clock_does_not_refill_the_allowance() {
     mock::MockOptions o;
     o.writable = true;
@@ -688,9 +681,8 @@ static void test_a_backwards_clock_does_not_refill_the_allowance() {
 
 // --- CommandQueue ---------------------------------------------------------------------------
 //
-// The request/consume slot a future write path drains from rs485Task, generalising
-// g_manualPollRequested's shape (one outstanding request, request-only) to carry an actual
-// command instead of a bare flag.
+// The request/consume slot rs485Task drains, generalising g_manualPollRequested's shape (one
+// outstanding request, request-only) to carry an actual command instead of a bare flag.
 
 static CommandQueue::Request queuedRequest(const std::string& deviceId,
                                             const std::string& requestId) {
@@ -726,8 +718,7 @@ static void test_a_second_submission_is_refused_while_one_is_pending() {
     TEST_ASSERT_TRUE(q.submit(queuedRequest("inv-1", "first")));
     TEST_ASSERT_FALSE(q.submit(queuedRequest("inv-1", "second")));
 
-    // The ORIGINAL request is still the one waiting -- the refused second submission left no
-    // trace.
+    // The ORIGINAL request is still the one waiting.
     auto taken = q.take(0);
     TEST_ASSERT_TRUE(taken.has_value());
     TEST_ASSERT_EQUAL_STRING("first", taken->command.requestId.c_str());
@@ -756,8 +747,8 @@ static void test_a_recorded_outcome_is_readable_by_its_request_id() {
 }
 
 // take() frees the pending slot BEFORE dispatch runs, so a second client can submit and complete
-// before the first one reads its result. With one outcome slot that overwrote the first
-// client's answer and left it polling "pending" for good. The last few are kept; only once
+// before the first one reads its result. A single outcome slot would overwrite the first
+// client's answer and leave it polling "pending" for good. The last few are kept; only once
 // kCommandOutcomeSlots later outcomes have arrived is an old one pushed out.
 static void test_an_outcome_survives_a_later_client_and_is_pushed_out_only_by_several() {
     CommandQueue q;
@@ -776,9 +767,9 @@ static void test_an_outcome_survives_a_later_client_and_is_pushed_out_only_by_se
 }
 
 // A caller may reuse its own request id. Once the new request is queued, the old outcome must not
-// answer for it -- that read back as the previous command's result the moment the new one was
-// submitted, and MQTT published it as such. Once it completes, its own outcome answers, newest
-// first even with another id recorded in between.
+// answer for it, or the previous command's result would be read (and published over MQTT) as
+// the new one's. Once it completes, its own outcome answers, newest first even with another id
+// recorded in between.
 static void test_a_reused_request_id_never_answers_with_the_previous_outcome() {
     CommandQueue q;
     q.recordOutcome("inv1", "same", DispatchOutcome{CommandResult::Ok, "accepted"});
@@ -829,11 +820,7 @@ static void test_a_request_that_waited_too_long_is_refused_not_run() {
 
 // A request id is the CALLER's to choose (REST and MQTT both accept one), so two devices can
 // legitimately carry the same id at the same time. Keyed on the id alone, asking about device A
-// returned device B's result -- the right answer to somebody else's question, which is worse than
-// no answer because it looks like one.
-//
-// Dispatch was never affected: that is scoped by deviceId in Request, so the correct device always
-// received the correct command. Only the report was wrong.
+// would return device B's result, which is worse than no answer because it looks like one.
 static void test_an_outcome_is_not_readable_through_another_device() {
     CommandQueue q;
     q.recordOutcome("inverter_b", "shared-id",

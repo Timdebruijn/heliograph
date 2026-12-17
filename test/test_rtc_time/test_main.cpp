@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
-// The PCF85063's seven BCD registers, decoded. This arithmetic used to live inside an
-// `#if defined(ESP32)` block around <Wire.h> and so could not be tested at all -- which is how
-// an unbounded year survived: a wrong I2C address fails loudly, a wrong decode does not.
+// The PCF85063's seven BCD registers, decoded. Kept apart from the ESP32-only I2C code so it
+// runs on the host: a wrong I2C address fails loudly, a wrong decode does not.
 
 #include <unity.h>
 
@@ -53,9 +52,9 @@ static void test_the_oscillator_stopped_flag_refuses_the_read() {
     TEST_ASSERT_FALSE(decodeRegisters(r, t));
 }
 
-// The finding this file exists for. fromBcd(0xFF) is 165, so the year came out as 2165 -- and
-// TimeManager::synced() only guards the low side, so that reads as "the clock is set". It then
-// stamps every log line, every payload, and gets written back into the chip on the next sync.
+// fromBcd(0xFF) is 165, which would give the year 2165 -- and TimeManager::synced() only guards
+// the low side, so that would read as "the clock is set". It would then stamp every log line and
+// payload, and be written back into the chip on the next sync.
 static void test_a_garbled_year_is_refused_rather_than_becoming_2165() {
     Registers r{};
     regs(r, 0x30, 0x45, 0x12, 0x25, 0x07, 0xFF);
@@ -101,10 +100,8 @@ static void test_out_of_range_fields_are_refused() {
     TEST_ASSERT_FALSE(decodeRegisters(r, t));
 }
 
-// A leap day is the classic off-by-one in civil-date arithmetic, and this code deliberately
-// avoids mktime()/timegm() so it owns that correctness itself.
 // February 31st passes every field-range check and silently becomes March 3rd. A plausible
-// date that is not the one on the chip is exactly what this file exists to refuse.
+// date that is not the one on the chip is exactly what the decoder exists to refuse.
 static void test_a_date_that_does_not_exist_is_refused() {
     Registers r{};
     time_t  t = 0;
@@ -119,9 +116,8 @@ static void test_a_date_that_does_not_exist_is_refused() {
     TEST_ASSERT_TRUE(decodeRegisters(r, t));
 }
 
-// The weekday lives in encodeRegisters so it is covered here. Left to the ESP32-only caller it
-// was the one piece of arithmetic no test could see, in the file split out precisely to stop
-// that -- and deleting the caller's line as redundant would have stored every write as Sunday.
+// The weekday is computed in encodeRegisters, not by the ESP32-only caller, so it is covered
+// here; without it every write would store Sunday.
 static void test_the_weekday_register_is_filled() {
     Registers r{};
     encodeRegisters(1784983530, r);  // 2026-07-25 was a Saturday
@@ -130,6 +126,8 @@ static void test_the_weekday_register_is_filled() {
     TEST_ASSERT_EQUAL_UINT8(2, r[4]);
 }
 
+// A leap day is the classic off-by-one in civil-date arithmetic, and this code deliberately
+// avoids mktime()/timegm() so it owns that correctness itself.
 static void test_a_leap_day_is_handled() {
     Registers r{};
     regs(r, 0x00, 0x00, 0x00, 0x29, 0x02, 0x28);  // 2028-02-29T00:00:00Z

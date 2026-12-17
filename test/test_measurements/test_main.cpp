@@ -252,8 +252,8 @@ static void test_recovery_after_prolonged_outage() {
 }
 
 static void test_error_code_is_unsupported_by_default() {
-    // The EverSolar protocol has no readable error code field, so 0 must not be published
-    // as "no fault".
+    // A protocol with no readable error code field must not publish 0 as "no fault", so
+    // support is opt-in.
     const DeviceState st;
     TEST_ASSERT_FALSE(st.errorCodeSupported);
 }
