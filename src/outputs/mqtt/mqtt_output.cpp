@@ -482,9 +482,9 @@ void MqttOutput::publishCommandOutcome(Channel& channel) {
     if (!commandOutcomeProvider_) {
         return;
     }
-    // Locked: pendingCommandRequestId is the field handleCommandMessage() writes on the other task.
-    // Copied out under the lock; the outcome lookup and publish need no lock (a
-    // different mutex guards CommandQueue, and publishTracked is non-blocking).
+    // Locked: pendingCommandRequestId is the field handleCommandMessage() writes on the other
+    // task. Copied out under the lock; the outcome lookup and publish need no lock (a different
+    // mutex guards CommandQueue, and publishTracked is non-blocking).
     std::string pending;
     {
         std::lock_guard<std::mutex> lock(channelsMutex_);

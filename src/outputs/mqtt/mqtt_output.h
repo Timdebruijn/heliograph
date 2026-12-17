@@ -203,8 +203,9 @@ private:
     bool subscribeBridge();
     bool publishDiscovery(Channel& channel, const DeviceState& state, const BridgeInfo& bridge);
 
-    // loop()'s steps, in the order it runs them.
-    /// Reconnects with back-off while the link is down; true once it is up.
+    /// loop()'s steps, in the order it runs them. keepConnected() reconnects with back-off while
+    /// the link is down and returns true once it is up. The ESP32 build defines them; the host
+    /// build has no client and never calls them.
     bool keepConnected(uint64_t nowMs);
     void resyncIfRequested();
     void publishDevice(const DeviceView& view, const BridgeInfo& bridge, uint64_t nowMs);
@@ -214,8 +215,8 @@ private:
     void publishDiagnostics(const DiagnosticsSnapshot& diagnostics, const BridgeInfo& bridge,
                             uint64_t nowMs);
 
-    /// Everything the broker delivers, on espMqttClient's task. A command topic first, then
-    /// DRM, then a relay; anything else is ignored.
+    /// Everything the broker delivers, on espMqttClient's task: a command topic first, then
+    /// DRM, then a relay; anything else is ignored. ESP32 build only, like the steps above.
     void handleMessage(bool retained, const char* topic, const uint8_t* payload, size_t len,
                        size_t index, size_t total);
     /// True when `t` is one of the channels' command topics, handled or refused.
