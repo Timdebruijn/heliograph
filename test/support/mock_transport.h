@@ -175,7 +175,6 @@ public:
         rx_.insert(rx_.end(), bytes.begin(), bytes.end());
     }
 
-    size_t pendingReplies() const { return replies_.size(); }
     const SerialProfile& profile() const { return profile_; }
 
     // --- observation ---
