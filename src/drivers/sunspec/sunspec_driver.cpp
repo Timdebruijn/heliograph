@@ -152,11 +152,11 @@ bool SunspecDriver::walkChain(PollResult& outFailure) {
     // probed, and the device would then stay nameless in the UI and in Home Assistant for the
     // whole session even though the information was one read away.
     if (commonEntry_ != nullptr) {
-        std::vector<uint16_t> regs;
-        CommonIdentity        id;
-        PollResult            ignored = PollResult::Timeout;  // identity is best-effort here
-        if (readModel(*commonEntry_, regs, ignored) &&
-            decodeCommon(regs.data(), regs.size(), id)) {
+        size_t         count = 0;
+        CommonIdentity id;
+        PollResult     ignored = PollResult::Timeout;  // identity is best-effort here
+        if (readModel(*commonEntry_, count, ignored) &&
+            decodeCommon(modelRegs_.data(), count, id)) {
             identity_.manufacturer    = id.manufacturer;
             identity_.model           = id.model;
             identity_.serialNumber    = id.serial;
@@ -179,27 +179,34 @@ bool SunspecDriver::walkChain(PollResult& outFailure) {
     return true;
 }
 
-bool SunspecDriver::readModel(const ChainEntry& entry, std::vector<uint16_t>& out,
+bool SunspecDriver::readModel(const ChainEntry& entry, size_t& outCount,
                               PollResult& outFailure) {
+    static_assert(kMaxModelRegisters >= common::kMinRegisters &&
+                      kMaxModelRegisters >= inverter::kMinRegisters &&
+                      kMaxModelRegisters >= controls::kMinRegisters,
+                  "the model buffer must hold every model a decoder reads");
     // uint32 for the sum, like walkChain(): entry.length comes straight off the bus, and a
     // device reporting 65534 would wrap a uint16 sum to 0 and turn the read into a no-op.
     const uint32_t span = static_cast<uint32_t>(kHeaderRegisters) + entry.length;
     if (span > 0xFFFF) {
         return false;
     }
-    const uint16_t total = static_cast<uint16_t>(span);
-    out.assign(total, 0);
+    const uint16_t total =
+        static_cast<uint16_t>(span < kMaxModelRegisters ? span : kMaxModelRegisters);
+    uint16_t* const out = modelRegs_.data();
+    modelRegs_.fill(0);
     uint16_t done = 0;
     while (done < total) {
         const uint16_t want = static_cast<uint16_t>((total - done) > kChunk ? kChunk : total - done);
         const auto     r    = read(static_cast<uint16_t>(entry.address + done), want,
-                                   out.data() + done, want);
+                                   out + done, want);
         if (r.status != modbus::ReadStatus::Ok) {
             outFailure = failureFor(r.status);
             return false;
         }
         done = static_cast<uint16_t>(done + want);
     }
+    outCount = total;
     return true;
 }
 
@@ -280,8 +287,8 @@ PollResult SunspecDriver::poll(DeviceState& state) {
         return PollResult::NotRegistered;
     }
 
-    std::vector<uint16_t> regs;
-    if (!readModel(*inverterEntry_, regs, failure)) {
+    size_t count = 0;
+    if (!readModel(*inverterEntry_, count, failure)) {
         // Force a fresh walk next time: a device that stopped answering mid-chain may have
         // rebooted into a different layout.
         walked_ = false;
@@ -289,7 +296,7 @@ PollResult SunspecDriver::poll(DeviceState& state) {
     }
 
     InverterReadings r;
-    if (!decodeInverter(regs.data(), regs.size(), r)) {
+    if (!decodeInverter(modelRegs_.data(), count, r)) {
         // Counted here, not in read(): every read succeeded with a valid CRC, so the tally in
         // read() saw nothing wrong. The frame is intact but not one this driver can use, which
         // is what invalidFrames means (the PMU drivers count their decode failures the same way).
@@ -368,13 +375,13 @@ bool SunspecDriver::refreshControls() {
     if (controlsEntry_ == nullptr) {
         return false;
     }
-    std::vector<uint16_t> regs;
-    PollResult            ignored = PollResult::Timeout;
+    size_t     count   = 0;
+    PollResult ignored = PollResult::Timeout;
     // Best-effort, like the identity read: a controls block that does not answer must not fail
     // a poll whose inverter readings arrived intact.
-    const bool ok = readModel(*controlsEntry_, regs, ignored);
+    const bool ok = readModel(*controlsEntry_, count, ignored);
     ControlsReadings fresh;
-    if (ok && decodeControls(regs.data(), regs.size(), fresh)) {
+    if (ok && decodeControls(modelRegs_.data(), count, fresh)) {
         controls_     = fresh;
         controlsRead_ = true;
         return true;
