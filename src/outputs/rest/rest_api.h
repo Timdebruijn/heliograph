@@ -191,7 +191,8 @@ private:
     void registerBusToolRoutes();
     void registerMaintenanceRoutes();
 
-    /// The request gates. Each one that refuses has already answered the request, so the
+    /// The request gates. crossSiteRefused() and rateLimited() return true when they refuse;
+    /// authorised() returns false. Whichever refuses has already answered the request, so the
     /// handler only returns. See rest_api.cpp for what each checks.
     bool crossSiteRefused(AsyncWebServerRequest* request);
     bool authorised(AsyncWebServerRequest* request);
