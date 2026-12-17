@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
-// SolaX X1 series driver (PMU family protocol over RS485). Read-only: the PMU frame format has
-// write control codes (protocols/pmu), but this driver sends none, so output curtailment on
-// these units goes through the separate meter-emulation mode of the inverter.
+// SolaX X1 series driver (PMU family protocol over RS485). Read-only: the X1 protocol document
+// lists write functions under control code 0x12, an AC power limit among them, but this driver
+// sends none (docs/solax-x1-protocol.md).
 //
 // Modeled on the EverSolar driver -- same framing (protocols/pmu), same registration
 // discipline: register once, keep the registration through timeouts, recover with

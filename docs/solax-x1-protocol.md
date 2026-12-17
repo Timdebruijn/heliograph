@@ -200,12 +200,22 @@ still answers on the LAN. Where it does not, the answer is that this bridge adds
 nothing over polling the dongle directly from Home Assistant — the same reasoning applied
 to SolarEdge units that already speak SunSpec Modbus TCP locally.
 
+## Writes in the protocol document (not implemented)
+
+The V1.2 document defines control code `0x12` Write (one 16-bit value per function code, the
+inverter answers ACK `0x06` or NACK `0x15`) and `0x13` Execute. The write set is mostly grid
+protection settings (voltage and frequency trip limits, reconnect time, power factor and Q(U)
+curves), plus function `0x12`, an AC power limit in 1 % steps. Execute `0x14` sets the clock.
+Neither has been sent to a real X1, and this driver sends neither: `supportsWrite` is false
+and `execute()` returns `Unsupported`. A power-limit path would sit behind the same gates as
+the other drivers' writes; the grid-protection settings stay out of reach, as in the EverSolar
+[control plan](eversolar-control-plan-2026-11-17.md).
+
 ## Export control (future, separate mode — not this driver)
 
-The X1 Mini has no writable power registers. Curtailment works via the inverter's
-"export control: meter" mode: the inverter then acts as Modbus RTU **master** polling an
-SDM230-style meter ~1×/s on the same RS485 port, and regulates output toward the reported
-grid power. Implementing that means the bridge emulates the meter (Modbus slave role) and
+Another route needs no write over this protocol: the inverter's "export control: meter"
+mode. The inverter then acts as Modbus RTU **master** polling an SDM230-style meter ~1×/s on
+the same RS485 port, and regulates output toward the reported grid power. Implementing that means the bridge emulates the meter (Modbus slave role) and
 the RS485 port becomes control-only — monitoring XOR control. Prerequisites before this
 runs at anyone's home: verify the inverter's failsafe when the meter goes silent, and a
 design round for the new slave role. See the memory/plan notes; reference:
