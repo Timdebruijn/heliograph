@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "device/bridge_info.h"
@@ -228,8 +229,8 @@ private:
     void writeU16(uint16_t address, uint16_t value);
     void writeU32(uint16_t address, uint32_t value);
     void writeI32(uint16_t address, int32_t value);
-    /// Writes a float, or NaN when `valid` is false.
-    void writeFloat(uint16_t address, double value, bool valid);
+    /// Writes a float, or NaN when there is no value.
+    void writeFloat(uint16_t address, std::optional<double> value);
     void writeString(uint16_t address, const std::string& value, size_t maxRegisters);
     void writeBitset64(uint16_t address, const std::bitset<kCapabilityCount>& bits);
     void setValidity(ValidityBit bit, bool valid);

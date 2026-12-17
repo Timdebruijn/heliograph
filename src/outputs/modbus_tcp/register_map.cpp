@@ -77,12 +77,8 @@ void RegisterMap::writeI32(uint16_t address, int32_t value) {
     writeU32(address, static_cast<uint32_t>(value));
 }
 
-void RegisterMap::writeFloat(uint16_t address, double value, bool valid) {
-    if (!valid) {
-        writeU32(address, kFloatNaNBits);
-        return;
-    }
-    writeU32(address, floatBits(static_cast<float>(value)));
+void RegisterMap::writeFloat(uint16_t address, std::optional<double> value) {
+    writeU32(address, value ? floatBits(static_cast<float>(*value)) : kFloatNaNBits);
 }
 
 void RegisterMap::writeString(uint16_t address, const std::string& value, size_t maxRegisters) {
@@ -135,7 +131,7 @@ void RegisterMap::publishMeasurement(const DeviceState& state, const char* id, u
     // Unsupported by this driver, never read, or gone stale -> NaN plus a cleared bit. Both
     // signals always agree, so a client can use whichever it can handle.
     const bool usable = publishable(m);
-    writeFloat(address, usable ? m->value : 0.0, usable);
+    writeFloat(address, usable ? std::optional<double>(m->value) : std::nullopt);
     setValidity(bit, usable);
 }
 
