@@ -138,7 +138,7 @@ READBACK = {
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
-# Every key parse_profile() reads, per section; anything else is refused by _no_unknown_keys().
+# Every key the profile parsers read, per section; anything else is refused by _no_unknown_keys().
 # tomllib hands over whatever the file holds, so a key nobody reads is not an error on its own --
 # it is a typo that sits in the file looking honoured: `scal = 0.1` would publish the raw integer.
 # A key the parser starts reading has to be added here too, or the first profile that uses it
@@ -307,17 +307,7 @@ def _no_unknown_keys(
     )
 
 
-def parse_profile(
-    path: Path,
-    vocabulary: dict[str, str],
-    commands: dict[str, str],
-    enum_command_names: set[str],
-) -> dict:
-    with path.open("rb") as f:
-        data = tomllib.load(f)
-    where = path.relative_to(ROOT)
-    _no_unknown_keys(data, "top", f"{where}")
-
+def _parse_meta(data: dict, where: Path) -> dict:
     meta = _require(data, "profile", dict, f"{where}")
     _no_unknown_keys(meta, "profile", f"{where} [profile]")
     driver = _require(meta, "driver", str, f"{where} [profile]")
@@ -372,39 +362,53 @@ def parse_profile(
         raise ProfileError(
             f"{where}: transports must be a non-empty list drawn from ['rtu', 'tcp']"
         )
+    return {
+        "id": pid,
+        "display_name": display,
+        "manufacturer": manufacturer,
+        "status": status,
+        "default": default,
+        "phases": phases,
+        "mppts": mppts,
+        "battery": battery,
+        "transports": transports,
+    }
 
-    serial = data.get("serial")
-    parsed_serial = None
-    if serial is not None:
-        sw = f"{where} [serial]"
-        _no_unknown_keys(serial, "serial", sw)
-        baud = _require(serial, "baud", int, sw)
-        if baud not in (2400, 4800, 9600, 19200, 38400, 57600, 115200):
-            raise ProfileError(f"{sw}: baud {baud} is not a standard rate")
-        parity = serial.get("parity", "none")
-        if parity not in PARITIES:
-            raise ProfileError(f"{sw}: parity must be one of {sorted(PARITIES)}")
-        stop_bits = serial.get("stop_bits", 1)
-        if isinstance(stop_bits, bool) or stop_bits not in (1, 2):
-            raise ProfileError(f"{sw}: stop_bits must be 1 or 2")
-        parsed_serial = {"baud": baud, "parity": parity, "stop_bits": stop_bits}
 
-    tcp = data.get("tcp")
-    tcp_port = 0
-    if tcp is not None:
-        _no_unknown_keys(tcp, "tcp", f"{where} [tcp]")
-        if "tcp" not in transports:
-            raise ProfileError(f"{where}: [tcp] section without 'tcp' in transports")
-        tcp_port = tcp.get("port", 502)
-        if (
-            isinstance(tcp_port, bool)
-            or not isinstance(tcp_port, int)
-            or not 1 <= tcp_port <= 65535
-        ):
-            raise ProfileError(f"{where} [tcp]: port must be 1-65535")
-    elif "tcp" in transports:
-        tcp_port = 502  # Modbus TCP default
+def _parse_serial(serial: dict | None, where: Path) -> dict | None:
+    if serial is None:
+        return None
+    sw = f"{where} [serial]"
+    _no_unknown_keys(serial, "serial", sw)
+    baud = _require(serial, "baud", int, sw)
+    if baud not in (2400, 4800, 9600, 19200, 38400, 57600, 115200):
+        raise ProfileError(f"{sw}: baud {baud} is not a standard rate")
+    parity = serial.get("parity", "none")
+    if parity not in PARITIES:
+        raise ProfileError(f"{sw}: parity must be one of {sorted(PARITIES)}")
+    stop_bits = serial.get("stop_bits", 1)
+    if isinstance(stop_bits, bool) or stop_bits not in (1, 2):
+        raise ProfileError(f"{sw}: stop_bits must be 1 or 2")
+    return {"baud": baud, "parity": parity, "stop_bits": stop_bits}
 
+
+def _parse_tcp_port(tcp: dict | None, transports: list[str], where: Path) -> int:
+    if tcp is None:
+        return 502 if "tcp" in transports else 0  # 502: the Modbus TCP default
+    _no_unknown_keys(tcp, "tcp", f"{where} [tcp]")
+    if "tcp" not in transports:
+        raise ProfileError(f"{where}: [tcp] section without 'tcp' in transports")
+    tcp_port = tcp.get("port", 502)
+    if (
+        isinstance(tcp_port, bool)
+        or not isinstance(tcp_port, int)
+        or not 1 <= tcp_port <= 65535
+    ):
+        raise ProfileError(f"{where} [tcp]: port must be 1-65535")
+    return tcp_port
+
+
+def _parse_blocks(data: dict, where: Path) -> list[dict]:
     blocks = data.get("block", [])
     if not blocks:
         raise ProfileError(f"{where}: at least one [[block]] is required")
@@ -435,15 +439,23 @@ def parse_profile(
         parsed_blocks.append(
             {"space": space, "start": start, "count": count, "probe": probe}
         )
+    return parsed_blocks
 
-    def covered(space: str, address: int, exclude_probe: bool = False) -> bool:
-        return any(
-            b["space"] == space
-            and b["start"] <= address < b["start"] + b["count"]
-            and not (exclude_probe and b["probe"])
-            for b in parsed_blocks
-        )
 
+def _covered(
+    blocks: list[dict], space: str, address: int, exclude_probe: bool = False
+) -> bool:
+    return any(
+        b["space"] == space
+        and b["start"] <= address < b["start"] + b["count"]
+        and not (exclude_probe and b["probe"])
+        for b in blocks
+    )
+
+
+def _parse_registers(
+    data: dict, where: Path, vocabulary: dict[str, str], blocks: list[dict]
+) -> list[dict]:
     registers = data.get("register", [])
     if not registers:
         raise ProfileError(f"{where}: at least one [[register]] is required")
@@ -451,498 +463,532 @@ def parse_profile(
     parsed_regs = []
     for i, r in enumerate(registers):
         rw = f"{where} [[register]] #{i + 1}"
-        _no_unknown_keys(r, "register", rw, refused=("bitmask",))
-        mid = _require(r, "measurement", str, rw)
-        if mid not in vocabulary:
-            known = ", ".join(sorted(vocabulary))
-            raise ProfileError(
-                f"{rw}: unknown measurement '{mid}'.\n"
-                f"  Canonical ids: {known}\n"
-                f"  (see docs/device-profiles/canonical-measurements.md)"
-            )
-        if mid in seen_measurements:
-            raise ProfileError(f"{rw}: measurement '{mid}' mapped twice")
-        seen_measurements.add(mid)
-        name = _require(r, "display_name", str, rw)
-        if not name:
-            raise ProfileError(f"{rw}: display_name must not be empty")
-        check_text(name, rw, "display_name")
-        space = _require(r, "space", str, rw)
-        if space not in SPACES:
-            raise ProfileError(f"{rw}: space must be one of {sorted(SPACES)}")
-        address = _require(r, "address", int, rw)
-        rtype = _require(r, "type", str, rw)
-        if rtype not in TYPES:
-            raise ProfileError(f"{rw}: type must be one of {sorted(TYPES)}")
-        words, _signed = TYPES[rtype]
-        for a in range(address, address + words):
-            if covered(space, a, exclude_probe=True):
-                continue
-            if covered(space, a):
-                raise ProfileError(
-                    f"{rw}: register {a} ({space}) is only inside a probe block. A probe "
-                    f"block maps nothing and its read failures are kept out of the RS485 bus "
-                    f"counters, so mapping a measurement into one would hide real bus errors "
-                    f"on a range this profile actually depends on"
-                )
-            raise ProfileError(
-                f"{rw}: register {a} ({space}) is not inside any declared [[block]] "
-                f"-- the driver would never read it (a {rtype} needs {words} "
-                f"consecutive registers)"
-            )
-        # One bit of a flag register: the reading is that bit, 0 or 1, and nothing else on the
-        # row may apply to it. Refused rather than ignored, so a row that reads like it scales or
-        # offsets a bit never sits in the file looking honoured.
-        if "bitmask" in r:
-            raise ProfileError(
-                f"{rw}: bitmask is not a key; read one flag with bit = 0-15"
-            )
-        bit = r.get("bit")
-        if (bit is not None) != (mid in FLAG_MEASUREMENTS):
-            raise ProfileError(
-                f"{rw}: '{mid}' "
-                + (
-                    "is a yes/no and needs bit = 0-15"
-                    if bit is None
-                    else f"is not a flag; bit is only for {sorted(FLAG_MEASUREMENTS)}"
-                )
-            )
-        if bit is not None:
-            if isinstance(bit, bool) or not isinstance(bit, int) or not 0 <= bit <= 15:
-                raise ProfileError(f"{rw}: bit must be an integer 0-15")
-            if rtype != "u16":
-                raise ProfileError(f"{rw}: bit needs type 'u16', got '{rtype}'")
-            extra = sorted(
-                {"scale", "offset", "invalid", "word_order", "unit", "byte"} & r.keys()
-            )
-            if extra:
-                raise ProfileError(
-                    f"{rw}: a bit row reads 0 or 1 and takes no {', '.join(extra)}"
-                )
-            parsed_regs.append(
-                {
-                    "measurement": mid,
-                    "display_name": name,
-                    "space": space,
-                    "address": address,
-                    "type": rtype,
-                    "scale": 1.0,
-                    "offset": 0.0,
-                    "word_order": "high_first",
-                    "invalid": None,
-                    "unit": None,
-                    "bit": bit,
-                    "byte": None,
-                }
-            )
-            continue
-        # One byte of a register that holds two readings. Unsigned and one register only: a byte
-        # has no sign of its own, and in a 32-bit pair "low" could mean either word. Refused
-        # rather than ignored, like every other key that does not apply to a row.
-        byte = r.get("byte")
-        if byte is not None:
-            if not isinstance(byte, str) or byte not in BYTES:
-                raise ProfileError(f"{rw}: byte must be one of {sorted(BYTES)}")
-            if rtype != "u16":
-                raise ProfileError(
-                    f"{rw}: byte needs type 'u16', got '{rtype}' -- it selects half of one "
-                    f"unsigned register"
-                )
-        scale = r.get("scale", 1.0)
-        if isinstance(scale, bool) or not isinstance(scale, (int, float)):
-            raise ProfileError(f"{rw}: scale must be a number")
-        if scale == 0:
-            raise ProfileError(f"{rw}: scale must not be 0 (every reading would be 0)")
-        check_finite(float(scale), rw, "scale")
-        unit = _require(r, "unit", str, rw)
-        if unit not in UNITS:
-            raise ProfileError(f"{rw}: unknown unit '{unit}'; known: {sorted(UNITS)}")
-        # value = raw * scale + offset. Zero for almost every register; not zero for the ones
-        # that store a biased temperature so it never goes negative on the wire.
-        offset = r.get("offset", 0.0)
-        if isinstance(offset, bool) or not isinstance(offset, (int, float)):
-            raise ProfileError(f"{rw}: offset must be a number")
-        check_finite(float(offset), rw, "offset")
-        # A raw value meaning "not available". Some vendors answer an unavailable channel with a
-        # sentinel rather than an exception, and decoding that as a number publishes a sleeping
-        # inverter at 3276.7 degrees.
-        invalid = r.get("invalid")
-        if invalid is not None:
-            if isinstance(invalid, bool) or not isinstance(invalid, int):
-                raise ProfileError(f"{rw}: invalid must be an integer raw value")
-            # Zero is refused outright. It is a legitimate reading almost everywhere in this
-            # domain -- AC power at night, battery current at rest, a string in the dark -- so a
-            # sentinel of 0 would permanently and silently suppress real zeroes, which is the one
-            # value this project is most careful never to fabricate OR discard.
-            if invalid == 0:
-                raise ProfileError(
-                    f"{rw}: invalid must not be 0 -- zero is a real reading on almost every "
-                    f"channel, and a sentinel of 0 would suppress it forever"
-                )
-            # On a byte row the sentinel is compared with the extracted byte, so it has to be
-            # one: 0xFFFF there would be a sentinel that can never match.
-            limit = 0xFF if byte else 0xFFFF if words == 1 else 0xFFFFFFFF
-            if not 0 <= invalid <= limit:
-                raise ProfileError(
-                    f"{rw}: invalid must fit "
-                    + (
-                        f"the selected byte (0-{limit})"
-                        if byte
-                        else f"the register width (0-{limit} for '{rtype}')"
-                    )
-                )
-        word_order = r.get("word_order", "high_first")
-        if word_order not in WORD_ORDERS:
-            raise ProfileError(f"{rw}: word_order must be one of {sorted(WORD_ORDERS)}")
-        # Refused rather than ignored on a 16-bit row: a word order on a single register is a
-        # sign the author believes the value spans two, and silently accepting it would leave
-        # that misunderstanding in the file looking honoured.
-        if word_order != "high_first" and words != 2:
-            raise ProfileError(
-                f"{rw}: word_order applies to 32-bit values only; '{rtype}' is one register"
-            )
         parsed_regs.append(
-            {
-                "measurement": mid,
-                "display_name": name,
-                "space": space,
-                "address": address,
-                "type": rtype,
-                "scale": float(scale),
-                "offset": float(offset),
-                "word_order": word_order,
-                "invalid": invalid,
-                "unit": unit,
-                "bit": None,
-                "byte": byte,
-            }
+            _parse_register(r, rw, vocabulary, seen_measurements, blocks)
         )
+    return parsed_regs
 
-    # [status_register]: one register and a table of what its values mean. The table is the
-    # point -- a code nobody wrote down is published as "Unknown (<n>)", never given a meaning.
-    status_register = data.get("status_register")
-    parsed_status = None
-    if status_register is not None:
-        sw = f"{where} [status_register]"
-        _no_unknown_keys(status_register, "status_register", sw)
-        space = _require(status_register, "space", str, sw)
-        if space not in SPACES:
-            raise ProfileError(f"{sw}: space must be one of {sorted(SPACES)}")
-        address = _require(status_register, "address", int, sw)
-        if not covered(space, address, exclude_probe=True):
+
+def _parse_register(
+    r: dict,
+    rw: str,
+    vocabulary: dict[str, str],
+    seen_measurements: set[str],
+    blocks: list[dict],
+) -> dict:
+    _no_unknown_keys(r, "register", rw, refused=("bitmask",))
+    mid = _require(r, "measurement", str, rw)
+    if mid not in vocabulary:
+        known = ", ".join(sorted(vocabulary))
+        raise ProfileError(
+            f"{rw}: unknown measurement '{mid}'.\n"
+            f"  Canonical ids: {known}\n"
+            f"  (see docs/device-profiles/canonical-measurements.md)"
+        )
+    if mid in seen_measurements:
+        raise ProfileError(f"{rw}: measurement '{mid}' mapped twice")
+    seen_measurements.add(mid)
+    name = _require(r, "display_name", str, rw)
+    if not name:
+        raise ProfileError(f"{rw}: display_name must not be empty")
+    check_text(name, rw, "display_name")
+    space = _require(r, "space", str, rw)
+    if space not in SPACES:
+        raise ProfileError(f"{rw}: space must be one of {sorted(SPACES)}")
+    address = _require(r, "address", int, rw)
+    rtype = _require(r, "type", str, rw)
+    if rtype not in TYPES:
+        raise ProfileError(f"{rw}: type must be one of {sorted(TYPES)}")
+    words, _signed = TYPES[rtype]
+    for a in range(address, address + words):
+        if _covered(blocks, space, a, exclude_probe=True):
+            continue
+        if _covered(blocks, space, a):
             raise ProfileError(
-                f"{sw}: register {address} ({space}) is not inside a non-probe [[block]] "
-                f"-- the driver would never read it"
+                f"{rw}: register {a} ({space}) is only inside a probe block. A probe "
+                f"block maps nothing and its read failures are kept out of the RS485 bus "
+                f"counters, so mapping a measurement into one would hide real bus errors "
+                f"on a range this profile actually depends on"
             )
-        values = _require(status_register, "values", dict, sw)
-        if not values:
-            raise ProfileError(f"{sw}: values must list at least one code")
-        names = {}
-        for key, text in values.items():
-            # ASCII only: str.isdigit() also accepts "²" (which int() then refuses with a bare
-            # traceback) and Arabic-Indic digits (which it silently converts).
-            if not (key.isascii() and key.isdigit()) or int(key) > 0xFFFF:
-                raise ProfileError(
-                    f"{sw}: code '{key}' must be a register value, 0-65535"
-                )
-            if not isinstance(text, str) or not text:
-                raise ProfileError(f"{sw}: code {key} needs a non-empty name")
-            check_text(text, sw, key)
-            if int(key) in names:
-                # "7" and "007" are different TOML keys and the same register value; the
-                # second name would never be shown.
-                raise ProfileError(f"{sw}: code {int(key)} is listed twice")
-            names[int(key)] = text
-        parsed_status = {
+        raise ProfileError(
+            f"{rw}: register {a} ({space}) is not inside any declared [[block]] "
+            f"-- the driver would never read it (a {rtype} needs {words} "
+            f"consecutive registers)"
+        )
+    # One bit of a flag register: the reading is that bit, 0 or 1, and nothing else on the
+    # row may apply to it. Refused rather than ignored, so a row that reads like it scales or
+    # offsets a bit never sits in the file looking honoured.
+    if "bitmask" in r:
+        raise ProfileError(f"{rw}: bitmask is not a key; read one flag with bit = 0-15")
+    bit = r.get("bit")
+    if (bit is not None) != (mid in FLAG_MEASUREMENTS):
+        raise ProfileError(
+            f"{rw}: '{mid}' "
+            + (
+                "is a yes/no and needs bit = 0-15"
+                if bit is None
+                else f"is not a flag; bit is only for {sorted(FLAG_MEASUREMENTS)}"
+            )
+        )
+    if bit is not None:
+        if isinstance(bit, bool) or not isinstance(bit, int) or not 0 <= bit <= 15:
+            raise ProfileError(f"{rw}: bit must be an integer 0-15")
+        if rtype != "u16":
+            raise ProfileError(f"{rw}: bit needs type 'u16', got '{rtype}'")
+        extra = sorted(
+            {"scale", "offset", "invalid", "word_order", "unit", "byte"} & r.keys()
+        )
+        if extra:
+            raise ProfileError(
+                f"{rw}: a bit row reads 0 or 1 and takes no {', '.join(extra)}"
+            )
+        return {
+            "measurement": mid,
+            "display_name": name,
             "space": space,
             "address": address,
-            "names": sorted(names.items()),
+            "type": rtype,
+            "scale": 1.0,
+            "offset": 0.0,
+            "word_order": "high_first",
+            "invalid": None,
+            "unit": None,
+            "bit": bit,
+            "byte": None,
         }
+    # One byte of a register that holds two readings. Unsigned and one register only: a byte
+    # has no sign of its own, and in a 32-bit pair "low" could mean either word. Refused
+    # rather than ignored, like every other key that does not apply to a row.
+    byte = r.get("byte")
+    if byte is not None:
+        if not isinstance(byte, str) or byte not in BYTES:
+            raise ProfileError(f"{rw}: byte must be one of {sorted(BYTES)}")
+        if rtype != "u16":
+            raise ProfileError(
+                f"{rw}: byte needs type 'u16', got '{rtype}' -- it selects half of one "
+                f"unsigned register"
+            )
+    scale = r.get("scale", 1.0)
+    if isinstance(scale, bool) or not isinstance(scale, (int, float)):
+        raise ProfileError(f"{rw}: scale must be a number")
+    if scale == 0:
+        raise ProfileError(f"{rw}: scale must not be 0 (every reading would be 0)")
+    check_finite(float(scale), rw, "scale")
+    unit = _require(r, "unit", str, rw)
+    if unit not in UNITS:
+        raise ProfileError(f"{rw}: unknown unit '{unit}'; known: {sorted(UNITS)}")
+    # value = raw * scale + offset. Zero for almost every register; not zero for the ones
+    # that store a biased temperature so it never goes negative on the wire.
+    offset = r.get("offset", 0.0)
+    if isinstance(offset, bool) or not isinstance(offset, (int, float)):
+        raise ProfileError(f"{rw}: offset must be a number")
+    check_finite(float(offset), rw, "offset")
+    # A raw value meaning "not available". Some vendors answer an unavailable channel with a
+    # sentinel rather than an exception, and decoding that as a number publishes a sleeping
+    # inverter at 3276.7 degrees.
+    invalid = r.get("invalid")
+    if invalid is not None:
+        if isinstance(invalid, bool) or not isinstance(invalid, int):
+            raise ProfileError(f"{rw}: invalid must be an integer raw value")
+        # Zero is refused outright. It is a legitimate reading almost everywhere in this
+        # domain -- AC power at night, battery current at rest, a string in the dark -- so a
+        # sentinel of 0 would permanently and silently suppress real zeroes, which is the one
+        # value this project is most careful never to fabricate OR discard.
+        if invalid == 0:
+            raise ProfileError(
+                f"{rw}: invalid must not be 0 -- zero is a real reading on almost every "
+                f"channel, and a sentinel of 0 would suppress it forever"
+            )
+        # On a byte row the sentinel is compared with the extracted byte, so it has to be
+        # one: 0xFFFF there would be a sentinel that can never match.
+        limit = 0xFF if byte else 0xFFFF if words == 1 else 0xFFFFFFFF
+        if not 0 <= invalid <= limit:
+            raise ProfileError(
+                f"{rw}: invalid must fit "
+                + (
+                    f"the selected byte (0-{limit})"
+                    if byte
+                    else f"the register width (0-{limit} for '{rtype}')"
+                )
+            )
+    word_order = r.get("word_order", "high_first")
+    if word_order not in WORD_ORDERS:
+        raise ProfileError(f"{rw}: word_order must be one of {sorted(WORD_ORDERS)}")
+    # Refused rather than ignored on a 16-bit row: a word order on a single register is a
+    # sign the author believes the value spans two, and silently accepting it would leave
+    # that misunderstanding in the file looking honoured.
+    if word_order != "high_first" and words != 2:
+        raise ProfileError(
+            f"{rw}: word_order applies to 32-bit values only; '{rtype}' is one register"
+        )
+    return {
+        "measurement": mid,
+        "display_name": name,
+        "space": space,
+        "address": address,
+        "type": rtype,
+        "scale": float(scale),
+        "offset": float(offset),
+        "word_order": word_order,
+        "invalid": invalid,
+        "unit": unit,
+        "bit": None,
+        "byte": byte,
+    }
 
-    # [[write]] rows: read-only is the default — a register is writable only when declared
-    # here, and even then it stays dormant (see WriteMapping in profile_tables.h).
+
+# [status_register]: one register and a table of what its values mean. The table is the
+# point -- a code nobody wrote down is published as "Unknown (<n>)", never given a meaning.
+def _parse_status_register(data: dict, where: Path, blocks: list[dict]) -> dict | None:
+    status_register = data.get("status_register")
+    if status_register is None:
+        return None
+    sw = f"{where} [status_register]"
+    _no_unknown_keys(status_register, "status_register", sw)
+    space = _require(status_register, "space", str, sw)
+    if space not in SPACES:
+        raise ProfileError(f"{sw}: space must be one of {sorted(SPACES)}")
+    address = _require(status_register, "address", int, sw)
+    if not _covered(blocks, space, address, exclude_probe=True):
+        raise ProfileError(
+            f"{sw}: register {address} ({space}) is not inside a non-probe [[block]] "
+            f"-- the driver would never read it"
+        )
+    values = _require(status_register, "values", dict, sw)
+    if not values:
+        raise ProfileError(f"{sw}: values must list at least one code")
+    names = {}
+    for key, text in values.items():
+        # ASCII only: str.isdigit() also accepts "²" (which int() then refuses with a bare
+        # traceback) and Arabic-Indic digits (which it silently converts).
+        if not (key.isascii() and key.isdigit()) or int(key) > 0xFFFF:
+            raise ProfileError(f"{sw}: code '{key}' must be a register value, 0-65535")
+        if not isinstance(text, str) or not text:
+            raise ProfileError(f"{sw}: code {key} needs a non-empty name")
+        check_text(text, sw, key)
+        if int(key) in names:
+            # "7" and "007" are different TOML keys and the same register value; the
+            # second name would never be shown.
+            raise ProfileError(f"{sw}: code {int(key)} is listed twice")
+        names[int(key)] = text
+    return {
+        "space": space,
+        "address": address,
+        "names": sorted(names.items()),
+    }
+
+
+# [[write]] rows: read-only is the default — a register is writable only when declared
+# here, and even then it stays dormant (see WriteMapping in profile_tables.h).
+def _parse_writes(
+    data: dict,
+    where: Path,
+    commands: dict[str, str],
+    enum_command_names: set[str],
+    parsed_regs: list[dict],
+) -> list[dict]:
     writes = data.get("write", [])
     seen_commands: set[str] = set()
     parsed_writes = []
     for i, wr in enumerate(writes):
         ww = f"{where} [[write]] #{i + 1}"
-        _no_unknown_keys(
-            wr,
-            "write",
-            ww,
-            refused=("offset", "word_order", "invalid", "bitmask", "bit", "byte"),
+        parsed_writes.append(
+            _parse_write(
+                wr, ww, commands, enum_command_names, seen_commands, parsed_regs
+            )
         )
-        cmd = _require(wr, "command", str, ww)
-        if cmd not in commands:
-            raise ProfileError(
-                f"{ww}: unknown command '{cmd}'.\n"
-                f"  Numeric setpoint commands: {', '.join(sorted(commands))}"
-            )
-        if cmd in seen_commands:
-            raise ProfileError(f"{ww}: command '{cmd}' mapped twice")
-        seen_commands.add(cmd)
-        name = _require(wr, "display_name", str, ww)
-        if not name:
-            raise ProfileError(f"{ww}: display_name must not be empty")
-        check_text(name, ww, "display_name")
-        space = _require(wr, "space", str, ww)
-        if space != "holding":
-            raise ProfileError(
-                f"{ww}: writes go to holding registers; space must be "
-                f"'holding' (input registers are read-only by definition)"
-            )
-        address = _require(wr, "address", int, ww)
-        if not 0 <= address <= 0xFFFF:
-            raise ProfileError(f"{ww}: address must be 0-65535")
-        rtype = _require(wr, "type", str, ww)
-        if rtype not in TYPES:
-            raise ProfileError(f"{ww}: type must be one of {sorted(TYPES)}")
-        words, _signed = TYPES[rtype]
-        function = wr.get(
-            "function", "write_single" if words == 1 else "write_multiple"
+    return parsed_writes
+
+
+def _parse_write(
+    wr: dict,
+    ww: str,
+    commands: dict[str, str],
+    enum_command_names: set[str],
+    seen_commands: set[str],
+    parsed_regs: list[dict],
+) -> dict:
+    _no_unknown_keys(
+        wr,
+        "write",
+        ww,
+        refused=("offset", "word_order", "invalid", "bitmask", "bit", "byte"),
+    )
+    cmd = _require(wr, "command", str, ww)
+    if cmd not in commands:
+        raise ProfileError(
+            f"{ww}: unknown command '{cmd}'.\n"
+            f"  Numeric setpoint commands: {', '.join(sorted(commands))}"
         )
-        if function not in ("write_single", "write_multiple"):
-            raise ProfileError(f"{ww}: function must be write_single or write_multiple")
-        if function == "write_single" and words != 1:
-            raise ProfileError(
-                f"{ww}: a {rtype} spans 2 registers and needs "
-                f'function = "write_multiple" (FC 0x10)'
-            )
-        scale = wr.get("scale", 1.0)
-        if isinstance(scale, bool) or not isinstance(scale, (int, float)) or scale == 0:
-            raise ProfileError(f"{ww}: scale must be a non-zero number")
-        check_finite(float(scale), ww, "scale")
-        # Read rows may carry a negative scale -- that is how a device reporting the opposite sign
-        # convention to ours gets corrected. A WRITE row may not: execute() computes
-        # raw = value / scale and refuses anything below zero as out of range, so a negative scale
-        # here produces a row that passes every check and then rejects every value sent to it.
-        if scale < 0:
-            raise ProfileError(
-                f"{ww}: scale must be positive on a write row -- the write path computes "
-                f"raw = value / scale and refuses a negative raw, so a negative scale makes "
-                f"the row silently undispatchable (negative scale IS allowed on read rows)"
-            )
-        # Same reason, one step further: the inverse of raw * scale + offset is
-        # (value - offset) / scale, which the write path does not implement. Accepting the key
-        # here would write a value the device reads back as something else.
-        if "offset" in wr:
-            raise ProfileError(
-                f"{ww}: offset is not supported on a write row (read rows only) -- the write "
-                f"path does not invert it, so the register would receive the wrong value"
-            )
-        if "word_order" in wr:
-            raise ProfileError(
-                f"{ww}: word_order is not supported on a write row -- the write path sends a "
-                f"single 16-bit register (FC06), so there is no word order to choose"
-            )
-        if "invalid" in wr:
-            raise ProfileError(
-                f"{ww}: invalid is a READ concept -- it marks a value the device reports as "
-                f"unavailable, and there is nothing to skip when writing"
-            )
-        # Part of a register is not something FC06 can set: it writes all sixteen bits, so a
-        # masked field would clear whatever shares the register with it. Several vendors do pack a
-        # mode in beside unrelated flags, so the key is recognised and refused by name rather than
-        # ignored -- an ignored `bitmask` would produce a row that looks masked and writes whole.
-        if "bitmask" in wr or "bit" in wr or "byte" in wr:
-            raise ProfileError(
-                f"{ww}: bit/bitmask/byte is not supported -- FC06 writes the whole register, so "
-                f"setting part of one needs read-modify-write, which the write path does not do. A "
-                f"masked field would clear its neighbours in the same register"
-            )
-        verified = wr.get("verified", False)
-        if not isinstance(verified, bool):
-            raise ProfileError(f"{ww}: verified must be a boolean")
-        # A setpoint must be readable as its canonical measurement, or nobody can tell what the
-        # device is doing -- only what it was last asked to do -- and the bench check behind
-        # `verified` (write, READ BACK, compare) cannot be done. Unverified rows without one stay
-        # valid research; the driver just never serves them, opt-in or not.
-        readback = READBACK.get(cmd)
-        # Read as the whole register, like the write: a `byte` row sees half of what FC06 sets, so
-        # it could agree with a write that had overwritten the other half.
-        #
-        # And the SAME register, read the same way: holding space, this address, this type and
-        # this scale, with no offset. The measurement name alone is not enough: a reading from an
-        # input register, another address or another scale does not witness the register being
-        # written, and the skip-when-equal pre-read would compare against a different value.
-        has_readback = readback is not None and any(
-            r["measurement"] == readback
-            and r["byte"] is None
-            and r["bit"] is None
-            and r["space"] == space
-            and r["address"] == address
-            and r["type"] == rtype
-            and r["scale"] == float(scale)
-            and r["offset"] == 0.0
-            for r in parsed_regs
+    if cmd in seen_commands:
+        raise ProfileError(f"{ww}: command '{cmd}' mapped twice")
+    seen_commands.add(cmd)
+    name = _require(wr, "display_name", str, ww)
+    if not name:
+        raise ProfileError(f"{ww}: display_name must not be empty")
+    check_text(name, ww, "display_name")
+    space = _require(wr, "space", str, ww)
+    if space != "holding":
+        raise ProfileError(
+            f"{ww}: writes go to holding registers; space must be "
+            f"'holding' (input registers are read-only by definition)"
         )
-        if verified and not has_readback:
+    address = _require(wr, "address", int, ww)
+    if not 0 <= address <= 0xFFFF:
+        raise ProfileError(f"{ww}: address must be 0-65535")
+    rtype = _require(wr, "type", str, ww)
+    if rtype not in TYPES:
+        raise ProfileError(f"{ww}: type must be one of {sorted(TYPES)}")
+    words, _signed = TYPES[rtype]
+    function = wr.get("function", "write_single" if words == 1 else "write_multiple")
+    if function not in ("write_single", "write_multiple"):
+        raise ProfileError(f"{ww}: function must be write_single or write_multiple")
+    if function == "write_single" and words != 1:
+        raise ProfileError(
+            f"{ww}: a {rtype} spans 2 registers and needs "
+            f'function = "write_multiple" (FC 0x10)'
+        )
+    scale = wr.get("scale", 1.0)
+    if isinstance(scale, bool) or not isinstance(scale, (int, float)) or scale == 0:
+        raise ProfileError(f"{ww}: scale must be a non-zero number")
+    check_finite(float(scale), ww, "scale")
+    # Read rows may carry a negative scale -- that is how a device reporting the opposite sign
+    # convention to ours gets corrected. A WRITE row may not: execute() computes
+    # raw = value / scale and refuses anything below zero as out of range, so a negative scale
+    # here produces a row that passes every check and then rejects every value sent to it.
+    if scale < 0:
+        raise ProfileError(
+            f"{ww}: scale must be positive on a write row -- the write path computes "
+            f"raw = value / scale and refuses a negative raw, so a negative scale makes "
+            f"the row silently undispatchable (negative scale IS allowed on read rows)"
+        )
+    # Same reason, one step further: the inverse of raw * scale + offset is
+    # (value - offset) / scale, which the write path does not implement. Accepting the key
+    # here would write a value the device reads back as something else.
+    if "offset" in wr:
+        raise ProfileError(
+            f"{ww}: offset is not supported on a write row (read rows only) -- the write "
+            f"path does not invert it, so the register would receive the wrong value"
+        )
+    if "word_order" in wr:
+        raise ProfileError(
+            f"{ww}: word_order is not supported on a write row -- the write path sends a "
+            f"single 16-bit register (FC06), so there is no word order to choose"
+        )
+    if "invalid" in wr:
+        raise ProfileError(
+            f"{ww}: invalid is a READ concept -- it marks a value the device reports as "
+            f"unavailable, and there is nothing to skip when writing"
+        )
+    # Part of a register is not something FC06 can set: it writes all sixteen bits, so a
+    # masked field would clear whatever shares the register with it. Several vendors do pack a
+    # mode in beside unrelated flags, so the key is recognised and refused by name rather than
+    # ignored -- an ignored `bitmask` would produce a row that looks masked and writes whole.
+    if "bitmask" in wr or "bit" in wr or "byte" in wr:
+        raise ProfileError(
+            f"{ww}: bit/bitmask/byte is not supported -- FC06 writes the whole register, so "
+            f"setting part of one needs read-modify-write, which the write path does not do. A "
+            f"masked field would clear its neighbours in the same register"
+        )
+    verified = wr.get("verified", False)
+    if not isinstance(verified, bool):
+        raise ProfileError(f"{ww}: verified must be a boolean")
+    # A setpoint must be readable as its canonical measurement, or nobody can tell what the
+    # device is doing -- only what it was last asked to do -- and the bench check behind
+    # `verified` (write, READ BACK, compare) cannot be done. Unverified rows without one stay
+    # valid research; the driver just never serves them, opt-in or not.
+    readback = READBACK.get(cmd)
+    # Read as the whole register, like the write: a `byte` row sees half of what FC06 sets, so
+    # it could agree with a write that had overwritten the other half.
+    #
+    # And the SAME register, read the same way: holding space, this address, this type and
+    # this scale, with no offset. The measurement name alone is not enough: a reading from an
+    # input register, another address or another scale does not witness the register being
+    # written, and the skip-when-equal pre-read would compare against a different value.
+    has_readback = readback is not None and any(
+        r["measurement"] == readback
+        and r["byte"] is None
+        and r["bit"] is None
+        and r["space"] == space
+        and r["address"] == address
+        and r["type"] == rtype
+        and r["scale"] == float(scale)
+        and r["offset"] == 0.0
+        for r in parsed_regs
+    )
+    if verified and not has_readback:
+        raise ProfileError(
+            f"{ww}: verified = true needs a read-back -- map the setpoint as a [[register]] "
+            + (
+                f'with measurement = "{readback}"'
+                if readback
+                else f"(no canonical read-back measurement exists for '{cmd}' yet; add one "
+                f"to measurement.h and to READBACK in this script)"
+            )
+        )
+
+    row = {
+        "command": cmd,
+        "display_name": name,
+        "address": address,
+        "type": rtype,
+        "function": function,
+        "scale": float(scale),
+        "verified": verified,
+        "has_readback": has_readback,
+    }
+
+    if cmd in enum_command_names:
+        row.update(_mode_write_fields(wr, ww, cmd, rtype, words))
+    else:
+        row.update(_range_write_fields(wr, ww, cmd, rtype, scale))
+    return row
+
+
+def _mode_write_fields(wr: dict, ww: str, cmd: str, rtype: str, words: int) -> dict:
+    # A mode setpoint. Bounds, a step and a unit describe a range, and this is a list --
+    # accepting them would mean publishing a range the device does not have.
+    for key in ("minimum", "maximum", "step", "unit"):
+        if key in wr:
             raise ProfileError(
-                f"{ww}: verified = true needs a read-back -- map the setpoint as a [[register]] "
-                + (
-                    f'with measurement = "{readback}"'
-                    if readback
-                    else f"(no canonical read-back measurement exists for '{cmd}' yet; add one "
-                    f"to measurement.h and to READBACK in this script)"
-                )
+                f"{ww}: '{key}' does not apply to '{cmd}', which selects from a list "
+                f"rather than moving along a range -- declare `options` instead"
             )
+    if words != 1:
+        raise ProfileError(
+            f"{ww}: a mode setpoint must be a single register (u16/s16); "
+            f"'{rtype}' spans {words}"
+        )
+    options = wr.get("options")
+    if not isinstance(options, list) or not options:
+        raise ProfileError(
+            f"{ww}: '{cmd}' needs a non-empty `options` list, e.g.\n"
+            f'  options = [{{ value = 0, label = "Self-consumption" }}, '
+            f'{{ value = 2, label = "Forced" }}]\n'
+            f"  A mode write with no declared modes is refused at runtime: nothing can "
+            f"range-check it and Home Assistant would show an empty dropdown"
+        )
+    if len(options) > MAX_ENUM_OPTIONS:
+        raise ProfileError(
+            f"{ww}: {len(options)} options, at most {MAX_ENUM_OPTIONS} are supported"
+        )
+    parsed_options = []
+    seen_values: set[int] = set()
+    seen_labels: set[str] = set()
+    for j, opt in enumerate(options):
+        ow = f"{ww} options[{j}]"
+        if not isinstance(opt, dict):
+            raise ProfileError(f"{ow}: each option must be a table with value + label")
+        _no_unknown_keys(opt, "option", ow)
+        value = _require(opt, "value", int, ow)
+        if not 0 <= value <= 0xFFFF:
+            raise ProfileError(f"{ow}: value must be 0-65535")
+        if value in seen_values:
+            raise ProfileError(f"{ow}: value {value} declared twice")
+        seen_values.add(value)
+        label = _require(opt, "label", str, ow)
+        if not label:
+            raise ProfileError(f"{ow}: label must not be empty")
+        check_text(label, ow, "label")
+        # Home Assistant identifies a select option BY its label, so two options sharing
+        # one would give the user a dropdown where one entry silently shadows the other.
+        if label in seen_labels:
+            raise ProfileError(f"{ow}: label '{label}' declared twice")
+        seen_labels.add(label)
+        parsed_options.append({"value": value, "label": label})
+    return {
+        "unit": None,
+        "minimum": 0.0,
+        "maximum": 0.0,
+        "step": 0.0,
+        "options": parsed_options,
+    }
 
-        row = {
-            "command": cmd,
-            "display_name": name,
-            "address": address,
-            "type": rtype,
-            "function": function,
-            "scale": float(scale),
-            "verified": verified,
-            "has_readback": has_readback,
-        }
 
-        if cmd in enum_command_names:
-            # A mode setpoint. Bounds, a step and a unit describe a range, and this is a list --
-            # accepting them would mean publishing a range the device does not have.
-            for key in ("minimum", "maximum", "step", "unit"):
-                if key in wr:
-                    raise ProfileError(
-                        f"{ww}: '{key}' does not apply to '{cmd}', which selects from a list "
-                        f"rather than moving along a range -- declare `options` instead"
-                    )
-            if words != 1:
-                raise ProfileError(
-                    f"{ww}: a mode setpoint must be a single register (u16/s16); "
-                    f"'{rtype}' spans {words}"
-                )
-            options = wr.get("options")
-            if not isinstance(options, list) or not options:
-                raise ProfileError(
-                    f"{ww}: '{cmd}' needs a non-empty `options` list, e.g.\n"
-                    f'  options = [{{ value = 0, label = "Self-consumption" }}, '
-                    f'{{ value = 2, label = "Forced" }}]\n'
-                    f"  A mode write with no declared modes is refused at runtime: nothing can "
-                    f"range-check it and Home Assistant would show an empty dropdown"
-                )
-            if len(options) > MAX_ENUM_OPTIONS:
-                raise ProfileError(
-                    f"{ww}: {len(options)} options, at most {MAX_ENUM_OPTIONS} are supported"
-                )
-            parsed_options = []
-            seen_values: set[int] = set()
-            seen_labels: set[str] = set()
-            for j, opt in enumerate(options):
-                ow = f"{ww} options[{j}]"
-                if not isinstance(opt, dict):
-                    raise ProfileError(
-                        f"{ow}: each option must be a table with value + label"
-                    )
-                _no_unknown_keys(opt, "option", ow)
-                value = _require(opt, "value", int, ow)
-                if not 0 <= value <= 0xFFFF:
-                    raise ProfileError(f"{ow}: value must be 0-65535")
-                if value in seen_values:
-                    raise ProfileError(f"{ow}: value {value} declared twice")
-                seen_values.add(value)
-                label = _require(opt, "label", str, ow)
-                if not label:
-                    raise ProfileError(f"{ow}: label must not be empty")
-                check_text(label, ow, "label")
-                # Home Assistant identifies a select option BY its label, so two options sharing
-                # one would give the user a dropdown where one entry silently shadows the other.
-                if label in seen_labels:
-                    raise ProfileError(f"{ow}: label '{label}' declared twice")
-                seen_labels.add(label)
-                parsed_options.append({"value": value, "label": label})
-            row.update(
-                {
-                    "unit": None,
-                    "minimum": 0.0,
-                    "maximum": 0.0,
-                    "step": 0.0,
-                    "options": parsed_options,
-                }
+def _range_write_fields(wr: dict, ww: str, cmd: str, rtype: str, scale: float) -> dict:
+    if "options" in wr:
+        raise ProfileError(
+            f"{ww}: `options` applies only to a mode setpoint; '{cmd}' takes a number, "
+            f"so declare minimum/maximum/step instead"
+        )
+    unit = _require(wr, "unit", str, ww)
+    if unit not in UNITS:
+        raise ProfileError(f"{ww}: unknown unit '{unit}'; known: {sorted(UNITS)}")
+    minimum = wr.get("minimum")
+    maximum = wr.get("maximum")
+    for key, val in (("minimum", minimum), ("maximum", maximum)):
+        if val is None:
+            raise ProfileError(
+                f"{ww}: '{key}' is required for a write register -- "
+                f"the dispatcher refuses unbounded writes"
             )
-        else:
-            if "options" in wr:
-                raise ProfileError(
-                    f"{ww}: `options` applies only to a mode setpoint; '{cmd}' takes a number, "
-                    f"so declare minimum/maximum/step instead"
-                )
-            unit = _require(wr, "unit", str, ww)
-            if unit not in UNITS:
-                raise ProfileError(
-                    f"{ww}: unknown unit '{unit}'; known: {sorted(UNITS)}"
-                )
-            minimum = wr.get("minimum")
-            maximum = wr.get("maximum")
-            for key, val in (("minimum", minimum), ("maximum", maximum)):
-                if val is None:
-                    raise ProfileError(
-                        f"{ww}: '{key}' is required for a write register -- "
-                        f"the dispatcher refuses unbounded writes"
-                    )
-                if isinstance(val, bool) or not isinstance(val, (int, float)):
-                    raise ProfileError(f"{ww}: '{key}' must be a number")
-                check_finite(float(val), ww, key)
-            if not minimum < maximum:
-                raise ProfileError(f"{ww}: minimum must be < maximum")
-            # The write path computes raw = value / scale and refuses a negative raw, so a
-            # negative minimum would be advertised to Home Assistant and then refused every time.
-            if minimum < 0:
-                raise ProfileError(
-                    f"{ww}: minimum must be >= 0 -- the write path refuses a negative raw value, "
-                    f"so a negative bound would be offered and then never accepted"
-                )
-            # The largest raw value must fit the register's type. An s16 row with
-            # maximum / scale above 32767 would send, say, 35000 -- which the device reads as
-            # -30536: a value inside the declared range lands as its opposite.
-            raw_max = {
-                "u16": 0xFFFF,
-                "s16": 0x7FFF,
-                "u32": 0xFFFFFFFF,
-                "s32": 0x7FFFFFFF,
-            }[rtype]
-            if maximum / float(scale) > raw_max:
-                raise ProfileError(
-                    f"{ww}: maximum {maximum} / scale {scale} = {maximum / float(scale):g} does "
-                    f"not fit a {rtype} (largest {raw_max}); the device would read it as a "
-                    f"different number"
-                )
-            step = wr.get("step", 1.0)
-            if (
-                isinstance(step, bool)
-                or not isinstance(step, (int, float))
-                or step <= 0
-            ):
-                raise ProfileError(f"{ww}: step must be a positive number")
-            check_finite(float(step), ww, "step")
-            row.update(
-                {
-                    "unit": unit,
-                    "minimum": float(minimum),
-                    "maximum": float(maximum),
-                    "step": float(step),
-                    "options": [],
-                }
-            )
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            raise ProfileError(f"{ww}: '{key}' must be a number")
+        check_finite(float(val), ww, key)
+    if not minimum < maximum:
+        raise ProfileError(f"{ww}: minimum must be < maximum")
+    # The write path computes raw = value / scale and refuses a negative raw, so a
+    # negative minimum would be advertised to Home Assistant and then refused every time.
+    if minimum < 0:
+        raise ProfileError(
+            f"{ww}: minimum must be >= 0 -- the write path refuses a negative raw value, "
+            f"so a negative bound would be offered and then never accepted"
+        )
+    # The largest raw value must fit the register's type. An s16 row with
+    # maximum / scale above 32767 would send, say, 35000 -- which the device reads as
+    # -30536: a value inside the declared range lands as its opposite.
+    raw_max = {
+        "u16": 0xFFFF,
+        "s16": 0x7FFF,
+        "u32": 0xFFFFFFFF,
+        "s32": 0x7FFFFFFF,
+    }[rtype]
+    if maximum / float(scale) > raw_max:
+        raise ProfileError(
+            f"{ww}: maximum {maximum} / scale {scale} = {maximum / float(scale):g} does "
+            f"not fit a {rtype} (largest {raw_max}); the device would read it as a "
+            f"different number"
+        )
+    step = wr.get("step", 1.0)
+    if isinstance(step, bool) or not isinstance(step, (int, float)) or step <= 0:
+        raise ProfileError(f"{ww}: step must be a positive number")
+    check_finite(float(step), ww, "step")
+    return {
+        "unit": unit,
+        "minimum": float(minimum),
+        "maximum": float(maximum),
+        "step": float(step),
+        "options": [],
+    }
 
-        parsed_writes.append(row)
 
+def parse_profile(
+    path: Path,
+    vocabulary: dict[str, str],
+    commands: dict[str, str],
+    enum_command_names: set[str],
+) -> dict:
+    with path.open("rb") as f:
+        data = tomllib.load(f)
+    where = path.relative_to(ROOT)
+    _no_unknown_keys(data, "top", f"{where}")
+
+    meta = _parse_meta(data, where)
+    serial = _parse_serial(data.get("serial"), where)
+    tcp_port = _parse_tcp_port(data.get("tcp"), meta["transports"], where)
+    blocks = _parse_blocks(data, where)
+    registers = _parse_registers(data, where, vocabulary, blocks)
+    status_register = _parse_status_register(data, where, blocks)
+    writes = _parse_writes(data, where, commands, enum_command_names, registers)
     return {
         "path": where,
-        "id": pid,
-        "display_name": display,
-        "manufacturer": manufacturer,
-        "status": status,
-        "default": default,
-        "phases": phases,
-        "mppts": mppts,
-        "battery": battery,
-        "transports": transports,
-        "serial": parsed_serial,
+        **meta,
+        "serial": serial,
         "tcp_port": tcp_port,
-        "blocks": parsed_blocks,
-        "registers": parsed_regs,
-        "writes": parsed_writes,
-        "status_register": parsed_status,
+        "blocks": blocks,
+        "registers": registers,
+        "writes": writes,
+        "status_register": status_register,
     }
 
 
