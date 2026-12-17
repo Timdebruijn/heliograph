@@ -108,128 +108,7 @@ bool MqttOutput::begin(const BridgeInfo& bridge) {
         g_client.onMessage([this](const espMqttClientTypes::MessageProperties& properties,
                                   const char* topic, const uint8_t* payload, size_t len,
                                   size_t index, size_t total) {
-            if (topic == nullptr) {
-                return;
-            }
-            if (!isLiveCommand(properties.retain, index, len, total)) {
-                // Named, because a retained command sits on the broker and is refused again on
-                // every reconnect: without a line nobody learns why "it does nothing". Once per
-                // delivery.
-                if (properties.retain && index == 0) {
-                    log::warn("MQTT: ignored a retained message on %s -- commands act only when "
-                              "published live; clear it with an empty retained publish",
-                              topic);
-                }
-                return;
-            }
-            const std::string t(topic);
-            if (commandSubmit_ != nullptr) {
-                // Locked: channels_ can be grown (reallocated) by channelFor() on the OTHER
-                // task at any moment -- see channelsMutex_'s comment in the header.
-                std::lock_guard<std::mutex> lock(channelsMutex_);
-                // Checked against every device's own topic, not just one: commandSet() is
-                // built from a per-device MqttTopics, so a bridge polling several inverters
-                // has one of these per device, and only the channel loop knows all of them.
-                for (auto& channel : channels_) {
-                    if (t != channel.topics.commandSet()) {
-                        continue;
-                    }
-                    // Unlike REST, nothing upstream of this callback bounds a publisher's
-                    // message size -- any client that can publish to the broker can reach
-                    // this topic. A real command body fits in well under 200 bytes; reject
-                    // rather than parse anything grossly larger.
-                    if (len == 0 || len > kMaxCommandPayloadBytes) {
-                        return;
-                    }
-                    const std::string   body(reinterpret_cast<const char*>(payload), len);
-                    InverterCommand     command;
-                    json_util::CommandRequestError parseError;
-                    std::string                    ack;
-                    if (!json_util::parseCommandRequest(body, command, parseError)) {
-                        if (json_util::buildCommandRejectedPayload(
-                                parseError.field + ": " + parseError.message, ack)) {
-                            publishTracked(channel.topics.commandResult().c_str(), 0, false,
-                                           ack.c_str());
-                        } else {
-                            log::warn("command ack for %s: rejection payload too large",
-                                      channel.id.c_str());
-                        }
-                        return;
-                    }
-                    command.source       = CommandSource::Mqtt;
-                    const auto requestId = commandSubmit_(channel.id, command);
-                    bool       ackOk;
-                    if (!requestId.has_value()) {
-                        ackOk =
-                            json_util::buildCommandRejectedPayload("a command is already pending",
-                                                                   ack);
-                    } else {
-                        ackOk = json_util::buildCommandAcceptedPayload(*requestId, ack);
-                        // Only recorded as pending if the ack actually serialised: otherwise
-                        // the caller never learns this request id, so there is no one who
-                        // could ever be waiting on loop() to republish its outcome.
-                        if (ackOk) {
-                            channel.pendingCommandRequestId = *requestId;
-                        }
-                    }
-                    if (ackOk) {
-                        publishTracked(channel.topics.commandResult().c_str(), 0, false,
-                                       ack.c_str());
-                    } else {
-                        // The command is genuinely enqueued (commandSubmit_ already returned
-                        // a real id) -- only the ack failed to serialise. Logged rather than
-                        // silently dropped; request_id is capped at kMaxRequestIdLength, so
-                        // this should not actually be reachable, only defended against.
-                        log::warn("command ack for %s: accept payload too large",
-                                  channel.id.c_str());
-                    }
-                    return;
-                }
-            }
-            if (t == topics_.drmSet()) {
-                if (drmCommand_ == nullptr || len == 0 || len > 16) {
-                    return;  // mode names are short; anything longer is not one
-                }
-                std::string mode(reinterpret_cast<const char*>(payload), len);
-                drmCommand_(mode);
-                relayAckRequested_ = true;  // ack states + mode, accepted or not
-                return;
-            }
-            const std::string prefix = topics_.prefix() + "/relay/";
-            if (relayCommand_ == nullptr || t.rfind(prefix, 0) != 0 ||
-                t.size() <= prefix.size()) {
-                return;
-            }
-            const size_t slash = t.find('/', prefix.size());
-            if (slash == std::string::npos || t.substr(slash) != "/set") {
-                return;
-            }
-            const std::string num = t.substr(prefix.size(), slash - prefix.size());
-            if (num.empty() || num.size() > 2 ||
-                num.find_first_not_of("0123456789") != std::string::npos) {
-                return;
-            }
-            const int idx = std::stoi(num);
-            if (idx < 0 || idx >= relayCount_) {
-                return;
-            }
-            char body[8] = {};
-            memcpy(body, payload, len < sizeof(body) - 1 ? len : sizeof(body) - 1);
-            bool on;
-            if (strcmp(body, "ON") == 0 || strcmp(body, "1") == 0) {
-                on = true;
-            } else if (strcmp(body, "OFF") == 0 || strcmp(body, "0") == 0) {
-                on = false;
-            } else {
-                return;  // unknown payload: ignore rather than guess
-            }
-            // Outcome is not published from here (wrong task); the flag makes loop() ack
-            // the real state on its next tick REGARDLESS of whether the state changed --
-            // a refused or no-op command otherwise changes no mask bit, nothing would be
-            // published, and the HA switch would hang in "switching" instead of snapping
-            // back.
-            relayCommand_(static_cast<uint8_t>(idx), on);
-            relayAckRequested_ = true;
+            handleMessage(properties.retain, topic, payload, len, index, total);
         });
     }
 
@@ -239,12 +118,156 @@ bool MqttOutput::begin(const BridgeInfo& bridge) {
     return true;
 }
 
+void MqttOutput::handleMessage(bool retained, const char* topic, const uint8_t* payload,
+                               size_t len, size_t index, size_t total) {
+    if (topic == nullptr) {
+        return;
+    }
+    if (!isLiveCommand(retained, index, len, total)) {
+        // Named, because a retained command sits on the broker and is refused again on
+        // every reconnect: without a line nobody learns why "it does nothing". Once per
+        // delivery.
+        if (retained && index == 0) {
+            log::warn("MQTT: ignored a retained message on %s -- commands act only when "
+                      "published live; clear it with an empty retained publish",
+                      topic);
+        }
+        return;
+    }
+    const std::string t(topic);
+    if (handleCommandMessage(t, payload, len)) {
+        return;
+    }
+    if (t == topics_.drmSet()) {
+        handleDrmMessage(payload, len);
+        return;
+    }
+    handleRelayMessage(t, payload, len);
+}
+
+bool MqttOutput::handleCommandMessage(const std::string& t, const uint8_t* payload,
+                                      size_t len) {
+    if (commandSubmit_ == nullptr) {
+        return false;
+    }
+    // Locked: channels_ can be grown (reallocated) by channelFor() on the OTHER
+    // task at any moment -- see channelsMutex_'s comment in the header.
+    std::lock_guard<std::mutex> lock(channelsMutex_);
+    // Checked against every device's own topic, not just one: commandSet() is
+    // built from a per-device MqttTopics, so a bridge polling several inverters
+    // has one of these per device, and only the channel loop knows all of them.
+    for (auto& channel : channels_) {
+        if (t != channel.topics.commandSet()) {
+            continue;
+        }
+        // Unlike REST, nothing upstream of this callback bounds a publisher's
+        // message size -- any client that can publish to the broker can reach
+        // this topic. A real command body fits in well under 200 bytes; reject
+        // rather than parse anything grossly larger.
+        if (len == 0 || len > kMaxCommandPayloadBytes) {
+            return true;
+        }
+        const std::string   body(reinterpret_cast<const char*>(payload), len);
+        InverterCommand     command;
+        json_util::CommandRequestError parseError;
+        std::string                    ack;
+        if (!json_util::parseCommandRequest(body, command, parseError)) {
+            if (json_util::buildCommandRejectedPayload(
+                    parseError.field + ": " + parseError.message, ack)) {
+                publishTracked(channel.topics.commandResult().c_str(), 0, false,
+                               ack.c_str());
+            } else {
+                log::warn("command ack for %s: rejection payload too large",
+                          channel.id.c_str());
+            }
+            return true;
+        }
+        command.source       = CommandSource::Mqtt;
+        const auto requestId = commandSubmit_(channel.id, command);
+        bool       ackOk;
+        if (!requestId.has_value()) {
+            ackOk =
+                json_util::buildCommandRejectedPayload("a command is already pending",
+                                                       ack);
+        } else {
+            ackOk = json_util::buildCommandAcceptedPayload(*requestId, ack);
+            // Only recorded as pending if the ack actually serialised: otherwise
+            // the caller never learns this request id, so there is no one who
+            // could ever be waiting on loop() to republish its outcome.
+            if (ackOk) {
+                channel.pendingCommandRequestId = *requestId;
+            }
+        }
+        if (ackOk) {
+            publishTracked(channel.topics.commandResult().c_str(), 0, false,
+                           ack.c_str());
+        } else {
+            // The command is genuinely enqueued (commandSubmit_ already returned
+            // a real id) -- only the ack failed to serialise. Logged rather than
+            // silently dropped; request_id is capped at kMaxRequestIdLength, so
+            // this should not actually be reachable, only defended against.
+            log::warn("command ack for %s: accept payload too large",
+                      channel.id.c_str());
+        }
+        return true;
+    }
+    return false;
+}
+
+void MqttOutput::handleDrmMessage(const uint8_t* payload, size_t len) {
+    if (drmCommand_ == nullptr || len == 0 || len > 16) {
+        return;  // mode names are short; anything longer is not one
+    }
+    std::string mode(reinterpret_cast<const char*>(payload), len);
+    drmCommand_(mode);
+    relayAckRequested_ = true;  // ack states + mode, accepted or not
+}
+
+void MqttOutput::handleRelayMessage(const std::string& t, const uint8_t* payload,
+                                    size_t len) {
+    const std::string prefix = topics_.prefix() + "/relay/";
+    if (relayCommand_ == nullptr || t.rfind(prefix, 0) != 0 ||
+        t.size() <= prefix.size()) {
+        return;
+    }
+    const size_t slash = t.find('/', prefix.size());
+    if (slash == std::string::npos || t.substr(slash) != "/set") {
+        return;
+    }
+    const std::string num = t.substr(prefix.size(), slash - prefix.size());
+    if (num.empty() || num.size() > 2 ||
+        num.find_first_not_of("0123456789") != std::string::npos) {
+        return;
+    }
+    const int idx = std::stoi(num);
+    if (idx < 0 || idx >= relayCount_) {
+        return;
+    }
+    char body[8] = {};
+    memcpy(body, payload, len < sizeof(body) - 1 ? len : sizeof(body) - 1);
+    bool on;
+    if (strcmp(body, "ON") == 0 || strcmp(body, "1") == 0) {
+        on = true;
+    } else if (strcmp(body, "OFF") == 0 || strcmp(body, "0") == 0) {
+        on = false;
+    } else {
+        return;  // unknown payload: ignore rather than guess
+    }
+    // Outcome is not published from here (wrong task); the flag makes loop() ack
+    // the real state on its next tick REGARDLESS of whether the state changed --
+    // a refused or no-op command otherwise changes no mask bit, nothing would be
+    // published, and the HA switch would hang in "switching" instead of snapping
+    // back.
+    relayCommand_(static_cast<uint8_t>(idx), on);
+    relayAckRequested_ = true;
+}
+
 bool MqttOutput::connected() const { return started_ && g_client.connected(); }
 
 MqttOutput::Channel& MqttOutput::channelFor(const DeviceView& view, const BridgeInfo& bridge) {
     // Locked for the search-and-possibly-grow below: push_back can reallocate channels_'s
-    // backing storage, and onMessage walks the same vector from a different task. Released
-    // before returning: the reference is only used from THIS task (only loop() calls
+    // backing storage, and handleCommandMessage() walks the same vector from a different task.
+    // Released before returning: the reference is only used from THIS task (only loop() calls
     // channelFor()), so the lock need not span the caller's use of it.
     std::lock_guard<std::mutex> lock(channelsMutex_);
     for (auto& c : channels_) {
@@ -356,50 +379,10 @@ bool MqttOutput::onConnected(Channel& channel, const DeviceState& state,
 
 void MqttOutput::loop(const std::vector<DeviceView>& devices, const BridgeInfo& bridge,
                       const DiagnosticsSnapshot& diagnostics, uint64_t nowMs) {
-    if (!started_) {
+    if (!started_ || !keepConnected(nowMs)) {
         return;
     }
-
-    if (!g_client.connected()) {
-        wasConnected_ = false;
-        if (nowMs < nextReconnectMs_) {
-            return;
-        }
-        // connect() is NON-BLOCKING: it returns true when the attempt was *started*, not when
-        // it succeeded. Always arm the back-off; only a genuine connection clears it.
-        g_client.connect();
-        nextReconnectMs_  = nowMs + reconnectDelayMs_;
-        reconnectDelayMs_ = reconnectDelayMs_ * 2 > kMaxReconnectDelayMs
-                                ? kMaxReconnectDelayMs
-                                : reconnectDelayMs_ * 2;
-        return;
-    }
-
-    // Connected: reset the back-off so a later blip starts from 1 s again.
-    reconnectDelayMs_ = 1000;
-
-    // Count the disconnected→connected edge once. The first connect after boot is not a
-    // reconnect, so it is skipped.
-    if (!wasConnected_) {
-        wasConnected_ = true;
-        if (everConnected_ && diagnostics_ != nullptr) {
-            diagnostics_->recordMqttReconnect();
-        }
-        everConnected_ = true;
-    }
-
-    // Retained messages may not have survived the broker outage; force a full republish.
-    // Consumed here rather than in onDisconnect so the throttle and discovery state are only
-    // touched on the task that runs loop().
-    if (resyncRequested_.exchange(false)) {
-        for (auto& c : channels_) {
-            c.throttle.reset();
-            c.discoveryPublished = false;
-            c.stateRefusalLogged = false;  // a refusal that persists is named again per session
-        }
-        bridgeAnnounced_  = false;
-        bridgeSubscribed_ = false;
-    }
+    resyncIfRequested();
 
     // The bridge first, and whatever devices there are or are not: `online` must precede any
     // device's state, and none of it may wait for a device that never started.
@@ -415,128 +398,196 @@ void MqttOutput::loop(const std::vector<DeviceView>& devices, const BridgeInfo& 
     // measurements, and the first MQTT connect regularly wins the race against the first
     // successful poll. Retained config topics make republishing idempotent.
     for (const auto& view : devices) {
-        if (view.state == nullptr) {
-            continue;
-        }
-        const DeviceState& state   = *view.state;
-        Channel&           channel = channelFor(view, bridge);
-
-        // The real outcome of a command THIS channel submitted, once rs485Task has run it --
-        // the accept/reject ack published from onMessage only says "queued". Polled rather than
-        // pushed: nothing calls back into MqttOutput when CommandQueue::recordOutcome() runs on
-        // rs485Task.
-        if (commandOutcomeProvider_) {
-            // Locked: pendingCommandRequestId is the field onMessage writes on the other task.
-            // Copied out under the lock; the outcome lookup and publish need no lock (a
-            // different mutex guards CommandQueue, and publishTracked is non-blocking).
-            std::string pending;
-            {
-                std::lock_guard<std::mutex> lock(channelsMutex_);
-                pending = channel.pendingCommandRequestId;
-            }
-            if (!pending.empty()) {
-                if (const auto outcome = commandOutcomeProvider_(channel.id, pending)) {
-                    std::string ack;
-                    if (json_util::buildCommandOutcomePayload(pending, *outcome, ack)) {
-                        publishTracked(channel.topics.commandResult().c_str(), 0, false,
-                                       ack.c_str());
-                    } else {
-                        // Retrying cannot change the outcome's reason string, so this is
-                        // logged and dropped rather than left pending forever.
-                        log::warn("command outcome for %s: payload too large",
-                                  channel.id.c_str());
-                    }
-                    std::lock_guard<std::mutex> lock(channelsMutex_);
-                    // Only clear if it still matches: onMessage may have started a NEW
-                    // request on this channel while the lookup/publish above ran unlocked.
-                    if (channel.pendingCommandRequestId == pending) {
-                        channel.pendingCommandRequestId.clear();
-                    }
-                }
-            }
-        }
-
-        const auto signature = discoverySignature(state, bridge.inverterWritesOpen());
-        if (!channel.discoveryPublished || signature != channel.discoveredSignature) {
-            // Commit only on success: leaving both fields untouched on failure means the NEXT
-            // tick retries the whole announcement, not just whatever changed since.
-            if (onConnected(channel, state, bridge)) {
-                channel.discoveryPublished  = true;
-                channel.discoveredSignature = signature;
-            }
-        }
-
-        if (channel.throttle.shouldPublish(state, nowMs)) {
-            std::string payload;
-            if (buildStatePayload(state, payload)) {
-                publishTracked(channel.topics.state().c_str(), config_.qos, true,
-                                 payload.c_str());
-                channel.throttle.recordPublished(state, nowMs);
-                channel.stateRefusalLogged = false;
-            } else {
-                // Too large: dropped rather than truncated. Named once, and the throttle
-                // advanced as if it had gone out, so the next attempt comes with the next real
-                // change or forced refresh rather than on every tick.
-                if (!channel.stateRefusalLogged) {
-                    log::warn("MQTT: state for %s exceeds %u bytes and was not published",
-                              channel.id.c_str(), static_cast<unsigned>(kMaxStatePayloadBytes));
-                    channel.stateRefusalLogged = true;
-                }
-                channel.throttle.recordPublished(state, nowMs);
-            }
+        if (view.state != nullptr) {
+            publishDevice(view, bridge, nowMs);
         }
     }
-
     if (bridge.relayCount > 0) {
-        // Enabling/disabling the feature adds or removes the switch entities themselves,
-        // and a ROLE change renames switches, rebuilds the select options and changes the
-        // derived mode -- both force a discovery re-announce; a mask change just acks.
-        const uint64_t rolesSig = stringListFingerprint(bridge.relayRoles);
-        // "Enabled" here is the whole gate, read-only mode included: the switches follow it.
-        if (bridge.relaysOpen() != lastRelaysEnabled_ || rolesSig != lastRelayRolesSig_) {
-            lastRelaysEnabled_  = bridge.relaysOpen();
-            lastRelayRolesSig_  = rolesSig;
-            bridgeAnnounced_    = false;  // relay entities are the bridge's; re-announce, no
-                                          // re-subscribe (see subscribeBridge)
-            relayStateForced_ = true;
+        publishRelayState(bridge);
+    }
+    publishDiagnostics(diagnostics, bridge, nowMs);
+}
+
+bool MqttOutput::keepConnected(uint64_t nowMs) {
+    if (!g_client.connected()) {
+        wasConnected_ = false;
+        if (nowMs < nextReconnectMs_) {
+            return false;
         }
-        if (relayStateForced_ || relayAckRequested_.exchange(false) ||
-            bridge.relayMask != lastRelayMask_) {
-            // Accumulated like forgetDevice()'s `ok`: a refused ack must not be recorded as
-            // delivered, or a switch stays stuck mid-toggle in Home Assistant until something
-            // else retriggers this block.
-            bool ok = true;
-            for (uint8_t i = 0; i < bridge.relayCount; ++i) {
-                const bool on = (bridge.relayMask >> i) & 1;
-                ok = publishTracked(topics_.relayState(i).c_str(), 1, true,
-                                     on ? "ON" : "OFF") &&
-                     ok;
-            }
-            // The DRM mode is derived state over the same mask; ack it in the same breath
-            // so the HA select and the switches can never disagree for long.
-            std::vector<std::string> roles = bridge.relayRoles;
-            roles.resize(bridge.relayCount, "none");
-            if (!drm::optionsFor(roles).empty()) {
-                const std::string mode = drm::modeFrom(roles, bridge.relayMask);
-                ok = publishTracked(topics_.drmState().c_str(), 1, true, mode.c_str()) && ok;
-            }
-            // Committed only on success. relayAckRequested_ was already consumed by the
-            // exchange() above; on failure, bridge.relayMask stays != lastRelayMask_ (or
-            // relayStateForced_ stays true), so this block re-enters on the next tick.
-            if (ok) {
-                lastRelayMask_    = bridge.relayMask;
-                relayStateForced_ = false;
-            }
+        // connect() is NON-BLOCKING: it returns true when the attempt was *started*, not when
+        // it succeeded. Always arm the back-off; only a genuine connection clears it.
+        g_client.connect();
+        nextReconnectMs_  = nowMs + reconnectDelayMs_;
+        reconnectDelayMs_ = reconnectDelayMs_ * 2 > kMaxReconnectDelayMs
+                                ? kMaxReconnectDelayMs
+                                : reconnectDelayMs_ * 2;
+        return false;
+    }
+
+    // Connected: reset the back-off so a later blip starts from 1 s again.
+    reconnectDelayMs_ = 1000;
+
+    // Count the disconnected→connected edge once. The first connect after boot is not a
+    // reconnect, so it is skipped.
+    if (!wasConnected_) {
+        wasConnected_ = true;
+        if (everConnected_ && diagnostics_ != nullptr) {
+            diagnostics_->recordMqttReconnect();
+        }
+        everConnected_ = true;
+    }
+    return true;
+}
+
+// Retained messages may not have survived the broker outage; force a full republish.
+// Consumed here rather than in onDisconnect so the throttle and discovery state are only
+// touched on the task that runs loop().
+void MqttOutput::resyncIfRequested() {
+    if (!resyncRequested_.exchange(false)) {
+        return;
+    }
+    for (auto& c : channels_) {
+        c.throttle.reset();
+        c.discoveryPublished = false;
+        c.stateRefusalLogged = false;  // a refusal that persists is named again per session
+    }
+    bridgeAnnounced_  = false;
+    bridgeSubscribed_ = false;
+}
+
+void MqttOutput::publishDevice(const DeviceView& view, const BridgeInfo& bridge,
+                               uint64_t nowMs) {
+    const DeviceState& state   = *view.state;
+    Channel&           channel = channelFor(view, bridge);
+    publishCommandOutcome(channel);
+
+    const auto signature = discoverySignature(state, bridge.inverterWritesOpen());
+    if (!channel.discoveryPublished || signature != channel.discoveredSignature) {
+        // Commit only on success: leaving both fields untouched on failure means the NEXT
+        // tick retries the whole announcement, not just whatever changed since.
+        if (onConnected(channel, state, bridge)) {
+            channel.discoveryPublished  = true;
+            channel.discoveredSignature = signature;
         }
     }
 
-    if (nowMs - lastDiagnosticsMs_ >= config_.diagnosticsIntervalMs) {
-        std::string payload;
-        if (buildDiagnosticsPayload(diagnostics, bridge, payload)) {
-            publishTracked(topics_.diagnostics().c_str(), 0, true, payload.c_str());
-        }
-        lastDiagnosticsMs_ = nowMs;
+    publishState(channel, state, nowMs);
+}
+
+// The real outcome of a command THIS channel submitted, once rs485Task has run it -- the
+// accept/reject ack published from handleCommandMessage() only says "queued". Polled rather than
+// pushed: nothing calls back into MqttOutput when CommandQueue::recordOutcome() runs on
+// rs485Task.
+void MqttOutput::publishCommandOutcome(Channel& channel) {
+    if (!commandOutcomeProvider_) {
+        return;
     }
+    // Locked: pendingCommandRequestId is the field handleCommandMessage() writes on the other task.
+    // Copied out under the lock; the outcome lookup and publish need no lock (a
+    // different mutex guards CommandQueue, and publishTracked is non-blocking).
+    std::string pending;
+    {
+        std::lock_guard<std::mutex> lock(channelsMutex_);
+        pending = channel.pendingCommandRequestId;
+    }
+    if (!pending.empty()) {
+        if (const auto outcome = commandOutcomeProvider_(channel.id, pending)) {
+            std::string ack;
+            if (json_util::buildCommandOutcomePayload(pending, *outcome, ack)) {
+                publishTracked(channel.topics.commandResult().c_str(), 0, false,
+                               ack.c_str());
+            } else {
+                // Retrying cannot change the outcome's reason string, so this is
+                // logged and dropped rather than left pending forever.
+                log::warn("command outcome for %s: payload too large",
+                          channel.id.c_str());
+            }
+            std::lock_guard<std::mutex> lock(channelsMutex_);
+            // Only clear if it still matches: handleCommandMessage() may have started a NEW
+            // request on this channel while the lookup/publish above ran unlocked.
+            if (channel.pendingCommandRequestId == pending) {
+                channel.pendingCommandRequestId.clear();
+            }
+        }
+    }
+}
+
+void MqttOutput::publishState(Channel& channel, const DeviceState& state, uint64_t nowMs) {
+    if (!channel.throttle.shouldPublish(state, nowMs)) {
+        return;
+    }
+    std::string payload;
+    if (buildStatePayload(state, payload)) {
+        publishTracked(channel.topics.state().c_str(), config_.qos, true,
+                         payload.c_str());
+        channel.throttle.recordPublished(state, nowMs);
+        channel.stateRefusalLogged = false;
+    } else {
+        // Too large: dropped rather than truncated. Named once, and the throttle
+        // advanced as if it had gone out, so the next attempt comes with the next real
+        // change or forced refresh rather than on every tick.
+        if (!channel.stateRefusalLogged) {
+            log::warn("MQTT: state for %s exceeds %u bytes and was not published",
+                      channel.id.c_str(), static_cast<unsigned>(kMaxStatePayloadBytes));
+            channel.stateRefusalLogged = true;
+        }
+        channel.throttle.recordPublished(state, nowMs);
+    }
+}
+
+void MqttOutput::publishRelayState(const BridgeInfo& bridge) {
+    // Enabling/disabling the feature adds or removes the switch entities themselves,
+    // and a ROLE change renames switches, rebuilds the select options and changes the
+    // derived mode -- both force a discovery re-announce; a mask change just acks.
+    const uint64_t rolesSig = stringListFingerprint(bridge.relayRoles);
+    // "Enabled" here is the whole gate, read-only mode included: the switches follow it.
+    if (bridge.relaysOpen() != lastRelaysEnabled_ || rolesSig != lastRelayRolesSig_) {
+        lastRelaysEnabled_  = bridge.relaysOpen();
+        lastRelayRolesSig_  = rolesSig;
+        bridgeAnnounced_    = false;  // relay entities are the bridge's; re-announce, no
+                                      // re-subscribe (see subscribeBridge)
+        relayStateForced_ = true;
+    }
+    if (relayStateForced_ || relayAckRequested_.exchange(false) ||
+        bridge.relayMask != lastRelayMask_) {
+        // Accumulated like forgetDevice()'s `ok`: a refused ack must not be recorded as
+        // delivered, or a switch stays stuck mid-toggle in Home Assistant until something
+        // else retriggers this block.
+        bool ok = true;
+        for (uint8_t i = 0; i < bridge.relayCount; ++i) {
+            const bool on = (bridge.relayMask >> i) & 1;
+            ok = publishTracked(topics_.relayState(i).c_str(), 1, true,
+                                 on ? "ON" : "OFF") &&
+                 ok;
+        }
+        // The DRM mode is derived state over the same mask; ack it in the same breath
+        // so the HA select and the switches can never disagree for long.
+        std::vector<std::string> roles = bridge.relayRoles;
+        roles.resize(bridge.relayCount, "none");
+        if (!drm::optionsFor(roles).empty()) {
+            const std::string mode = drm::modeFrom(roles, bridge.relayMask);
+            ok = publishTracked(topics_.drmState().c_str(), 1, true, mode.c_str()) && ok;
+        }
+        // Committed only on success. relayAckRequested_ was already consumed by the
+        // exchange() above; on failure, bridge.relayMask stays != lastRelayMask_ (or
+        // relayStateForced_ stays true), so this block re-enters on the next tick.
+        if (ok) {
+            lastRelayMask_    = bridge.relayMask;
+            relayStateForced_ = false;
+        }
+    }
+}
+
+void MqttOutput::publishDiagnostics(const DiagnosticsSnapshot& diagnostics,
+                                    const BridgeInfo& bridge, uint64_t nowMs) {
+    if (nowMs - lastDiagnosticsMs_ < config_.diagnosticsIntervalMs) {
+        return;
+    }
+    std::string payload;
+    if (buildDiagnosticsPayload(diagnostics, bridge, payload)) {
+        publishTracked(topics_.diagnostics().c_str(), 0, true, payload.c_str());
+    }
+    lastDiagnosticsMs_ = nowMs;
 }
 
 bool MqttOutput::forgetDevice(const DeviceId& id, const BridgeInfo& bridge) {
