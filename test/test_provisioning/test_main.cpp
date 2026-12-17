@@ -8,6 +8,7 @@
 #include <set>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include <ArduinoJson.h>
@@ -1722,56 +1723,80 @@ static void test_a_bad_hostname_does_not_cost_a_good_static_address() {
 // PATCH merge and the reboot classification. One forgotten there fails quietly: a setting that
 // is accepted and shown, then lost on the next reboot, or saved without the restart it needs.
 //
-// The leaf lists below are built from structured bindings, which must name every member. Adding
-// a member to any of these structs therefore stops this file compiling until the field is listed
-// here, and the tests that follow then hold it to every path.
+// leaves() flattens a configuration into one tuple of references, one per field. MEMBERS()
+// binds and ties the same list of names, so the two cannot drift apart: a member added to a
+// struct breaks the binding, and naming it there is what makes it a leaf. A new nested settings
+// type falls through to the field case, where it has no operator== and the comparisons below
+// stop compiling until it gets a branch of its own.
 
-template <class C>
-auto serialLeaves(C& s) {
-    auto& [enabled, profile] = s;
-    // responseTimeoutMs is the driver's, set in code and never configured, so it is bound (a new
-    // SerialProfile member still breaks this) but not a leaf.
-    [[maybe_unused]] auto& [baudRate, parity, dataBits, stopBits, responseTimeoutMs] = profile;
-    return std::tie(enabled, baudRate, parity, dataBits, stopBits);
+#define MEMBERS(object, ...)           \
+    [&]() {                           \
+        auto& [__VA_ARGS__] = object; \
+        return std::tie(__VA_ARGS__); \
+    }()
+
+template <class Tuple>
+auto leavesOfAll(Tuple members);
+
+template <class T>
+auto leaves(T& v) {
+    using U = std::remove_const_t<T>;
+    if constexpr (std::is_same_v<U, Configuration>) {
+        return leavesOfAll(MEMBERS(v, bridgeName, wifi, mqtt, modbus, polling, driver,
+                                   additionalDevices, relays, control, ntp, updates, serial,
+                                   security, logLevel));
+    } else if constexpr (std::is_same_v<U, WifiConfig>) {
+        return MEMBERS(v, ssid, password, hostname, ip, gateway, subnet, dns1, dns2);
+    } else if constexpr (std::is_same_v<U, MqttSettings>) {
+        return MEMBERS(v, enabled, host, port, username, password, baseTopic, discoveryPrefix,
+                       discoveryEnabled, qos);
+    } else if constexpr (std::is_same_v<U, ModbusSettings>) {
+        return MEMBERS(v, enabled, port, unitId, diagnosticsUnitId, maxClients,
+                       idleTimeoutSeconds, writeEnabled);
+    } else if constexpr (std::is_same_v<U, PollingSettings>) {
+        return MEMBERS(v, intervalSeconds);
+    } else if constexpr (std::is_same_v<U, DriverSettings>) {
+        return MEMBERS(v, id, options, label);
+    } else if constexpr (std::is_same_v<U, RelaySettings>) {
+        return MEMBERS(v, enabled, roles);
+    } else if constexpr (std::is_same_v<U, ControlSettings>) {
+        return MEMBERS(v, inverterWritesEnabled);
+    } else if constexpr (std::is_same_v<U, NtpSettings>) {
+        return MEMBERS(v, enabled, useDhcp, server, timezone, timezoneName);
+    } else if constexpr (std::is_same_v<U, UpdateSettings>) {
+        return MEMBERS(v, checkEnabled);
+    } else if constexpr (std::is_same_v<U, SerialOverride>) {
+        return leavesOfAll(MEMBERS(v, enabled, profile));
+    } else if constexpr (std::is_same_v<U, SerialProfile>) {
+        // The one member left out on purpose. responseTimeoutMs is carried but governs nothing
+        // (see SerialOverride in configuration.h) and no path configures it. It is still bound,
+        // so a new SerialProfile member breaks this like any other.
+        [[maybe_unused]] auto& [baudRate, parity, dataBits, stopBits, responseTimeoutMs] = v;
+        return std::tie(baudRate, parity, dataBits, stopBits);
+    } else if constexpr (std::is_same_v<U, SecuritySettings>) {
+        return MEMBERS(v, adminUsername, adminPassword, readOnlyMode);
+    } else {
+        return std::tie(v);  // a field
+    }
 }
 
-template <class C>
-auto configLeaves(C& c) {
-    auto& [bridgeName, wifi, mqtt, modbus, polling, driver, additionalDevices, relays, control, ntp,
-           updates, serial, security, logLevel] = c;
-    auto& [ssid, wifiPassword, hostname, ip, gateway, subnet, dns1, dns2] = wifi;
-    auto& [mqttEnabled, host, mqttPort, username, mqttPassword, baseTopic, discoveryPrefix,
-           discoveryEnabled, qos] = mqtt;
-    auto& [modbusEnabled, modbusPort, unitId, diagnosticsUnitId, maxClients, idleTimeoutSeconds,
-           writeEnabled] = modbus;
-    auto& [intervalSeconds] = polling;
-    auto& [driverId, driverOptions, driverLabel] = driver;
-    auto& [relaysEnabled, roles] = relays;
-    auto& [inverterWritesEnabled] = control;
-    auto& [ntpEnabled, useDhcp, server, ntpTimezone, timezoneName] = ntp;
-    auto& [checkEnabled] = updates;
-    auto& [adminUsername, adminPassword, readOnlyMode] = security;
-    return std::tuple_cat(
-        std::tie(bridgeName, ssid, wifiPassword, hostname, ip, gateway, subnet, dns1, dns2,
-                 mqttEnabled, host, mqttPort, username, mqttPassword, baseTopic, discoveryPrefix,
-                 discoveryEnabled, qos, modbusEnabled, modbusPort, unitId, diagnosticsUnitId,
-                 maxClients, idleTimeoutSeconds, writeEnabled, intervalSeconds, driverId,
-                 driverOptions, driverLabel, additionalDevices, relaysEnabled, roles,
-                 inverterWritesEnabled, ntpEnabled, useDhcp, server, ntpTimezone, timezoneName,
-                 checkEnabled),
-        serialLeaves(serial), std::tie(adminUsername, adminPassword, readOnlyMode, logLevel));
+template <class Tuple>
+auto leavesOfAll(Tuple members) {
+    return std::apply([](auto&... m) { return std::tuple_cat(leaves(m)...); }, members);
 }
+
+#undef MEMBERS
 
 struct LeafSpec {
     const char* name;
     /// What configChangeRequiresReboot must answer when only this field changes.
     bool reboot;
-    /// validate() accepts only the default, so the fixture cannot set it and a change cannot be
-    /// made. The round trips still cover it.
+    /// validate() refuses every value but the default, so no fixture can set it and no
+    /// configuration that loads carries anything else. Not covered by the round trips.
     bool pinned = false;
 };
 
-// Same order as configLeaves().
+// Same order as leaves(Configuration).
 constexpr LeafSpec kLeafSpecs[] = {
     {"bridge_name", false},
     {"wifi.ssid", true},
@@ -1815,7 +1840,7 @@ constexpr LeafSpec kLeafSpecs[] = {
     {"serial.override", true},
     {"serial.baud_rate", true},
     {"serial.parity", true},
-    {"serial.data_bits", true, true},  // only 8-bit framing is supported
+    {"serial.data_bits", true},
     {"serial.stop_bits", true},
     {"security.admin_username", false},
     {"security.admin_password", false},
@@ -1824,9 +1849,9 @@ constexpr LeafSpec kLeafSpecs[] = {
 };
 
 constexpr size_t kLeafCount =
-    std::tuple_size_v<decltype(configLeaves(std::declval<const Configuration&>()))>;
+    std::tuple_size_v<decltype(leaves(std::declval<const Configuration&>()))>;
 static_assert(std::size(kLeafSpecs) == kLeafCount,
-              "kLeafSpecs must list every leaf of configLeaves(), in the same order");
+              "kLeafSpecs must list every leaf of leaves(Configuration), in the same order");
 
 /// Calls f(std::integral_constant<size_t, I>) for every leaf index.
 template <class F, size_t... I>
@@ -1890,67 +1915,92 @@ static Configuration everyFieldSet() {
     return c;
 }
 
-/// Without this the other three prove nothing for a field the fixture leaves at its default:
-/// a path that drops it would hand back the default, which is what was put in.
-static void test_the_fixture_sets_every_field_away_from_its_default() {
-    const Configuration set = everyFieldSet();
+/// The same with the override off: validate() checks the line settings only while it is on, so
+/// this is the one valid configuration that can carry 7 data bits.
+static Configuration everyFieldSetOverrideOff() {
+    Configuration c           = everyFieldSet();
+    c.serial.enabled          = false;
+    c.serial.profile.dataBits = 7;
+    return c;
+}
+
+static const Configuration kFixtures[] = {everyFieldSet(), everyFieldSetOverrideOff()};
+
+/// Field by field, and each additional device field by field too: the list itself is one leaf,
+/// compared through DriverSettings::operator==, which names its members by hand.
+static void expectSameFields(const Configuration& want, const Configuration& got,
+                             const char* path) {
+    forEachLeaf([&](auto i) {
+        constexpr size_t I = decltype(i)::value;
+        TEST_ASSERT_TRUE_MESSAGE(std::get<I>(leaves(want)) == std::get<I>(leaves(got)),
+                                 (std::string(path) + ": " + kLeafSpecs[I].name).c_str());
+    });
+    TEST_ASSERT_EQUAL_size_t(want.additionalDevices.size(), got.additionalDevices.size());
+    for (size_t k = 0; k < want.additionalDevices.size(); ++k) {
+        TEST_ASSERT_TRUE_MESSAGE(
+            leaves(want.additionalDevices[k]) == leaves(got.additionalDevices[k]),
+            (std::string(path) + ": additional_devices[" + std::to_string(k) + "]").c_str());
+    }
+}
+
+/// Without this the round trips prove nothing for a field left at its default: a path that
+/// drops it would hand back the default, which is what was put in.
+static void test_the_fixtures_set_every_field_away_from_its_default() {
     const Configuration defaults;
-    ConfigError         error;
-    TEST_ASSERT_TRUE_MESSAGE(validate(set, error), (error.field + ": " + error.message).c_str());
+    for (const Configuration& fixture : kFixtures) {
+        ConfigError error;
+        TEST_ASSERT_TRUE_MESSAGE(validate(fixture, error),
+                                 (error.field + ": " + error.message).c_str());
+    }
     forEachLeaf([&](auto i) {
         constexpr size_t I = decltype(i)::value;
         if (kLeafSpecs[I].pinned) {
             return;
         }
-        TEST_ASSERT_FALSE_MESSAGE(std::get<I>(configLeaves(set)) ==
-                                      std::get<I>(configLeaves(defaults)),
-                                  kLeafSpecs[I].name);
+        bool moved = false;
+        for (const Configuration& fixture : kFixtures) {
+            moved = moved || !(std::get<I>(leaves(fixture)) == std::get<I>(leaves(defaults)));
+        }
+        TEST_ASSERT_TRUE_MESSAGE(moved, kLeafSpecs[I].name);
     });
 }
 
 static void test_every_field_survives_storage() {
-    const Configuration original = everyFieldSet();
-    std::string         blob;
-    TEST_ASSERT_TRUE(serializeConfigForStorage(original, blob));
-    Configuration loaded;
-    TEST_ASSERT_EQUAL(LoadResult::Ok, deserializeConfigFromStorage(blob, loaded));
-    forEachLeaf([&](auto i) {
-        constexpr size_t I = decltype(i)::value;
-        TEST_ASSERT_TRUE_MESSAGE(std::get<I>(configLeaves(original)) ==
-                                     std::get<I>(configLeaves(loaded)),
-                                 kLeafSpecs[I].name);
-    });
+    for (const Configuration& original : kFixtures) {
+        std::string blob;
+        TEST_ASSERT_TRUE(serializeConfigForStorage(original, blob));
+        Configuration loaded;
+        TEST_ASSERT_EQUAL(LoadResult::Ok, deserializeConfigFromStorage(blob, loaded));
+        expectSameFields(original, loaded, "storage");
+    }
 }
 
 /// The storage document is also a complete PATCH body: same keys, secrets included.
 static void test_every_field_survives_a_patch() {
-    const Configuration original = everyFieldSet();
-    std::string         body;
-    TEST_ASSERT_TRUE(serializeConfigForStorage(original, body));
-    Configuration patched;
-    ConfigError   error;
-    TEST_ASSERT_TRUE_MESSAGE(applyConfigPatch(body, patched, error),
-                             (error.field + ": " + error.message).c_str());
-    forEachLeaf([&](auto i) {
-        constexpr size_t I = decltype(i)::value;
-        TEST_ASSERT_TRUE_MESSAGE(std::get<I>(configLeaves(original)) ==
-                                     std::get<I>(configLeaves(patched)),
-                                 kLeafSpecs[I].name);
-    });
+    for (const Configuration& original : kFixtures) {
+        std::string body;
+        TEST_ASSERT_TRUE(serializeConfigForStorage(original, body));
+        Configuration patched;
+        ConfigError   error;
+        TEST_ASSERT_TRUE_MESSAGE(applyConfigPatch(body, patched, error),
+                                 (error.field + ": " + error.message).c_str());
+        expectSameFields(original, patched, "patch");
+    }
 }
 
 /// Each field changed on its own, against kLeafSpecs. The base has the serial override on,
-/// because the line settings only matter, and only need a restart, while it is.
+/// because the line settings only matter, and only need a restart, while it is. The other side
+/// is the defaults plus a value for each pinned field: the classification does not validate, so
+/// a pinned field can be changed here even though no stored configuration could carry it.
 static void test_every_field_is_classified_for_reboot() {
     const Configuration base = everyFieldSet();
-    const Configuration defaults;
+    Configuration       other;
+    other.modbus.writeEnabled    = true;
+    other.serial.profile.dataBits = 7;
     forEachLeaf([&](auto i) {
         constexpr size_t I = decltype(i)::value;
-        if (kLeafSpecs[I].pinned) {
-            return;
-        }
-        Configuration changed            = base;
-        std::get<I>(configLeaves(changed)) = std::get<I>(configLeaves(defaults));
+        Configuration changed             = base;
+        std::get<I>(leaves(changed))      = std::get<I>(leaves(other));
         TEST_ASSERT_EQUAL_MESSAGE(kLeafSpecs[I].reboot,
                                   configChangeRequiresReboot(base, changed), kLeafSpecs[I].name);
     });
@@ -2051,7 +2101,7 @@ int main(int, char**) {
     RUN_TEST(test_a_salvage_that_would_block_every_save_falls_back);
     RUN_TEST(test_a_refused_document_resets_only_the_salvaged_field_that_fails);
     RUN_TEST(test_a_bad_hostname_does_not_cost_a_good_static_address);
-    RUN_TEST(test_the_fixture_sets_every_field_away_from_its_default);
+    RUN_TEST(test_the_fixtures_set_every_field_away_from_its_default);
     RUN_TEST(test_every_field_survives_storage);
     RUN_TEST(test_every_field_survives_a_patch);
     RUN_TEST(test_every_field_is_classified_for_reboot);
