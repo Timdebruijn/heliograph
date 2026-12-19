@@ -66,12 +66,12 @@ void sendError(AsyncWebServerRequest* request, const ApiError& error) {
 /// the builder leaves `body` empty then, and an empty 200 would reach the client as an
 /// unexplained JSON parse error.
 void sendBuilt(AsyncWebServerRequest* request, bool built, const std::string& body,
-               const char* tooLargeMessage, int status = 200) {
+               const char* tooLargeMessage) {
     if (!built) {
         sendError(request, {500, "payload_too_large", tooLargeMessage});
         return;
     }
-    request->send(status, kJson, body.c_str());
+    request->send(200, kJson, body.c_str());
 }
 
 /// The parser's view of the query string: the value of `name`, or nullptr when it is absent.
