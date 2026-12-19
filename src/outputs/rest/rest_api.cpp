@@ -62,6 +62,25 @@ void sendError(AsyncWebServerRequest* request, const ApiError& error) {
     request->send(error.httpStatus, kJson, body.c_str());
 }
 
+/// Sends what a bounded payload builder produced, or the 500 it owes when the builder refused:
+/// the builder leaves `body` empty then, and an empty 200 would reach the client as an
+/// unexplained JSON parse error.
+void sendBuilt(AsyncWebServerRequest* request, bool built, const std::string& body,
+               const char* tooLargeMessage, int status = 200) {
+    if (!built) {
+        sendError(request, {500, "payload_too_large", tooLargeMessage});
+        return;
+    }
+    request->send(status, kJson, body.c_str());
+}
+
+/// The parser's view of the query string: the value of `name`, or nullptr when it is absent.
+rest::QueryParam queryParamOf(AsyncWebServerRequest* request) {
+    return [request](const char* name) -> const char* {
+        return request->hasParam(name) ? request->getParam(name)->value().c_str() : nullptr;
+    };
+}
+
 /// send() for the responses that carry a device's measurement list (up to
 /// kMaxMeasurementResponseBytes). AsyncBasicResponse copies the body into a String of its own, so
 /// for the life of the response the bytes exist twice, and the copy must be ONE contiguous block.
@@ -579,12 +598,8 @@ void RestApi::registerReadRoutes() {
         std::string body;
         // At most kMaxDevices ids, far below the bound, so a refusal here means the document
         // could not be allocated. An empty 200 would hide that behind a JSON parse error.
-        if (!buildDevicesPayload(context_.devices->devices(), body)) {
-            sendError(request, {500, "payload_too_large",
-                                "device list exceeded its bound or could not be allocated"});
-            return;
-        }
-        request->send(200, kJson, body.c_str());
+        const bool built = buildDevicesPayload(context_.devices->devices(), body);
+        sendBuilt(request, built, body, "device list exceeded its bound or could not be allocated");
     });
 
     // /api/v1/devices/<id>[/measurements|/capabilities]
@@ -664,13 +679,10 @@ void RestApi::registerReadRoutes() {
         std::string body;
         // Low memory is one of the two things that make this builder refuse, and also what sends
         // someone here to look; an empty 200 at that moment would explain nothing.
-        if (!buildDiagnosticsPayload(context_.diagnostics->snapshot(), context_.bridgeInfo(),
-                                     body)) {
-            sendError(request, {500, "payload_too_large",
-                                "diagnostics exceeded their bound or could not be allocated"});
-            return;
-        }
-        request->send(200, kJson, body.c_str());
+        const bool built = buildDiagnosticsPayload(context_.diagnostics->snapshot(),
+                                                   context_.bridgeInfo(), body);
+        sendBuilt(request, built, body,
+                  "diagnostics exceeded their bound or could not be allocated");
     });
 
     // Admin-gated: the sanitized diagnostics are public, but raw log lines carry protocol
@@ -691,34 +703,24 @@ void RestApi::registerReadRoutes() {
             }
         }
         std::string body;
-        if (!buildLogsPayload(log::recentLines(limit), log::totalLines(),
-                              logLevelName(log::level()), body)) {
-            sendError(request, {500, "payload_too_large", "log page exceeded its bound"});
-            return;
-        }
-        request->send(200, kJson, body.c_str());
+        const bool built = buildLogsPayload(log::recentLines(limit), log::totalLines(),
+                                            logLevelName(log::level()), body);
+        sendBuilt(request, built, body, "log page exceeded its bound");
     });
 
     g_server->on("/api/v1/discovery", HTTP_GET, [this](AsyncWebServerRequest* request) {
         context_.diagnostics->recordRestRequest();
         std::string body;
-        if (!buildDiscoveryPayload(context_.discoveryReport(), context_.clock(), body)) {
-            sendError(request, {500, "payload_too_large", "discovery report exceeded its bound"});
-            return;
-        }
-        request->send(200, kJson, body.c_str());
+        const bool built = buildDiscoveryPayload(context_.discoveryReport(), context_.clock(),
+                                                 body);
+        sendBuilt(request, built, body, "discovery report exceeded its bound");
     });
 
     g_server->on("/api/v1/drivers", HTTP_GET, [this](AsyncWebServerRequest* request) {
         context_.diagnostics->recordRestRequest();
         std::string body;
-        // Checked, because the builder leaves `body` empty when the list does not fit, and an
-        // empty 200 would reach the client as an unexplained JSON parse error.
-        if (!buildDriversPayload(context_.registry->availableDrivers(), body)) {
-            sendError(request, {500, "payload_too_large", "driver list exceeded its bound"});
-            return;
-        }
-        request->send(200, kJson, body.c_str());
+        const bool built = buildDriversPayload(context_.registry->availableDrivers(), body);
+        sendBuilt(request, built, body, "driver list exceeded its bound");
     });
 }
 
@@ -732,11 +734,8 @@ void RestApi::registerConfigRoutes() {
                  [this](AsyncWebServerRequest* request) {
         context_.diagnostics->recordRestRequest();
         std::string body;
-        if (!serializeConfig(*context_.config, body)) {
-            sendError(request, {500, "payload_too_large", "config payload exceeded its bound"});
-            return;
-        }
-        request->send(200, kJson, body.c_str());
+        const bool built = serializeConfig(*context_.config, body);
+        sendBuilt(request, built, body, "config payload exceeded its bound");
     });
 
     // Exact, like the GET above: a PATCH aimed at /api/v1/config/restore must reach a 404
@@ -978,13 +977,9 @@ void RestApi::registerConfigRoutes() {
                 std::string body;
                 const bool rollbackExists =
                     context_.hasRollback != nullptr && context_.hasRollback();
-                if (!buildRestorePreviewPayload(contents, diff, rebootRequired, rollbackExists,
-                                                body)) {
-                    sendError(request, {500, "payload_too_large",
-                                        "the restore preview exceeded its bound"});
-                    return;
-                }
-                request->send(200, kJson, body.c_str());
+                const bool built = buildRestorePreviewPayload(contents, diff, rebootRequired,
+                                                              rollbackExists, body);
+                sendBuilt(request, built, body, "the restore preview exceeded its bound");
                 return;
             }
 
@@ -1043,14 +1038,9 @@ void RestApi::registerConfigRoutes() {
                 return;
             }
             std::string body;
-            if (!buildUndoPreviewPayload(
-                    diff, configChangeRequiresReboot(*context_.config, undoPoint), sameAsRunning,
-                    body)) {
-                sendError(request, {500, "payload_too_large",
-                                    "the undo preview exceeded its bound"});
-                return;
-            }
-            request->send(200, kJson, body.c_str());
+            const bool built = buildUndoPreviewPayload(
+                diff, configChangeRequiresReboot(*context_.config, undoPoint), sameAsRunning, body);
+            sendBuilt(request, built, body, "the undo preview exceeded its bound");
             return;
         }
         if (rateLimited(request)) {
@@ -1293,9 +1283,7 @@ void RestApi::registerBusToolRoutes() {
             sendError(request, {404, "no_register_reader", "this build cannot read registers"});
             return;
         }
-        const rest::QueryParam param = [request](const char* name) -> const char* {
-            return request->hasParam(name) ? request->getParam(name)->value().c_str() : nullptr;
-        };
+        const rest::QueryParam param = queryParamOf(request);
         RegisterReadRequest parsed;
         if (const auto error = rest::parseRegisterReadRequest(param, parsed)) {
             sendError(request, *error);
@@ -1323,11 +1311,8 @@ void RestApi::registerBusToolRoutes() {
             return;
         }
         std::string body;
-        if (!buildRegisterReadPayload(context_.registerReadReport(), body)) {
-            sendError(request, {500, "payload_too_large", "register read exceeded its bound"});
-            return;
-        }
-        request->send(200, kJson, body.c_str());
+        const bool built = buildRegisterReadPayload(context_.registerReadReport(), body);
+        sendBuilt(request, built, body, "register read exceeded its bound");
     });
 
     // A driver's diagnostic queries: named READs, raw hex back. Same terms as the register
@@ -1342,9 +1327,7 @@ void RestApi::registerBusToolRoutes() {
             sendError(request, {404, "no_driver_query", "this build has no driver queries"});
             return;
         }
-        const rest::QueryParam param = [request](const char* name) -> const char* {
-            return request->hasParam(name) ? request->getParam(name)->value().c_str() : nullptr;
-        };
+        const rest::QueryParam param = queryParamOf(request);
         std::string deviceId;
         std::string query;
         if (const auto error = rest::parseDriverQueryRequest(param, context_.driverQueryCatalog(),
@@ -1368,12 +1351,9 @@ void RestApi::registerBusToolRoutes() {
             return;
         }
         std::string body;
-        if (!buildDriverQueryPayload(context_.driverQueryReport(), context_.driverQueryCatalog(),
-                                     body)) {
-            sendError(request, {500, "payload_too_large", "driver query exceeded its bound"});
-            return;
-        }
-        request->send(200, kJson, body.c_str());
+        const bool built = buildDriverQueryPayload(context_.driverQueryReport(),
+                                                   context_.driverQueryCatalog(), body);
+        sendBuilt(request, built, body, "driver query exceeded its bound");
     });
 
     // The kept fault frames: a read of RAM, no bus.
@@ -1385,11 +1365,9 @@ void RestApi::registerBusToolRoutes() {
             return;
         }
         std::string body;
-        if (!buildFaultFramesPayload(context_.faultFrames(), context_.decodeFaultFrame, body)) {
-            sendError(request, {500, "payload_too_large", "fault frames exceeded their bound"});
-            return;
-        }
-        request->send(200, kJson, body.c_str());
+        const bool built = buildFaultFramesPayload(context_.faultFrames(),
+                                                   context_.decodeFaultFrame, body);
+        sendBuilt(request, built, body, "fault frames exceeded their bound");
     });
 
     // Bus capture, in either of its two modes: `passive` for a device discovery could not name,
@@ -1403,9 +1381,7 @@ void RestApi::registerBusToolRoutes() {
         // Every bound and every refusal lives in parseCaptureRequest, which is host-tested.
         // `value()` returns a reference owned by the request, so the pointer stays good for the
         // whole call.
-        const rest::QueryParam param = [request](const char* name) -> const char* {
-            return request->hasParam(name) ? request->getParam(name)->value().c_str() : nullptr;
-        };
+        const rest::QueryParam param = queryParamOf(request);
         rest::CaptureRequest parsed;
         if (const auto error = rest::parseCaptureRequest(param, parsed)) {
             sendError(request, *error);
@@ -1450,11 +1426,8 @@ void RestApi::registerBusToolRoutes() {
             return;
         }
         std::string body;
-        if (!buildCapturePayload(context_.captureReport(), context_.clock(), body)) {
-            sendError(request, {500, "payload_too_large", "the capture exceeded its bound"});
-            return;
-        }
-        request->send(200, kJson, body.c_str());
+        const bool built = buildCapturePayload(context_.captureReport(), context_.clock(), body);
+        sendBuilt(request, built, body, "the capture exceeded its bound");
     });
 
     // Its own route rather than a mode on the one above, because the two reports are different
@@ -1470,11 +1443,9 @@ void RestApi::registerBusToolRoutes() {
             return;
         }
         std::string body;
-        if (!buildDriverCapturePayload(context_.driverCaptureReport(), context_.clock(), body)) {
-            sendError(request, {500, "payload_too_large", "the capture exceeded its bound"});
-            return;
-        }
-        request->send(200, kJson, body.c_str());
+        const bool built = buildDriverCapturePayload(context_.driverCaptureReport(),
+                                                     context_.clock(), body);
+        sendBuilt(request, built, body, "the capture exceeded its bound");
     });
 }
 

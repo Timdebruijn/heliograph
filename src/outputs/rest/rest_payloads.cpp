@@ -15,6 +15,7 @@ namespace {
 
 using json_util::addOptional;
 using json_util::finish;
+using json_util::putOrNull;
 using json_util::writeDeviceStatus;
 using json_util::writeMeasurement;
 
@@ -79,16 +80,16 @@ FleetTotals totalsFor(const std::vector<DeviceSummary>& fleet) {
         if (f.online && f.dataValid && !f.dataStale) {
             ++t.answering;
         }
-        if (f.hasAcPower) {
-            t.acPowerW += f.acPowerW;
+        if (f.acPowerW) {
+            t.acPowerW += *f.acPowerW;
             ++t.acCount;
         }
-        if (f.hasEnergyToday) {
-            t.energyTodayKwh += f.energyTodayKwh;
+        if (f.energyTodayKwh) {
+            t.energyTodayKwh += *f.energyTodayKwh;
             ++t.todayCount;
         }
-        if (f.hasEnergyTotal) {
-            t.energyTotalKwh += f.energyTotalKwh;
+        if (f.energyTotalKwh) {
+            t.energyTotalKwh += *f.energyTotalKwh;
             ++t.lifetimeCount;
         }
     }
@@ -111,38 +112,36 @@ DeviceSummary summariseDevice(const DeviceState& state, const std::string& devic
                                    ? static_cast<uint32_t>((nowMs - state.lastSuccessfulPollMs) / 1000)
                                    : 0;
     }
-    const auto take = [&state](const char* id, bool& has, double& value) {
+    const auto take = [&state](const char* id, std::optional<double>& value) {
         const Measurement* m = state.measurements.find(id);
         // valid AND fresh, the same rule writeMeasurement, the MQTT payloads and the Modbus
         // register map all use. An unread channel holds 0.0, and markAllStale() leaves `valid`
         // true when a device goes offline, so without the freshness test a dead inverter's last
         // daylight reading would stay in the totals.
         if (publishable(m)) {
-            has   = true;
             value = m->value;
         }
     };
     // Valid only, deliberately not fresh: the point is the reading from before the device went
     // quiet, which markAllStale() keeps. Gone after a reboot, since nothing has been read yet.
-    const auto keep = [&state](const char* id, bool& has, double& value) {
+    const auto keep = [&state](const char* id, std::optional<double>& value) {
         const Measurement* m = state.measurements.find(id);
         if (m != nullptr && m->valid) {
-            has   = true;
             value = m->value;
         }
     };
-    take(measurement_id::kAcPowerTotal, s.hasAcPower, s.acPowerW);
-    keep(measurement_id::kAcPowerTotal, s.hasLastAcPower, s.lastAcPowerW);
-    take(measurement_id::kEnergyToday, s.hasEnergyToday, s.energyTodayKwh);
-    keep(measurement_id::kEnergyToday, s.hasLastEnergyToday, s.lastEnergyTodayKwh);
-    take(measurement_id::kEnergyTotal, s.hasEnergyTotal, s.energyTotalKwh);
-    keep(measurement_id::kEnergyTotal, s.hasLastEnergyTotal, s.lastEnergyTotalKwh);
+    take(measurement_id::kAcPowerTotal, s.acPowerW);
+    keep(measurement_id::kAcPowerTotal, s.lastAcPowerW);
+    take(measurement_id::kEnergyToday, s.energyTodayKwh);
+    keep(measurement_id::kEnergyToday, s.lastEnergyTodayKwh);
+    take(measurement_id::kEnergyTotal, s.energyTotalKwh);
+    keep(measurement_id::kEnergyTotal, s.lastEnergyTotalKwh);
     // L1 specifically, not "the AC voltage": a three-phase inverter has three, and the device
     // page is where all of them show.
-    take(measurement_id::kAcL1Voltage, s.hasAcVoltage, s.acVoltageV);
-    take(measurement_id::kTemperature, s.hasTemperature, s.temperatureC);
-    take(measurement_id::kBatterySoc, s.hasBatterySoc, s.batterySocPct);
-    take(measurement_id::kBatteryPower, s.hasBatteryPower, s.batteryPowerW);
+    take(measurement_id::kAcL1Voltage, s.acVoltageV);
+    take(measurement_id::kTemperature, s.temperatureC);
+    take(measurement_id::kBatterySoc, s.batterySocPct);
+    take(measurement_id::kBatteryPower, s.batteryPowerW);
     return s;
 }
 
@@ -182,11 +181,8 @@ bool buildStatusPayload(const DeviceState& state, const std::string& deviceId,
     }
     b["uptime_seconds"]     = bridge.uptimeSeconds;
     b["wifi_connected"]     = bridge.wifiConnected;
-    if (bridge.wifiConnected) {
-        b["wifi_rssi_dbm"] = bridge.wifiRssiDbm;
-    } else {
-        b["wifi_rssi_dbm"] = nullptr;  // 0 dBm would read as a perfect signal
-    }
+    // 0 dBm would read as a perfect signal
+    putOrNull(b["wifi_rssi_dbm"], bridge.wifiConnected, bridge.wifiRssiDbm);
     b["mqtt_connected"]    = bridge.mqttConnected;
     b["modbus_listening"]  = bridge.modbusListening;
     b["modbus_clients"]    = bridge.modbusClients;
@@ -264,65 +260,22 @@ bool buildStatusPayload(const DeviceState& state, const std::string& deviceId,
         o["data_valid"] = f.dataValid;
         o["data_stale"] = f.dataStale;
         // 0 means "not served over Modbus" -- Modbus disabled, or past the end of the run.
-        if (f.modbusUnitId != 0) {
-            o["modbus_unit_id"] = f.modbusUnitId;
-        } else {
-            o["modbus_unit_id"] = nullptr;
-        }
-        if (f.everPolled) {
-            o["last_successful_poll_seconds_ago"] = f.lastPollSecondsAgo;
-        } else {
-            o["last_successful_poll_seconds_ago"] = nullptr;  // 0 would read as "just now"
-        }
+        putOrNull(o["modbus_unit_id"], f.modbusUnitId != 0, f.modbusUnitId);
+        // 0 would read as "just now"
+        putOrNull(o["last_successful_poll_seconds_ago"], f.everPolled, f.lastPollSecondsAgo);
         // Absent channels stay null rather than 0: "this inverter reports no power" and
         // "this inverter reports 0 W" are different answers and look identical as a number.
         // Same absent-is-null rule for every channel below: a driver that does not report
         // temperature and one reporting 0 degrees are different answers.
-        if (f.hasEnergyToday) {
-            o["energy_today_kwh"] = f.energyTodayKwh;
-        } else {
-            o["energy_today_kwh"] = nullptr;
-        }
-        if (f.hasAcVoltage) {
-            o["ac_voltage_v"] = f.acVoltageV;
-        } else {
-            o["ac_voltage_v"] = nullptr;
-        }
-        if (f.hasTemperature) {
-            o["temperature_c"] = f.temperatureC;
-        } else {
-            o["temperature_c"] = nullptr;
-        }
-        if (f.hasBatterySoc) {
-            o["battery_soc_pct"] = f.batterySocPct;
-        } else {
-            o["battery_soc_pct"] = nullptr;
-        }
-        if (f.hasBatteryPower) {
-            o["battery_power_w"] = f.batteryPowerW;
-        } else {
-            o["battery_power_w"] = nullptr;
-        }
-        if (f.hasAcPower) {
-            o["ac_power_w"] = f.acPowerW;
-        } else {
-            o["ac_power_w"] = nullptr;
-        }
-        if (f.hasLastAcPower) {
-            o["last_ac_power_w"] = f.lastAcPowerW;
-        } else {
-            o["last_ac_power_w"] = nullptr;
-        }
-        if (f.hasLastEnergyToday) {
-            o["last_energy_today_kwh"] = f.lastEnergyTodayKwh;
-        } else {
-            o["last_energy_today_kwh"] = nullptr;
-        }
-        if (f.hasLastEnergyTotal) {
-            o["last_energy_total_kwh"] = f.lastEnergyTotalKwh;
-        } else {
-            o["last_energy_total_kwh"] = nullptr;
-        }
+        putOrNull(o["energy_today_kwh"], f.energyTodayKwh);
+        putOrNull(o["ac_voltage_v"], f.acVoltageV);
+        putOrNull(o["temperature_c"], f.temperatureC);
+        putOrNull(o["battery_soc_pct"], f.batterySocPct);
+        putOrNull(o["battery_power_w"], f.batteryPowerW);
+        putOrNull(o["ac_power_w"], f.acPowerW);
+        putOrNull(o["last_ac_power_w"], f.lastAcPowerW);
+        putOrNull(o["last_energy_today_kwh"], f.lastEnergyTodayKwh);
+        putOrNull(o["last_energy_total_kwh"], f.lastEnergyTotalKwh);
     }
     JsonObject t = doc["totals"].to<JsonObject>();
     // "Answering" is the strict reading: started, online, holding data that is valid and not
@@ -333,11 +286,7 @@ bool buildStatusPayload(const DeviceState& state, const std::string& deviceId,
     // A total over none is unknown, not zero. The count travels with it so a client can say
     // "2 of 3 inverters" instead of implying the sum covers everything.
     const auto total = [&t](const char* key, unsigned count, double sum) {
-        if (count != 0) {
-            t[key] = sum;
-        } else {
-            t[key] = nullptr;
-        }
+        putOrNull(t[key], count != 0, sum);
     };
     total("ac_power_w", totals.acCount, totals.acPowerW);
     t["ac_power_devices"] = totals.acCount;
@@ -606,11 +555,8 @@ bool buildDiscoveryPayload(const DiscoveryReport& report, uint64_t nowMs, std::s
         // Always present, even when nothing was chosen: the wizard shows this verbatim so the
         // user can judge an ambiguous result themselves rather than be told "failed".
         doc["reason"] = report.outcome.reason;
-        if (report.outcome.autoSelected) {
-            doc["selected_driver_id"] = report.outcome.selectedDriverId;
-        } else {
-            doc["selected_driver_id"] = nullptr;
-        }
+        putOrNull(doc["selected_driver_id"], report.outcome.autoSelected,
+                  report.outcome.selectedDriverId);
 
         // Bounded. A sweep of eight addresses across two Modbus drivers can produce sixteen
         // candidates at roughly half a kilobyte each, and past kMaxResponseBytes finish()

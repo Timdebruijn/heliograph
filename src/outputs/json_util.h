@@ -39,6 +39,22 @@ inline void addOptional(JsonObject obj, const char* key, const std::string& valu
     }
 }
 
+/// `value` when it is known, null when it is not -- never a stand-in 0, which a client would read
+/// as a real measurement. `slot` is a document member, e.g. `doc["wifi_rssi_dbm"]`.
+template <typename Slot, typename T>
+void putOrNull(Slot&& slot, bool known, const T& value) {
+    if (known) {
+        slot = value;
+    } else {
+        slot = nullptr;
+    }
+}
+
+template <typename Slot, typename T>
+void putOrNull(Slot&& slot, const std::optional<T>& value) {
+    putOrNull(slot, value.has_value(), value.value_or(T{}));
+}
+
 /// Wall-clock feedback, shared by the status and diagnostics payloads. Rule:
 /// before the first NTP sync there is no time, so `time` and `ntp_last_sync` are null --
 /// never a formatted 1970 date presented as if it were real.
@@ -119,18 +135,11 @@ inline void writeDeviceStatus(JsonObject obj, const DeviceState& state) {
         obj["status_code"] = nullptr;
         obj["status_text"] = nullptr;
     }
-    if (state.errorCodeSupported && usable) {
-        obj["error_code"] = state.errorCode;
-    } else {
-        obj["error_code"] = nullptr;
-    }
+    putOrNull(obj["error_code"], state.errorCodeSupported && usable, state.errorCode);
     // Undecoded vendor words, as the driver formatted them. Additive: a key no consumer of the
     // older payload reads.
-    if (state.errorRawSupported && usable && !state.errorRaw.empty()) {
-        obj["error_raw"] = state.errorRaw;
-    } else {
-        obj["error_raw"] = nullptr;
-    }
+    putOrNull(obj["error_raw"], state.errorRawSupported && usable && !state.errorRaw.empty(),
+              state.errorRaw);
 }
 
 /// Everything both diagnostics payloads (REST and MQTT) report, so a field cannot be added to
@@ -170,16 +179,9 @@ inline void writeDiagnostics(JsonObject doc, const DiagnosticsSnapshot& d,
     // Absent, not zero, when no dump is stored: task "" at PC 0 is not a fact about anything,
     // and `coredump_present` false already carries the whole message.
     doc["coredump_present"] = bridge.coredumpPresent;
-    if (bridge.coredumpPresent && !bridge.coredumpTask.empty()) {
-        doc["coredump_task"] = bridge.coredumpTask;  // std::string: copied into the document
-    } else {
-        doc["coredump_task"] = nullptr;
-    }
-    if (bridge.coredumpPresent) {
-        doc["coredump_pc"] = bridge.coredumpPc;
-    } else {
-        doc["coredump_pc"] = nullptr;
-    }
+    putOrNull(doc["coredump_task"], bridge.coredumpPresent && !bridge.coredumpTask.empty(),
+              bridge.coredumpTask);  // std::string: copied into the document
+    putOrNull(doc["coredump_pc"], bridge.coredumpPresent, bridge.coredumpPc);
     // Why it faulted, and what it was reaching for. Shared with MQTT so a Home Assistant
     // notification can say "crashed on a null dereference". The backtrace is deliberately not
     // here: sixteen unchanging addresses republished every interval. It is on the REST payload.
@@ -192,27 +194,17 @@ inline void writeDiagnostics(JsonObject doc, const DiagnosticsSnapshot& d,
         // The number stays alongside the name: a cause this table does not know is still worth
         // reporting, and a reader with the Xtensa manual can look it up.
         const char* name = diag::exceptionCauseName(bridge.coredumpCause);
-        if (name != nullptr) {
-            doc["coredump_cause_name"] = name;
-        } else {
-            doc["coredump_cause_name"] = nullptr;
-        }
+        putOrNull(doc["coredump_cause_name"], name != nullptr, name);
     } else {
         doc["coredump_cause"]      = nullptr;
         doc["coredump_cause_name"] = nullptr;
     }
-    if (bridge.coredumpPresent && bridge.coredumpFaultAddressKnown) {
-        doc["coredump_fault_address"] = bridge.coredumpFaultAddress;
-    } else {
-        doc["coredump_fault_address"] = nullptr;
-    }
+    putOrNull(doc["coredump_fault_address"],
+              bridge.coredumpPresent && bridge.coredumpFaultAddressKnown,
+              bridge.coredumpFaultAddress);
     doc["wifi_connected"] = bridge.wifiConnected;
     // Only meaningful while associated; 0 dBm would look like an excellent signal.
-    if (bridge.wifiConnected) {
-        doc["wifi_rssi_dbm"] = bridge.wifiRssiDbm;
-    } else {
-        doc["wifi_rssi_dbm"] = nullptr;
-    }
+    putOrNull(doc["wifi_rssi_dbm"], bridge.wifiConnected, bridge.wifiRssiDbm);
     if (mqttConnected.has_value()) {
         doc["mqtt_connected"] = *mqttConnected;
     }
@@ -240,23 +232,11 @@ inline void writeDiagnostics(JsonObject doc, const DiagnosticsSnapshot& d,
     doc["rest_requests_total"]             = d.restRequestTotal;
     doc["mqtt_publish_failure_total"]      = d.mqttPublishFailureTotal;
     // Null before the first successful poll, not 0.
-    if (d.lastSuccessfulPollMs != 0) {
-        doc["last_successful_poll_ms"] = d.lastSuccessfulPollMs;
-    } else {
-        doc["last_successful_poll_ms"] = nullptr;
-    }
+    putOrNull(doc["last_successful_poll_ms"], d.lastSuccessfulPollMs != 0, d.lastSuccessfulPollMs);
     // Null until the first sample, not 0: a monitoring rule on "stack headroom == 0" must not
     // fire during the first seconds after boot.
-    if (d.rs485StackFreeBytes > 0) {
-        doc["rs485_stack_free_bytes"] = d.rs485StackFreeBytes;
-    } else {
-        doc["rs485_stack_free_bytes"] = nullptr;
-    }
-    if (d.loopStackFreeBytes > 0) {
-        doc["loop_stack_free_bytes"] = d.loopStackFreeBytes;
-    } else {
-        doc["loop_stack_free_bytes"] = nullptr;
-    }
+    putOrNull(doc["rs485_stack_free_bytes"], d.rs485StackFreeBytes > 0, d.rs485StackFreeBytes);
+    putOrNull(doc["loop_stack_free_bytes"], d.loopStackFreeBytes > 0, d.loopStackFreeBytes);
     // Set from fixed result names, never from payload bytes or config.
     doc["last_error"] = d.lastError;
 }

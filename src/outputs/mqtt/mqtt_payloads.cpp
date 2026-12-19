@@ -14,6 +14,7 @@ namespace {
 
 using json_util::addOptional;
 using json_util::finish;
+using json_util::putOrNull;
 using json_util::writeDeviceStatus;
 using json_util::writeMeasurement;
 
@@ -33,11 +34,8 @@ bool buildStatePayload(const DeviceState& state, std::string& out, size_t maxByt
     addOptional(root, "model", state.identity.model);
     addOptional(root, "serial_number", state.identity.serialNumber);
     // Milliseconds of uptime at the last successful poll; null before the first, never 0.
-    if (state.lastSuccessfulPollMs != 0) {
-        doc["last_successful_poll_ms"] = state.lastSuccessfulPollMs;
-    } else {
-        doc["last_successful_poll_ms"] = nullptr;
-    }
+    putOrNull(doc["last_successful_poll_ms"], state.lastSuccessfulPollMs != 0,
+              state.lastSuccessfulPollMs);
 
     JsonObject measurements = doc["measurements"].to<JsonObject>();
     for (const auto& m : state.measurements.all()) {
