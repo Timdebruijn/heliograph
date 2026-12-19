@@ -1283,7 +1283,7 @@ function paintInverters(timer){
         <button class="alt sm" data-act="panel" data-val="s:${esc(id)}" aria-label="${panel==='s:'+id?'Close settings':'Name, driver and address'} of ${esc(dev.label||id)}">${panel==='s:'+id?'Close settings':'Name, driver and address'}</button>
       </div>
       ${panel==='m:'+id?`<div class="hair">
-        <div class="hint" style="margin:0 0 8px">Everything this driver declares it can read. A channel is listed because the inverter <i>has</i> it; an em dash means it has it but is not reporting a value right now.
+        <div class="hint" style="margin:0 0 8px">Everything this driver declares it can read. A channel is listed because the inverter has it; an em dash means it has it but is not reporting a value right now.
         ${count<6?' <b>A handful of readings where a dozen were expected is the wrong-register-map tell.</b>':''}</div>
         ${groupsFor(m,false)||'<div class="dim">Nothing published yet.</div>'}
         ${caps&&(caps.write||[]).length===0?'<div class="hint">No controls are offered for this device: its driver or profile has no setpoint it can serve here. See Access &amp; safety for the switches that gate control.</div>':''}
@@ -1498,7 +1498,7 @@ function paintInt(){
   </div>
   <div class="card">
     <h3>Always on, nothing to configure</h3>
-    <div class="hint">On this bridge's address, same port as this page. Reads need no password — the threat model is a trusted LAN. Everything that <i>changes</i> something does.</div>
+    <div class="hint">On this bridge's address, same port as this page. Reads need no password — the threat model is a trusted LAN. Everything that changes something does.</div>
     <table>
       <tr><th scope="row" class="dim">Prometheus</th><td><code>/metrics</code> <span class="dim">— one <code>device=</code> label per inverter</span></td></tr>
       <tr><th scope="row" class="dim">REST</th><td><code>/api/v1/status</code>, <code>/devices</code>, <code>/diagnostics</code>, <code>/config</code></td></tr>
@@ -1834,7 +1834,7 @@ function paintBridge(){
     <h3>Backup</h3>
     <div class="hint">One file with every setting. Keep it somewhere other than this bridge — it turns a dead board into a twenty-minute job. A restore shows exactly what would change before anything happens, and the configuration from just before it is kept when the flash has room for it, so a wrong file is undoable.</div>
     <label class="check"><input id="bk_sec" type="checkbox"> Include passwords (WiFi, MQTT, admin)</label>
-    <div class="hint"><b>Off by default, and think before turning it on.</b> With it on the file holds those passwords in plain text, and it will sit in your downloads folder, sync to whatever cloud drive is watching it, and be the obvious thing to attach to a bug report. Without them a restore onto <i>this</i> bridge still works — an absent password means keep the one it already has. Even so the file names your WiFi network, the broker and both usernames: treat it as private either way.</div>
+    <div class="hint"><b>Off by default, and think before turning it on.</b> With it on the file holds those passwords in plain text, and it will sit in your downloads folder, sync to whatever cloud drive is watching it, and be the obvious thing to attach to a bug report. Without them a restore onto this bridge still works — an absent password means keep the one it already has. Even so the file names your WiFi network, the broker and both usernames: treat it as private either way.</div>
     <div class="acts">
       <button class="alt sm" onclick="downloadBackup()">Download backup</button>
       <button class="alt sm" data-act="panel" data-val="restore">${panel==='restore'?'Close':'Restore from a file'}</button>
@@ -2465,7 +2465,7 @@ function wizardHtml(){
     h+=`<h3>Find what is on the bus</h3>
     <div class="hint">Check the wiring and the 120 Ω termination first: an unterminated bus at the end of a long cable is the most common reason nothing answers.</div>
     <div class="hint" style="margin-top:8px"><b>Quick</b> tries each auto-detectable driver once, on its own recommended line settings and its own default address — a few seconds. <b>Extended</b> also tries every profile and <b>sweeps addresses 1–8</b>, which is what finds a chain of inverters rather than only the one at the default address. Budget a minute. Polling stops for the whole run either way.</div>
-    <div class="hint" style="margin-top:8px">Probing never writes a register and never starts or stops the inverter. One exception, and it is not new: on protocols where the bridge <i>registers</i> devices, being discovered means being handed a bus address — there is no read-only way to find such a device at all.</div>
+    <div class="hint" style="margin-top:8px">Probing never writes a register and never starts or stops the inverter. One exception, and it is not new: on protocols where the bridge registers devices, being discovered means being handed a bus address — there is no read-only way to find such a device at all.</div>
     <div class="acts">
       <button onclick="startDiscovery(false)">Run quick discovery</button>
       <button class="alt" onclick="startDiscovery(true)">Run extended discovery</button>
@@ -2533,7 +2533,7 @@ function wizardHtml(){
     if(!c.length)h+=`<div class="hair">${captureHtml()}</div>`;
   }else if(wizStep===4){
     h+=`<h3>Confirm</h3>
-      <div class="hint">Nothing is saved until the last step. An uncertain match is never selected for you: reading the wrong register map produces believable numbers. Which is why the map is a field here and not an assumption — probing identifies the <i>protocol</i>, never the model.</div>
+      <div class="hint">Nothing is saved until the last step. An uncertain match is never selected for you: reading the wrong register map produces believable numbers. Which is why the map is a field here and not an assumption — probing identifies the protocol, never the model.</div>
       <label for="wz_drv">Driver</label><select id="wz_drv" onchange="wizRenderOpts()"></select>
       <div id="wz_opts" data-form="wiz"></div>
       <div id="wz_note" class="msg hide"></div>
