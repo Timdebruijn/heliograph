@@ -205,14 +205,22 @@ static void test_all_off_ignores_every_gate() {
     c.setEnabled(true);
     c.set(0, true);
     c.set(2, true);
-    // Feature gets disabled at runtime (config change): the failsafe path must still work
-    // with the gates closed again.
-    c.setEnabled(false);
-    c.setReadOnlyMode(true);
+    // With the gates open: the contacts are energised when allOff() runs, so this is what
+    // proves it releases them. Closing a gate would release them first.
     g_writes.clear();
     c.allOff();
     TEST_ASSERT_FALSE(c.energised(0));
     TEST_ASSERT_FALSE(c.energised(2));
+    TEST_ASSERT_EQUAL_UINT32(3, g_writes.size());
+    for (const auto& w : g_writes) {
+        TEST_ASSERT_FALSE(w.energised);
+    }
+    // And with both gates closed it still writes every relay off: shutdown paths call it
+    // whatever the configuration says.
+    c.setEnabled(false);
+    c.setReadOnlyMode(true);
+    g_writes.clear();
+    c.allOff();
     TEST_ASSERT_EQUAL_UINT32(3, g_writes.size());
 }
 
