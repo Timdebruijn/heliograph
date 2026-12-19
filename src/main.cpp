@@ -759,18 +759,12 @@ void startRestApi() {
         // Log level is live, not boot-only, which is why configChangeRequiresReboot() omits it:
         // the logger's level is a plain setter on a global.
         log::setLevel(c.logLevel);
-        // The relay gates follow the config immediately -- no restart. Closing EITHER
-        // gate also releases every relay: with the gate closed, no command -- not even
-        // OFF -- would get through, so an energised contact would otherwise stay frozen
-        // with DRM asserted and no way to release it. The failsafe direction (contacts
-        // open, inverter runs) is the only state a closed gate may leave behind.
+        // The relay gates follow the config immediately -- no restart. Closing either one
+        // releases every relay; RelayController does that itself.
         {
             std::lock_guard<std::mutex> lock(g_relayMutex);
             g_relays.setReadOnlyMode(c.security.readOnlyMode);
             g_relays.setEnabled(c.relays.enabled);
-            if (!c.relays.enabled || c.security.readOnlyMode) {
-                g_relays.allOff();
-            }
         }
         g_commandDispatcher.setReadOnlyMode(c.security.readOnlyMode);
         g_commandDispatcher.setWritesEnabled(c.control.inverterWritesEnabled);

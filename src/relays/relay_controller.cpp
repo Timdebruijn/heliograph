@@ -15,6 +15,20 @@ void RelayController::begin(uint8_t count, RelayApplyFn apply) {
     allOff();
 }
 
+void RelayController::setReadOnlyMode(bool readOnly) {
+    readOnly_ = readOnly;
+    if (readOnly_) {
+        allOff();
+    }
+}
+
+void RelayController::setEnabled(bool enabled) {
+    enabled_ = enabled;
+    if (!enabled_) {
+        allOff();
+    }
+}
+
 void RelayController::allOff() {
     for (uint8_t i = 0; i < count_; ++i) {
         state_[i] = false;
