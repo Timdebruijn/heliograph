@@ -5,6 +5,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -88,38 +89,28 @@ struct DeviceSummary {
     bool        dataStale = false;
     bool        everPolled          = false;
     uint32_t    lastPollSecondsAgo  = 0;
-    bool        hasAcPower       = false;
-    double      acPowerW         = 0.0;
+    std::optional<double> acPowerW;
     /// The last AC power this device reported, kept after it stops answering -- unlike
     /// `acPowerW`, which goes absent the moment the reading is stale. Never summed and never a
     /// live value: it lets a client tell an inverter that went quiet at dusk, near 0 W, from one
     /// that went quiet mid-afternoon at 2 kW; both look identical as "not answering".
-    bool        hasLastAcPower   = false;
-    double      lastAcPowerW     = 0.0;
-    bool        hasEnergyToday   = false;
-    double      energyTodayKwh   = 0.0;
-    bool        hasEnergyTotal   = false;
-    double      energyTotalKwh   = 0.0;
+    std::optional<double> lastAcPowerW;
+    std::optional<double> energyTodayKwh;
+    std::optional<double> energyTotalKwh;
     /// The last energy counters, kept after the device stops answering, like `lastAcPowerW`.
     /// Counters stay true while an inverter sleeps, so a client may show them, marked as last
     /// known; they are never in the totals, which stay the strict answering-now sums.
-    bool        hasLastEnergyToday = false;
-    double      lastEnergyTodayKwh = 0.0;
-    bool        hasLastEnergyTotal = false;
-    double      lastEnergyTotalKwh = 0.0;
+    std::optional<double> lastEnergyTodayKwh;
+    std::optional<double> lastEnergyTotalKwh;
     /// Per-device only: these two are never summed. They exist so the fleet strip can show
     /// whether one inverter sits at a different voltage or runs hotter than its neighbours.
-    bool        hasAcVoltage     = false;
-    double      acVoltageV       = 0.0;
-    bool        hasTemperature   = false;
-    double      temperatureC     = 0.0;
+    std::optional<double> acVoltageV;
+    std::optional<double> temperatureC;
     /// Hybrids only, and absent on every string inverter. `batteryPowerW` keeps the project's
     /// sign convention (measurement.h): positive charging, negative discharging -- so direction
     /// and magnitude travel as one number rather than as a flag that can disagree with it.
-    bool        hasBatterySoc    = false;
-    double      batterySocPct    = 0.0;
-    bool        hasBatteryPower  = false;
-    double      batteryPowerW    = 0.0;
+    std::optional<double> batterySocPct;
+    std::optional<double> batteryPowerW;
 };
 
 /// What a fleet adds up to.
