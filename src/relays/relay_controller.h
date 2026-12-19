@@ -41,10 +41,15 @@ public:
     void begin(uint8_t count, RelayApplyFn apply);
 
     /// The same global kill switch the command dispatcher honours. On by default.
-    void setReadOnlyMode(bool readOnly) { readOnly_ = readOnly; }
+    ///
+    /// Both setters release every relay when they close their gate (read-only on, enabled
+    /// off). A closed gate refuses every command, OFF included, so an energised contact would
+    /// otherwise stay frozen with DRM asserted and no way to release it. Opening a gate moves
+    /// nothing.
+    void setReadOnlyMode(bool readOnly);
     /// The relays.enabled config flag. Off by default: a relay board with default settings
     /// must be inert.
-    void setEnabled(bool enabled) { enabled_ = enabled; }
+    void setEnabled(bool enabled);
 
     /// Gate order mirrors CommandDispatcher: read-only mode, feature enabled, valid index,
     /// rate limit -- only then does the apply hook run. Turning a relay OFF passes the
@@ -59,7 +64,7 @@ public:
     CommandResult applyPattern(const std::vector<bool>& pattern);
 
     /// Failsafe: everything de-energised, immediately, regardless of gates. For shutdown
-    /// paths and for disabling the feature at runtime.
+    /// paths, and what closing a gate does (see setReadOnlyMode()).
     void allOff();
 
     uint8_t count() const { return count_; }

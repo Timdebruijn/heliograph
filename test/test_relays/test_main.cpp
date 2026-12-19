@@ -216,6 +216,47 @@ static void test_all_off_ignores_every_gate() {
     TEST_ASSERT_EQUAL_UINT32(3, g_writes.size());
 }
 
+// Closing a gate refuses every later command, OFF included, so the controller itself must
+// leave nothing energised behind it.
+static void test_closing_either_gate_releases_every_relay() {
+    for (const bool viaReadOnly : {true, false}) {
+        auto c = makeController(3);
+        c.setReadOnlyMode(false);
+        c.setEnabled(true);
+        TEST_ASSERT_EQUAL(CommandResult::Ok, c.applyPattern({true, false, true}));
+        g_writes.clear();
+        if (viaReadOnly) {
+            c.setReadOnlyMode(true);
+        } else {
+            c.setEnabled(false);
+        }
+        for (uint8_t i = 0; i < 3; ++i) {
+            TEST_ASSERT_FALSE(c.energised(i));
+        }
+        TEST_ASSERT_EQUAL_UINT32(3, g_writes.size());
+        for (const auto& w : g_writes) {
+            TEST_ASSERT_FALSE(w.energised);
+        }
+    }
+}
+
+static void test_opening_a_gate_moves_nothing() {
+    auto c = makeController(2);
+    g_writes.clear();
+    c.setReadOnlyMode(false);
+    c.setEnabled(true);
+    TEST_ASSERT_TRUE(g_writes.empty());
+    TEST_ASSERT_FALSE(c.energised(0));
+    TEST_ASSERT_FALSE(c.energised(1));
+    // Re-applying an open gate (every config save does) leaves an asserted contact alone.
+    TEST_ASSERT_EQUAL(CommandResult::Ok, c.set(1, true));
+    g_writes.clear();
+    c.setReadOnlyMode(false);
+    c.setEnabled(true);
+    TEST_ASSERT_TRUE(g_writes.empty());
+    TEST_ASSERT_TRUE(c.energised(1));
+}
+
 static void test_count_is_clamped_and_zero_count_is_inert() {
     auto c = makeController(0);
     c.setReadOnlyMode(false);
@@ -241,6 +282,8 @@ int main(int, char**) {
     RUN_TEST(test_pattern_charges_one_token_and_throttles_as_a_whole);
     RUN_TEST(test_pattern_honours_gates_and_size);
     RUN_TEST(test_all_off_ignores_every_gate);
+    RUN_TEST(test_closing_either_gate_releases_every_relay);
+    RUN_TEST(test_opening_a_gate_moves_nothing);
     RUN_TEST(test_count_is_clamped_and_zero_count_is_inert);
     return UNITY_END();
 }
