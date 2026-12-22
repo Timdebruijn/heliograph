@@ -34,11 +34,14 @@ h2{display:inline;margin:0;font:inherit;font-weight:bolder}
 p.sub{color:var(--dim);margin:0 0 20px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}
 label{display:block;font-size:0.8125rem;color:var(--dim);margin:12px 0 4px}
+.card>label:first-child{margin-top:0}
 /* Fields use --field, which keeps 3 to 1 against the card in both themes; --line does not. */
 input,select{width:100%;padding:8px 12px;border-radius:8px;border:1px solid var(--field);
 background:var(--bg);color:var(--fg);font:inherit}
 button{width:100%;margin-top:16px;padding:12px;border:0;border-radius:8px;background:var(--fg);
 color:var(--bg);font:inherit;font-weight:500;cursor:pointer}
+/* A step on the way, not the page's main action. 11px plus the border is the 12px above. */
+button.alt{padding:11px;background:transparent;color:var(--fg);border:1px solid var(--field)}
 button:disabled{opacity:.5;cursor:default}
 label.check{display:flex;gap:8px;align-items:center;color:var(--fg);font-size:0.875rem;margin:12px 0 0}
 input[type=checkbox]{width:auto}
@@ -122,7 +125,7 @@ tr:last-child td{border-bottom:0}
   changes before anything happens.</p>
   <label for="rsf">Backup file (.json)</label>
   <input id="rsf" type="file" accept=".json,application/json">
-  <button id="rsb" type="button" onclick="previewRestore()">Show what it would change</button>
+  <button id="rsb" class="alt" type="button" onclick="previewRestore()">Show what it would change</button>
   <div id="rm" class="msg"></div>
   <div id="rp"></div>
 </div>
