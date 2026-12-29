@@ -20,7 +20,9 @@ The rest matters once you chain several devices onto one bus.
 enough. They are not: the receiver only rejects common-mode noise within a limited range, and
 two devices on different mains phases or with metres of cable between them can drift outside
 it. The failure is not a clean "no data" — it is intermittent corruption that looks like a
-software bug. Connect the ground.
+software bug. Connect the ground wherever the inverter offers a terminal for it. The Growatt MIC
+TL-X does not; see
+[its wiring section](growatt-mic-tl-x-protocol.md#wiring-the-mic-signal-connector).
 
 **A and B polarity is not standardised.** Different vendors label the same conductor
 differently. Swapped A/B is harmless: you get silence, not damage. If a correctly wired bus
