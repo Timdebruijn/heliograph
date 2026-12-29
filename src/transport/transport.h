@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "serial_profile.h"
 
@@ -62,6 +63,13 @@ public:
     /// the UART directly.
     virtual bool lock(uint32_t timeoutMs) = 0;
     virtual void unlock() = 0;
+
+    /// nowMs() when the last Modbus request finished going out; empty before the first one.
+    ///
+    /// Kept on the bus and not in a driver, because a minimum time between requests holds for the
+    /// line: several devices, each with a driver of its own, share one transport. Written only by
+    /// the Modbus transaction (protocols/modbus/modbus_client), under the bus lock.
+    std::optional<uint64_t> lastModbusRequestMs;
 
     /// Installs a recorder that sees every byte, with the direction it went. `nullptr` removes
     /// it, which is the normal state.

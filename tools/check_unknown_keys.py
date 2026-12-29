@@ -11,6 +11,7 @@ misspelt key:
   2. one misspelt key in one section, per section -> refused, naming that key
   3. a key refused by name (bitmask, offset, ...) -> still refused with its own reason
   4. a section of the wrong shape ([[serial]])    -> refused, not a traceback
+  5. a request interval that is no small integer  -> refused
 
 The template is parsed too: it is skipped by --check, and it is the file people copy.
 
@@ -124,6 +125,16 @@ def main() -> int:
         assert "must be a table" in str(e), e
     else:
         raise AssertionError("[[serial]] must be refused")
+
+    for interval in (-1, gen_profiles.MAX_REQUEST_INTERVAL_MS + 1, 1.5, True):
+        try:
+            parse(lambda d, v=interval: d["profile"].update(min_request_interval_ms=v))
+        except gen_profiles.ProfileError as e:
+            assert "min_request_interval_ms" in str(e), e
+        else:
+            raise AssertionError(
+                f"min_request_interval_ms = {interval} must be refused"
+            )
 
     commands = gen_profiles.load_command_vocabulary()
     enums = gen_profiles.load_enum_command_names()

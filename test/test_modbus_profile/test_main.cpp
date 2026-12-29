@@ -623,6 +623,74 @@ static void test_a_corrupt_block_is_counted_even_when_the_poll_succeeds() {
 // unknown range should be answered with an exception, but a device may simply say nothing --
 // and unflagged, that silence would add a timeout to the metrics on EVERY poll of a perfectly
 // wired inverter: ~360 an hour, forever. `probe = true` in the profile is what stops it.
+// Three units on one bus, each with its own driver. Every request on the line keeps its distance
+// from the one before it, also where one driver hands over to the next, and a round takes what
+// docs/device-profiles/schema.md says it takes.
+static void test_three_mic_units_keep_the_interval_across_the_whole_bus() {
+    MockTransport         transport;
+    std::vector<uint64_t> sentAt;
+    transport.silenceTakesTimeout = true;
+    const auto answer             = sphResponder();  // answers as whichever unit was asked
+    transport.setResponder([&](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
+        sentAt.push_back(transport.nowMs());
+        return answer(req, reply);
+    });
+    std::vector<ModbusProfileDriver> units;
+    for (uint8_t unit = 1; unit <= 3; ++unit) {
+        ProfileOptions options;
+        options.unitId  = unit;
+        options.profile = findProfile("mic_tl_x");
+        units.emplace_back(transport, options);
+    }
+
+    for (int round = 0; round < 2; ++round) {
+        for (ModbusProfileDriver& unit : units) {
+            DeviceState state;
+            TEST_ASSERT_EQUAL(PollResult::Ok, unit.poll(state));
+        }
+    }
+
+    TEST_ASSERT_EQUAL(18, sentAt.size());
+    for (size_t i = 1; i < sentAt.size(); ++i) {
+        TEST_ASSERT_EQUAL_UINT32(1000, sentAt[i] - sentAt[i - 1]);
+    }
+    TEST_ASSERT_EQUAL_UINT32(9000, sentAt[9] - sentAt[0]);
+}
+
+// A write is a command too, and so is the read that precedes it.
+static void test_a_setpoint_write_keeps_the_interval() {
+    MockTransport         transport;
+    std::vector<uint64_t> sentAt;
+    transport.silenceTakesTimeout = true;
+    transport.setResponder([&](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
+        sentAt.push_back(transport.nowMs());
+        reply = req[1] == modbus::kWriteSingleRegister
+                    ? std::vector<uint8_t>(req.begin(), req.end() - 2)
+                    : std::vector<uint8_t>{req[0], req[1], 2, 0x00, 0x64};
+        test::appendModbusCrc(reply);
+        return true;
+    });
+    ProfileOptions options;
+    options.profile               = findProfile("mic_tl_x");
+    options.allowUnverifiedWrites = true;
+    ModbusProfileDriver driver(transport, options);
+
+    InverterCommand command;
+    command.type         = InverterCommandType::SetActivePowerLimitPercent;
+    command.numericValue = 50.0;
+    TEST_ASSERT_EQUAL(CommandResult::Ok, driver.execute(command));
+
+    TEST_ASSERT_EQUAL(2, sentAt.size());
+    TEST_ASSERT_EQUAL_UINT32(1000, sentAt[1] - sentAt[0]);
+}
+
+static void test_only_profiles_that_declare_an_interval_have_one() {
+    for (const char* id : {"mic_tl_x", "min_tl_x", "sph"}) {
+        TEST_ASSERT_EQUAL_UINT32(1000, findProfile(id)->minRequestIntervalMs);
+    }
+    TEST_ASSERT_EQUAL_UINT32(0, findProfile("deye_sun_xk_sg")->minRequestIntervalMs);
+}
+
 static void test_a_silent_probe_block_moves_no_bus_counter() {
     MockTransport transport;
     transport.setResponder([](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
@@ -2784,6 +2852,9 @@ int main(int, char**) {
     RUN_TEST(test_a_refused_block_outranks_a_timeout_in_the_outcome);
     RUN_TEST(test_a_corrupt_reply_is_reported_as_a_checksum_error);
     RUN_TEST(test_a_corrupt_block_is_counted_even_when_the_poll_succeeds);
+    RUN_TEST(test_three_mic_units_keep_the_interval_across_the_whole_bus);
+    RUN_TEST(test_a_setpoint_write_keeps_the_interval);
+    RUN_TEST(test_only_profiles_that_declare_an_interval_have_one);
     RUN_TEST(test_a_silent_probe_block_moves_no_bus_counter);
     RUN_TEST(test_a_silent_mapped_block_is_still_counted);
     RUN_TEST(test_a_refused_block_moves_no_bus_counter);

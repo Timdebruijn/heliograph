@@ -20,6 +20,23 @@ struct ParseStep {
     uint8_t     exceptionCode = 0;
 };
 
+/// Waits until `intervalMs` has passed since the previous request on this bus.
+///
+/// Waiting is done by reading, because that is the only call on Transport that lets time pass.
+/// Anything that arrives belongs to no request of ours and is dropped, as flushInput() would do.
+void waitForInterval(Transport& transport, uint32_t intervalMs) {
+    if (intervalMs == 0 || !transport.lastModbusRequestMs.has_value()) {
+        return;
+    }
+    const uint64_t due = *transport.lastModbusRequestMs + intervalMs;
+    uint8_t        discard[32];
+    for (uint64_t now = transport.nowMs(); now < due; now = transport.nowMs()) {
+        if (transport.read(discard, sizeof(discard), static_cast<uint32_t>(due - now)) == 0) {
+            return;  // read() returns 0 only after its whole timeout
+        }
+    }
+}
+
 /// The half of a Modbus transaction that does not depend on what was asked: send, then read
 /// until the answer parses, the deadline passes, or the line stops making sense.
 ///
@@ -48,8 +65,13 @@ TransactionOutcome runTransaction(Transport& transport, const uint8_t* req, size
         return outcome;
     }
 
+    // Before the deadline below is armed, so the wait does not eat into the time to answer.
+    waitForInterval(transport, timing.minRequestIntervalMs);
+
     transport.flushInput();
-    if (transport.write(req, reqLen) != reqLen) {
+    const size_t written          = transport.write(req, reqLen);
+    transport.lastModbusRequestMs = transport.nowMs();
+    if (written != reqLen) {
         outcome.status = TransactionStatus::TransportError;
         return outcome;
     }

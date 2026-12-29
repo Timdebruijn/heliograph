@@ -97,7 +97,8 @@ modbus::ReadOutcome ModbusProfileDriver::readBlock(RegSpace space, uint16_t star
 
     // The exchange itself is protocol-generic (protocols/modbus/modbus_client, shared with
     // SunSpec); what stays here is which register space a block means and the TRACE dump.
-    const modbus::ReadTiming timing{kTransactionDeadlineMs, kResponseTimeoutMs};
+    const modbus::ReadTiming timing{kTransactionDeadlineMs, kResponseTimeoutMs,
+                                    options_.profile->minRequestIntervalMs};
     const auto outcome =
         modbus::readRegisters(*transport_, options_.unitId, fn, start, count, out, count, timing);
     // Per transaction, not per poll: this driver reads several blocks and reports Ok as soon as
@@ -408,7 +409,8 @@ CommandResult ModbusProfileDriver::execute(const InverterCommand& command) {
 
     const modbus::TransactionOutcome outcome = modbus::writeSingleRegister(
         *transport_, options_.unitId, w->address, raw,
-        modbus::ReadTiming{kTransactionDeadlineMs, kResponseTimeoutMs});
+        modbus::ReadTiming{kTransactionDeadlineMs, kResponseTimeoutMs,
+                           options_.profile->minRequestIntervalMs});
     switch (outcome.status) {
         case modbus::TransactionStatus::Ok:
             return CommandResult::Ok;

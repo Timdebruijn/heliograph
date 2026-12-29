@@ -252,6 +252,94 @@ static void test_a_write_nobody_answers_is_a_timeout() {
     TEST_ASSERT_EQUAL(TransactionStatus::Timeout, r.status);
 }
 
+// --- minimum interval between requests -----------------------------------------------------
+
+namespace {
+
+/// Answers every read with one register and notes when each request went out.
+void answerAndNote(MockTransport& t, std::vector<uint64_t>& sentAt) {
+    t.silenceTakesTimeout = true;
+    t.setResponder([&](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
+        sentAt.push_back(t.nowMs());
+        reply = goodReply(req[0], req[1], {0x0001});
+        return true;
+    });
+}
+
+ReadStatus readOne(MockTransport& t, uint8_t unit, uint32_t intervalMs) {
+    uint16_t   reg = 0;
+    ReadTiming timing;
+    timing.minRequestIntervalMs = intervalMs;
+    return readRegisters(t, unit, kReadInputRegisters, 0, 1, &reg, 1, timing).status;
+}
+
+}  // namespace
+
+// The first request has nothing to wait for; the second waits for what is left of the interval,
+// not for the whole of it.
+static void test_a_request_waits_out_the_rest_of_the_interval() {
+    MockTransport         t;
+    std::vector<uint64_t> sentAt;
+    answerAndNote(t, sentAt);
+
+    TEST_ASSERT_EQUAL(ReadStatus::Ok, readOne(t, 1, 1000));
+    t.advanceClock(300);
+    // Another unit: the interval holds for the bus, not per address.
+    TEST_ASSERT_EQUAL(ReadStatus::Ok, readOne(t, 2, 1000));
+    t.advanceClock(5000);
+    TEST_ASSERT_EQUAL(ReadStatus::Ok, readOne(t, 1, 1000));
+
+    TEST_ASSERT_EQUAL(3, sentAt.size());
+    TEST_ASSERT_EQUAL_UINT32(0, sentAt[0]);
+    TEST_ASSERT_EQUAL_UINT32(1000, sentAt[1]);
+    TEST_ASSERT_EQUAL_UINT32(6000, sentAt[2]);
+}
+
+static void test_without_an_interval_nothing_waits() {
+    MockTransport         t;
+    std::vector<uint64_t> sentAt;
+    answerAndNote(t, sentAt);
+
+    TEST_ASSERT_EQUAL(ReadStatus::Ok, readOne(t, 1, 0));
+    TEST_ASSERT_EQUAL(ReadStatus::Ok, readOne(t, 1, 0));
+
+    TEST_ASSERT_EQUAL(2, sentAt.size());
+    TEST_ASSERT_EQUAL_UINT32(0, sentAt[1]);
+    TEST_ASSERT_EQUAL_UINT32(0, t.readTimeouts);
+}
+
+// A stray byte ends a read() early. It must neither end the wait nor reach the reply.
+static void test_noise_does_not_cut_the_interval_short() {
+    MockTransport         t;
+    std::vector<uint64_t> sentAt;
+    answerAndNote(t, sentAt);
+
+    TEST_ASSERT_EQUAL(ReadStatus::Ok, readOne(t, 1, 1000));
+    t.injectNoise({0xFF, 0x00});
+    TEST_ASSERT_EQUAL(ReadStatus::Ok, readOne(t, 1, 1000));
+
+    TEST_ASSERT_EQUAL_UINT32(1000, sentAt[1]);
+}
+
+// A device that answers late, after a wait longer than the deadline: the wait must not count
+// against the time it gets to answer.
+static void test_the_interval_is_not_taken_from_the_deadline() {
+    MockTransport         t;
+    std::vector<uint64_t> sentAt;
+    answerAndNote(t, sentAt);
+    uint16_t   reg = 0;
+    ReadTiming timing;
+    timing.transactionDeadlineMs = 500;
+    timing.minRequestIntervalMs  = 1000;
+
+    for (int i = 0; i < 2; ++i) {
+        TEST_ASSERT_EQUAL(
+            ReadStatus::Ok,
+            readRegisters(t, kUnit, kReadInputRegisters, 0, 1, &reg, 1, timing).status);
+    }
+    TEST_ASSERT_EQUAL_UINT32(1000, sentAt[1]);
+}
+
 void run_modbus_client() {
     RUN_TEST(test_a_good_reply_decodes);
     RUN_TEST(test_an_exception_reports_its_code);
@@ -268,4 +356,8 @@ void run_modbus_client() {
     RUN_TEST(test_a_write_echoing_another_value_is_not_a_setting);
     RUN_TEST(test_a_refused_write_carries_its_exception_code);
     RUN_TEST(test_a_write_nobody_answers_is_a_timeout);
+    RUN_TEST(test_a_request_waits_out_the_rest_of_the_interval);
+    RUN_TEST(test_without_an_interval_nothing_waits);
+    RUN_TEST(test_noise_does_not_cut_the_interval_short);
+    RUN_TEST(test_the_interval_is_not_taken_from_the_deadline);
 }

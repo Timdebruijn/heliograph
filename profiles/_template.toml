@@ -32,6 +32,7 @@ phases = 1                     # AC phases: 1 or 3
 mppts = 2                      # MPPT/string inputs: 0-8
 battery = false                # true for hybrids with an attached battery
 transports = ["rtu"]           # optional; "tcp" may be declared for future TCP transport
+#min_request_interval_ms = 1000 # only if the vendor's document asks for time between commands
 
 # Optional: the line settings this family actually ships with. Omit when unsure — the
 # driver's generic candidates are used instead.

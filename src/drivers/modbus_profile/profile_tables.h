@@ -179,6 +179,9 @@ struct DeviceProfile {
     /// Overrides the driver descriptor's generic candidates once discovery consumes it.
     bool          hasSerial = false;
     SerialProfile serial{};
+    /// Least time between two requests on the bus, for a family whose protocol document asks for
+    /// one. 0 = none. See modbus::ReadTiming::minRequestIntervalMs.
+    uint32_t minRequestIntervalMs = 0;
 
     /// How far THIS MAP has been proven, which is not how far the driver has been proven: one
     /// driver reads every table, so its DriverSupportLevel can only describe the least-proven

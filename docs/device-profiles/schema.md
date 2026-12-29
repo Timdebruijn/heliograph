@@ -39,6 +39,7 @@ sections are the ones on this page; each takes the keys in its table and no othe
 | `mppts` | int | yes | MPPT/string inputs, 0–8. |
 | `battery` | bool | yes | `true` for hybrids with an attached battery; drives the `ReadBatteryState` capability and battery discovery entities. |
 | `transports` | array | no (`["rtu"]`) | Which transports the device family supports: `"rtu"` and/or `"tcp"`. Declaring `"tcp"` is schema-forward: the bridge has no Modbus TCP *client* transport yet, so a TCP-only profile cannot be polled today. |
+| `min_request_interval_ms` | int | no (0) | Least time between two requests on the bus, 0–2000. Set it only when the vendor's document asks for one. See [Request interval](#request-interval). |
 
 ## Status
 
@@ -71,6 +72,21 @@ not confirmation from a device; the word-order defect that cost six Sungrow rows
 The status reaches the user: it is shown in the profile dropdown next to the model name, emitted
 as `allowed_labels` on the driver's `profile` option in `GET /api/v1/drivers`, and carried in
 the Status column of [the coverage matrix](../drivers/coverage.md).
+
+## Request interval
+
+Some vendors ask the master to leave a minimum time between commands. `min_request_interval_ms`
+makes the driver wait before each of its requests until that much time has passed since the
+previous Modbus request **on the bus**, whichever device that one was for. It counts from the end
+of the request, so the reply falls inside the interval and a timeout of 1 s already covers an
+interval of 1000.
+
+It costs poll time: each block takes at least the interval, and so does each device on the bus.
+Three devices with three blocks each and an interval of 1000 need nine seconds for one round. A
+shorter poll interval than that is not an error, but the readings then arrive once per round.
+
+The wait applies to this profile's own requests. A device without an interval that shares the bus
+does not wait after a request to one that has it, and neither does a register read over the API.
 
 ## `[serial]` — optional
 
