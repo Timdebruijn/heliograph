@@ -107,7 +107,7 @@ looks like and why it works on the bench and fails in the roof.
 >   -d '{"additional_devices":[{"driver_id":"modbus_profile","options":{"unit_id":"2"}}]}'
 > ```
 >
-> **Extended discovery sweeps addresses 1–8**, so the wizard reports one candidate per inverter
+> **Extended discovery sweeps addresses 1–9**, so the wizard reports one candidate per inverter
 > with the address each answered at — use it to check that the addresses you assigned actually
 > took. It configures one device; the rest go in `additional_devices` as above. Quick discovery
 > is unchanged: each driver's default address only.
@@ -217,7 +217,7 @@ driver that ships several register maps still needs the map chosen, and the wiza
 step asks for it.
 
 The wizard offers two modes. **Quick** tries each driver at its own default address, which is
-what you want for one inverter. **Extended** additionally sweeps addresses 1–8, which is slower
+what you want for one inverter. **Extended** additionally sweeps addresses 1–9, which is slower
 and is how you check that the addresses you assigned to several inverters actually took.
 
 **If nothing answers**, work down this list — the first two fix most cases:

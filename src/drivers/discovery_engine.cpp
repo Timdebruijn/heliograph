@@ -229,7 +229,7 @@ DiscoveryOutcome DiscoveryEngine::run(DiscoveryMode mode, const DiscoveryConfig&
             return outcome;
         }
         outcome.reason = "no device answered; check wiring, termination and the RS485 A/B order";
-        // Which addresses were asked, so silence at 1..8 is not mistaken for silence
+        // Which addresses were asked, so silence at 1..9 is not mistaken for silence
         // everywhere: an inverter parked outside the swept range is configured by hand.
         if (!outcome.sweptAddresses.empty()) {
             outcome.reason += " (addresses " + std::to_string(outcome.sweptAddresses.front()) +

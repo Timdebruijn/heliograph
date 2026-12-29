@@ -382,7 +382,7 @@ what each one did about backwards compatibility.
 | | Serial profiles | Bus addresses | Probes, drivers in this build |
 |---|---|---|---|
 | **Quick** | the driver's first recommended profile | none — the driver's own default, with no option set | 4, ≈ 8 s |
-| **Extended** | all of them, stopping at the first profile that answers | the driver's default, then **1–8** | up to 33, ≈ 35 s |
+| **Extended** | all of them, stopping at the first profile that answers | the driver's default, then **1–9** | up to 37, ≈ 40 s |
 
 Quick mode's cost is unchanged — one probe per driver — because it is the mode that runs by
 default, sometimes on a bus that is already in service. It also passes **no options at all**, so
@@ -390,8 +390,8 @@ a quick candidate never claims an address it did not discover: the wizard prefer
 address over the stored configuration, and a candidate carrying the driver's default would have
 quietly proposed unit id 1 to a bridge configured at 7.
 
-The extended numbers are the worst case, on a bus where nothing answers: 16 probes each for the
-two Modbus drivers (2 profiles × 8 addresses), one for the PMU driver, at roughly a second of
+The extended numbers are the worst case, on a bus where nothing answers: 18 probes each for the
+two Modbus drivers (2 profiles × 9 addresses), one for the PMU driver, at roughly a second of
 response timeout apiece. Polling is stopped for the whole run. On a bus with devices it is much
 faster — the profile is settled at the first address that answers and the rest are probed at
 known-good line settings.
@@ -400,17 +400,18 @@ Extended sweeps addresses because a chain of identical inverters is the case the
 worst at: only the unit at the default address could ever be a candidate, and the address is
 exactly the field a typo makes invisible. Each candidate carries the `options` it answered at
 and an `address`, and the report carries `swept_addresses` — so "nothing else answered" can be
-told apart from "nothing else was asked". A device parked outside 1–8 is still configured by
+told apart from "nothing else was asked". A device parked outside 1–9 is still configured by
 hand; the wizard says which addresses it tried rather than implying the bus is empty.
 
-Why 1–8 and not 1–247: the bridge polls at most eight devices, and probing 247 addresses across
+Why 1–9 and not 1–247: the bridge polls at most eight devices, a new inverter usually arrives on
+address 1 while the others sit at 2 and up, and probing 247 addresses across
 every driver and profile is hours of traffic for addresses nothing could use. A driver's own
 default is included on top of the range, as long as the driver would accept it.
 
 **Only an address the device already has is swept.** A driver names it (`addressOptionKey`), and
 naming it is a claim about what the option means, not just where it lives. SolaX's `address` is
 the address the bridge *hands out* at registration, so it is deliberately not named: sweeping it
-would assign nine addresses in a row and leave the inverter on the last one while the report
+would assign ten addresses in a row and leave the inverter on the last one while the report
 described the first. A driver that names nothing, or names an option that is not a declared
 numeric one, is probed once.
 
@@ -652,6 +653,9 @@ This endpoint does it for a register map that has a
 [`[bus_address]`](device-profiles/schema.md#bus_address--optional-changing-the-devices-own-address)
 section; the GET lists those under `profiles`. **No map's address register has been confirmed on
 hardware yet** (`"verified": false`).
+
+The web UI does all of this step by step, and stores the new address too: *Find inverters* → *Set up
+a chain* for new inverters, and *Change bus address* on the card of a configured one.
 
 Connect **one** new inverter at a time, and finish it (`moved`) before connecting the next. The
 checks below usually notice a second inverter on the same address, but cannot promise it, and an

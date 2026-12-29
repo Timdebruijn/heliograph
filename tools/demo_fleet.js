@@ -199,6 +199,25 @@
     status.measurements['ac.power.total'].value = status.devices[0].ac_power_w;
     status.bridge.time = '2026-07-26 ' + now();
   };
+  // Bus addresses: a chain of inverters, by address. Anything the page asks is answered from
+  // here, so the wizard can be clicked through. A check may replace the chain or force a result.
+  const bus = window.__demoBus = {at:{1:'NEW0000001',3:'GW3300XYZ'}, force:null, writes:0, patches:[],
+    report:{status:'idle',result:'none'}};
+  const busAct = q => {
+    const from = Number(q.get('from')), to = Number(q.get('to')), action = q.get('action');
+    let result = bus.at[from] ? 'identified' : 'no_answer', written = false;
+    if (action === 'change') {
+      if (bus.at[to]) result = 'target_in_use';
+      else if (bus.at[from] !== q.get('serial')) result = 'serial_mismatch';
+      else {
+        bus.writes++; written = true; result = bus.force || 'moved';
+        if (result === 'moved') { bus.at[to] = bus.at[from]; delete bus.at[from]; }
+      }
+    } else if (action === 'verify')
+      result = bus.at[to] === q.get('serial') ? 'moved' : bus.at[from] ? 'not_applied' : 'no_answer';
+    bus.report = {status:'done',action,profile:q.get('profile'),from,to,
+      expected_serial:q.get('serial') || '',result,written,serial:bus.at[action === 'identify' ? from : to] || ''};
+  };
   window.fetch = (url, opts) => {
     const u = String(url);
     const m = u.match(/^\/api\/v1\/devices\/([^/?]+)(\/[a-z]+)?/);
@@ -212,13 +231,28 @@
     if (u.startsWith('/api/v1/devices')) return json({devices: Object.keys(devFor)});
     if (u.startsWith('/api/v1/config/backup')) return json(config);
     if (u.startsWith('/api/v1/config')) {
-      if (opts && opts.method === 'PATCH') return json({...config, reboot_required: true});
+      if (opts && opts.method === 'PATCH') {
+        const body = JSON.parse(opts.body);
+        bus.patches.push(body);
+        // Only the rows and the control switch are kept, so that the bus address steps can be
+        // followed to the end. Every other save is still a cheerful lie.
+        if (body.additional_devices) config.additional_devices = body.additional_devices;
+        if (body.security && 'read_only_mode' in body.security)
+          config.security.read_only_mode = body.security.read_only_mode;
+        return json({...config, reboot_required: true});
+      }
       return json(config);
     }
     if (u.startsWith('/api/v1/drivers')) return json(driversDoc);
     if (u.startsWith('/api/v1/diagnostics')) return json(diagnostics);
     if (u.startsWith('/api/v1/logs')) return json(logs);
     if (u.startsWith('/api/v1/discovery')) return json({status:'idle',busy:false,candidates:[]});
+    if (u.startsWith('/api/v1/bus-address')) return json({...bus.report,
+      profiles:[{id:'mic_tl_x',display_name:'Growatt MIC TL-X (0.6-3.3 kW)',verified:false}]});
+    if (u.startsWith('/api/v1/actions/bus-address')) {
+      busAct(new URLSearchParams(u.split('?')[1]));
+      return json({status:'accepted'}, 202);
+    }
     if (u.startsWith('/api/v1/capture')) return json({status:'idle'});
     if (u.startsWith('/api/v1/registers')) return json({status:'done', unit:1,
       space:'holding', address:500, count:3, result:'ok', values:[2, 0xFFFF, 0x8001]});

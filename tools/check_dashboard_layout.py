@@ -727,6 +727,98 @@ const tick=setInterval(async()=>{
 })();
 """
 
+# The chain wizard and the card's button, clicked through against the simulated bus in
+# demo_fleet.js. What matters: no write without the confirmation, the row is stored the moment
+# the inverter moved, and an inverter whose move is in doubt is neither stored nor written again.
+BUS_ADDRESS_JS = r"""
+(function(){
+const fail=[];const say=m=>fail.push(m);
+const bus=window.__demoBus, asked=[];
+let yes=true;
+window.confirm=t=>{asked.push(t);return yes};
+sessionStorage.setItem('hg_auth','x');
+const real=window.setTimeout;
+window.setTimeout=(f,ms,...a)=>real(f,ms===1000?5:ms,...a);  // the wizard's one-second poll
+const until=async(what,f)=>{for(let i=0;i<150;i++){const v=f();if(v)return v;await new Promise(d=>real(d,20))}
+  throw new Error('waited in vain for '+what+'; on screen: '+((document.querySelector('#wizcard,#ba_box')||{}).textContent||'').slice(0,160))};
+const act=v=>document.querySelector('#inv [data-act="ba"][data-val="'+v+'"]');
+const press=async v=>(await until('button '+v,()=>act(v))).click();
+const title=t=>until(t,()=>[...document.querySelectorAll('#wizcard h3,#ba_box h3')].some(h=>h.textContent===t));
+const rows=()=>cfg.additional_devices;
+(async()=>{
+  goTab('inv');
+  await until('the chain button',()=>{if(panel!=='wiz')togglePanel('wiz');return cfg&&drivers&&baMaps&&(paintInverters(),act('open'))});
+  await press('open');
+  await until('the register map',()=>document.querySelector('#ba_map')&&document.querySelector('#ba_map').value==='mic_tl_x');
+
+  // Allow control off: looking is allowed, writing is not.
+  await press('look');await title('Found one inverter');
+  const to=()=>document.querySelector('#ba_to');
+  if(to().value!=='4')say('2 and 3 are configured, so 4 is the first free address, not '+to().value);
+  await press('write');
+  await until('the refusal',()=>document.querySelector('#ba_msg').textContent.includes('Allow control is off'));
+  if(asked.length||bus.writes)say('asked or wrote with Allow control off');
+  await patch({security:{read_only_mode:false}});paintInverters();
+
+  // An address the configuration uses is refused before anything is asked.
+  to().value='3';await press('write');
+  await until('the clash',()=>document.querySelector('#ba_msg').textContent.includes('already belongs'));
+
+  // No is no.
+  yes=false;to().value='4';await press('write');
+  await until('the question',()=>asked.length===1);
+  await new Promise(d=>real(d,60));
+  for(const w of ['NEW0000001','Old address: 1','New address: 4','not been proven'])
+    if(!asked[0].includes(w))say('the confirmation does not say '+w);
+  if(bus.writes)say('it wrote after a No');
+
+  yes=true;await press('write');await title('Saved');
+  if(bus.writes!==1)say('one change took '+bus.writes+' writes');
+  const last=rows()[rows().length-1];
+  if(rows().length!==3||last.options.unit_id!=='4'||last.options.profile!=='mic_tl_x')
+    say('the moved inverter was not stored: '+JSON.stringify(rows()));
+
+  // The next one: it accepts the write and stays where it is until it is switched off and on.
+  bus.at[1]='NEW0000002';bus.force='not_applied';
+  await press('again');await press('look');await title('Found one inverter');
+  if(to().value!=='5')say('the second inverter was offered '+to().value+', not 5');
+  await press('write');await title('Not sure where it is');
+  if(rows().length!==3)say('an inverter that did not move was stored');
+  await press('verify');await title('Not sure where it is');
+  if(bus.writes!==2)say('checking again repeated the write');
+  delete bus.at[1];bus.at[5]='NEW0000002';
+  await press('verify');await title('Saved');
+  if(rows().length!==4||rows()[3].options.unit_id!=='5')say('it was not stored after the power cycle');
+
+  // A page that lost track half-way picks the inverter up again.
+  bus.at[6]='NEW0000003';
+  bus.report={status:'done',action:'change',profile:'mic_tl_x',from:1,to:6,expected_serial:'NEW0000003',
+    result:'moved',written:true,serial:'NEW0000003'};
+  delete baRuns.wiz;await baOpen();await title('Moved, but not saved');
+  await press('save');await title('Saved');
+  if(rows().length!==5||rows()[4].options.unit_id!=='6')say('the unfinished change was not picked up');
+
+  // Allow control can be closed from the last screen.
+  await press('lock');
+  await until('control off',()=>cfg.security.read_only_mode===true);
+  await patch({security:{read_only_mode:false}});
+  await press('close');
+
+  // The card: only a map that can do it has the button, and the row is changed, not added.
+  bus.force=null;
+  if(document.querySelector('[data-val="a:0"]')||document.querySelector('[data-val="a:1"]'))
+    say('an inverter whose map cannot be readdressed has the button');
+  (await until('the card button',()=>document.querySelector('[data-val="a:2"]'))).click();
+  await press('look');await title('Found one inverter');
+  if(!document.querySelector('#ba_box').textContent.includes('Home Assistant'))say('no warning about the history');
+  to().value='9';await press('write');await title('Saved');
+  if(rows().length!==5||rows()[1].options.unit_id!=='9'||rows()[1].label!=='Dak achter')
+    say('the row was not moved in place: '+JSON.stringify(rows()[1]));
+  if(document.documentElement.scrollWidth>innerWidth)say('the page scrolls sideways');
+})().catch(e=>say(e.message)).then(()=>{document.title=fail.length?'LAYOUT-FAIL '+fail.join(' || '):'LAYOUT-OK'});
+})();
+"""
+
 # The Health tab: counters that tick on every poll, and a log the reader scrolls through.
 # Moving the counters must not rebuild the log, or the reader's place in it is lost.
 HEALTH_JS = r"""
@@ -1628,6 +1720,13 @@ def main() -> int:
         page = build_page(stripped, stub, BATTERY_STATE, FOCUS_JS)
         verdict = render(chrome, page, 1000, scratch, "focus")
         status |= report("a repaint keeps the keyboard focus", verdict)
+
+        page = build_page(stripped, stub, BATTERY_STATE, BUS_ADDRESS_JS)
+        for width in (390, 1000):
+            verdict = render(chrome, page, width, scratch, f"bus-{width}")
+            status |= report(
+                f"bus addresses, one inverter at a time @{width}px", verdict
+            )
 
         page = build_page(stripped, stub, BATTERY_STATE, HEALTH_JS)
         verdict = render(chrome, page, 1000, scratch, "health")

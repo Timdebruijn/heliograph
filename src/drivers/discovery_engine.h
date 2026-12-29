@@ -42,13 +42,13 @@ struct DiscoveryConfig {
     /// Bus addresses Extended mode tries, on top of each driver's own default. Quick mode
     /// ignores this entirely.
     ///
-    /// 1..8 rather than the protocol's full range: Modbus allows 1-247, and probing 247
-    /// addresses across every driver and profile is hours of traffic on a live bus for a bridge
-    /// that polls at most kMaxDevices (8) of them anyway. An inverter parked at 30 is still
-    /// configurable by hand -- the wizard just does not promise to find it, and reports which
-    /// addresses it tried so that silence at 1-8 is not read as silence everywhere. See
-    /// docs/rest-api.md.
-    std::vector<int> sweepAddresses{1, 2, 3, 4, 5, 6, 7, 8};
+    /// 1..9: a full bridge of eight at 2 and up, plus 1, where a new inverter arrives. Not the
+    /// protocol's full range: Modbus allows 1-247, and probing 247 addresses across every driver
+    /// and profile is hours of traffic on a live bus for a bridge that polls at most kMaxDevices
+    /// (8) of them anyway. An inverter parked at 30 is still configurable by hand -- the wizard
+    /// just does not promise to find it, and reports which addresses it tried so that silence at
+    /// 1-9 is not read as silence everywhere. See docs/rest-api.md.
+    std::vector<int> sweepAddresses{1, 2, 3, 4, 5, 6, 7, 8, 9};
 };
 
 struct DiscoveryCandidate {

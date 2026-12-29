@@ -8,7 +8,7 @@ the same LAN", not "someone holding the PCB in their hands".
 | Topic | Status |
 |---|---|
 | Global read-only mode | On by default (`security.read_only_mode`); the web UI shows it inverted as *Allow control* under *Access & safety*. While on, every inverter command and every relay move is refused. **This is the outermost gate** — see [What can reach the inverter](#what-can-reach-the-inverter) below, because it is not true that no driver is capable of writing |
-| Control paths | Each has its own switch under the global one, off by default: `relays.enabled` (DRM contacts) and `control.inverter_writes_enabled` (inverter setpoints). Opening one does not open the other. Changing a bus address has no switch of its own: the global one, the admin password and an explicit request are its gates |
+| Control paths | Each has its own switch under the global one, off by default: `relays.enabled` (DRM contacts) and `control.inverter_writes_enabled` (inverter setpoints). Opening one does not open the other. Changing a bus address has no switch of its own: the global one, the admin password and an explicit request (REST, or a confirmation per inverter in the web UI) are its gates |
 | Unverified setpoints | Served only on a device whose driver option `allow_unverified_writes` is on, and only when the profile reads the setpoint back |
 | Modbus TCP server writes | Off; FC6/FC16 from a Modbus TCP *client* → exception 0x01. `modbus.write_enabled` concerns only this server — it has nothing to do with writing to the inverter — and `true` is rejected by config validation |
 | Raw TCP bridge | Not implemented |

@@ -86,7 +86,7 @@ not a vulnerability on its own.
   contacts on relay boards, `control.inverter_writes_enabled` for inverter setpoints; and a
   setpoint that is not yet verified on hardware needs a per-device
   `allow_unverified_writes` as well. Changing an inverter's bus address has no switch of its
-  own: with *Allow control* on, an authenticated REST request does it. With every gate open, what is possible is what the
+  own: with *Allow control* on, an authenticated request, from the web UI or over REST, does it. With every gate open, what is possible is what the
   inverter's protocol allows: asserting a DRM mode (DRM0 switches the inverter off),
   limiting its output, connecting or disconnecting it, moving it to another bus address (it is
   then not polled until the configuration follows), or writing a register on a device whose

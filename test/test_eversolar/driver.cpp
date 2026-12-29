@@ -174,7 +174,7 @@ static void test_the_first_address_still_broadcasts_re_register() {
 /// driver specifically -- each swept candidate is a fresh registration attempt, and a failed one
 /// can broadcast RE_REGISTER at a bus with a working inverter on it.
 ///
-/// Asserted on the property, not on the sweep range: extended discovery sweeps 1-8 and this
+/// Asserted on the property, not on the sweep range: extended discovery sweeps 1-9 and this
 /// option starts at 16, so "no overlap with today's sweep" would pin a coincidence, not the rule.
 static void test_the_assigned_address_is_never_swept_by_discovery() {
     TEST_ASSERT_FALSE_MESSAGE(descriptor().hasSweepableAddress(),

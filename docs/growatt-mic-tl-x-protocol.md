@@ -20,6 +20,10 @@ hardware. Unless a section says otherwise, it applies to both.
 
 For three units; the sections linked below have the detail.
 
+Step 1 uses the inverters' own displays, as Growatt's manual describes. Heliograph can also set the
+addresses, and add the inverters for you, but that is untested on a real MIC: see
+[Giving each inverter an address](#giving-each-inverter-an-address).
+
 1. On each inverter's display, set the address under **General → Set Comaddr**: 1, 2 and 3. Do
    this before chaining them. See [Giving each inverter an address](#giving-each-inverter-an-address).
 2. Chain them on pins 3 (A) and 4 (B) of the signal connector. See
@@ -238,14 +242,25 @@ factory default 1 (Growatt Protocol II). Connect one inverter at a time — whil
 still on address 1 you cannot address them individually — write the new address, then move to
 the next unit and chain them once each has its own.
 
-Heliograph can do this write over its REST API, one inverter at a time: see
-[Changing a bus address](rest-api.md#changing-a-bus-address). It checks the serial number before
-and after. **This has not been tried on a real MIC**: it is not known whether the new address
-applies at once or only after a power cycle, or whether it survives one. Compare the serial number
-it shows with the sticker on the inverter. Protocol II also lists a longer serial for TL-X units at
-holding 3001–3015, so 23–27 may hold only part of it. If the two do not match, stop and set the
-address on the display. There is no page for it in
-the web UI yet, so for most people the display is the easier route.
+**Heliograph can do this write for you**, one inverter at a time. **It has not been tried on a real
+MIC yet**: it is not known whether the new address applies at once or only after a power cycle, or
+whether it survives one. The display is the way Growatt's manual describes.
+
+1. Turn on *Allow control* under **Bridge → Access & safety**. The other switches can stay off.
+2. Connect **one** new inverter, in daylight. Open **Inverters**, choose *Find inverters* and then
+   *Set up a chain*.
+3. Choose *It is connected — look for it*. Compare the serial number it shows with the sticker on
+   the inverter. Protocol II also lists a longer serial for TL-X units at holding 3001–3015, so
+   23–27 may hold only part of it. If the two do not match, stop and use the display.
+4. Pick the new address. The wizard offers the first free one from 2, so that address 1 stays free
+   for the next inverter. Confirm.
+5. When it says *Saved*, connect the next inverter and choose *Next inverter*. If it says *Not sure
+   where it is*, follow what it says there; the write is never repeated by itself.
+6. After the last one, turn *Allow control* off and restart the bridge.
+
+An inverter that is already configured has *Change bus address* on its card. Home Assistant sees an
+inverter other than the first as a new device after that, so its history does not continue. The same
+steps [over the REST API](rest-api.md#changing-a-bus-address).
 
 Whichever route you take, verify before chaining: with a single inverter on the bus, poll each
 address in turn and confirm exactly one answers, at the address you expect.
@@ -325,7 +340,7 @@ explains where one goes.
    > If that history matters to you, export it before upgrading. There is no way to keep both
    > the old ids and a driver name that no longer claims to be one vendor.
    >
-   > **Or let the wizard find them.** Extended discovery sweeps addresses 1–8, so it reports one
+   > **Or let the wizard find them.** Extended discovery sweeps addresses 1–9, so it reports one
    > candidate per unit with the address each answered at — which is also how you confirm that
    > the addresses you wrote actually took. It still configures one device; the others go in
    > `additional_devices` as above, but you are copying addresses it found rather than guessing.

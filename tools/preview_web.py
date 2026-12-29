@@ -13,7 +13,7 @@
 #
 # The fleet is fixed: one legacy single-phase PV inverter, one three-phase hybrid with a
 # battery, and one configured device that never replied. Nothing is written anywhere, no request
-# leaves the machine, and every PATCH is answered with a cheerful lie -- this is for looking at
+# leaves the machine, and nearly every PATCH is answered with a cheerful lie -- this is for looking at
 # the page, not for testing the firmware.
 
 import argparse

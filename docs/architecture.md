@@ -265,7 +265,7 @@ try other combinations — that would be blind brute-forcing. Drivers whose prot
 allows more list them, and extended discovery tries each in turn (quick discovery only tries the
 first). The same distinction governs bus addresses: a driver names the option that selects
 *which* device on the bus it talks to (`addressOptionKey`), and extended discovery sweeps it
-over 1–8 plus the driver's own default. Nothing is inferred — a driver that names no such
+over 1–9 plus the driver's own default. Nothing is inferred — a driver that names no such
 option is probed once, and a range the driver does not declare is never tried. See
 `docs/rest-api.md`.
 
