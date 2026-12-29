@@ -295,7 +295,7 @@ jobs:
       # `prerelease` for a tag with a suffix; see "A PRE-RELEASE TAG" in the header. GitHub
       # refuses to mark a pre-release as latest, so no `make_latest` is needed beside it.
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           files: dist/*
           generate_release_notes: true
@@ -356,7 +356,7 @@ jobs:
 
       - name: Upload Pages artifact
         if: ${{ !contains(github.ref_name, '-') }}
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
 
