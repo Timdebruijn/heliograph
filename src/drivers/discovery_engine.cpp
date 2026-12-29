@@ -23,7 +23,7 @@ bool probesAgree(const ProbeResult& a, const ProbeResult& b) {
 /// The bus addresses one driver is probed at, in order, as option values.
 ///
 /// The driver's own default always comes first and is always included, whatever the sweep set
-/// says: a driver's default may lie outside the swept 1..8 and must still be found.
+/// says: a driver's default may lie outside the swept 1..9 and must still be found.
 ///
 /// A single empty string means "no address option": probe once, with no options. That is every
 /// driver in Quick mode, and drivers whose protocol addresses devices itself in any mode.

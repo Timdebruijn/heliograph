@@ -166,7 +166,7 @@ dialog::backdrop{background:#000a}
 .sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 /* Skip link: .sr until it has keyboard focus, then a plain button-like chip in the corner. */
 .skip:focus{position:fixed;top:8px;left:8px;z-index:10;width:auto;height:auto;margin:0;overflow:visible;clip:auto;padding:8px 16px;border-radius:8px;background:var(--fg);color:var(--bg)}
-main:focus{outline:none}
+main:focus,h3:focus{outline:none}
 </style></head><body>
 <a class="skip sr" href="#main">Skip to content</a>
 <div id="srs" class="sr" role="status"></div><div id="sra" class="sr" role="alert"></div>
@@ -408,7 +408,10 @@ document.addEventListener('click',e=>{
   const bad=box&&badField(box);
   if(!bad)return;
   e.preventDefault();e.stopImmediatePropagation();
-  const [f,why]=bad, m=b.id==='wz_go'?$('#wz_note'):box.querySelector('.msg');
+  markBad(...bad,b.id==='wz_go'?$('#wz_note'):box.querySelector('.msg'));
+},true);
+/// Says in `m` what is wrong with field `f`, ties the two together and moves the focus there.
+function markBad(f,why,m){
   // Not through say(): moving the focus reads this as the field's description, and announcing
   // it as well would read it twice. Unless the focus is already there -- Enter pressed in the
   // wrong field itself -- where focus() moves nothing and nothing would be read.
@@ -417,7 +420,7 @@ document.addEventListener('click',e=>{
     if(!d.includes(m.id))f.setAttribute('aria-describedby',[...d,m.id].join(' '))}
   f.setAttribute('aria-invalid','true');
   if(document.activeElement===f)announce(why,true);else f.focus();
-},true);
+}
 // Editing the marked field takes the mark off, and its tie to the message. The message itself
 // is hidden only while it is still about this field: a save result may have replaced it since.
 const unmarkField=f=>{if(!f.getAttribute||f.getAttribute('aria-invalid')!=='true')return;
@@ -2689,6 +2692,7 @@ async function saveDriver(){
 // the page: one confirmation per inverter, never sending the write again by itself, and never
 // letting go of an inverter that moved before the configuration knows.
 let baMaps=null;   // register maps that can do this, from the bridge; null until read
+let baLast=null;   // the bridge's last report, for a change that an earlier page did not finish
 const baRuns={};   // by panel: 'wiz' for a chain, 'a:<config row>' for one inverter
 const baMapNames=()=>(baMaps||[]).map(m=>esc(m.display_name)).join(', ');
 const controlOn=()=>!!cfg&&(cfg.security||{}).read_only_mode===false;
@@ -2749,6 +2753,26 @@ function baButton(slot,name){
   const open=panel==='a:'+slot, t=open?'Close bus address':'Change bus address';
   return `<button class="alt sm" data-act="panel" data-val="a:${slot}" aria-label="${t} of ${esc(name)}">${t}</button>`;
 }
+/// An address change this page did not see the end of: it was closed or reloaded half-way. Always
+/// to be checked again first, because the report can be old and the inverter moved since.
+function baLeft(){
+  const l=baLast;
+  if(!l||!l.expected_serial||!(l.action==='verify'||l.status==='requested'||l.written)||baRowAt(l.to))return null;
+  return {map:l.profile,from:l.from,to:l.to,serial:l.expected_serial,chain:!baRowAt(l.from,l.profile),
+    step:'stuck',msg:'An earlier address change is not in the configuration yet. Check where the inverter is now.'};
+}
+/// The run belonging to the inverter on this row. Rows can shift under a run, so it is found by
+/// the inverter's map and address and not by where its card was.
+function baCardRun(key){
+  const slot=Number(key.slice(2)), st=storedRow(slot), addr=addressOf(st.drv,st.options);
+  let r=Object.values(baRuns).find(x=>!x.chain&&x.map===st.options.profile&&
+    (addr===String(x.from)||(addr===String(x.to)&&(x.step==='saved'||x.step==='unsaved'))));
+  const left=baLeft();
+  if(r)delete baRuns[r.key];
+  if(!r&&left&&!left.chain&&left.map===st.options.profile&&String(left.from)===addr)r=left;
+  if(!r||r.step==='look')r={step:'look',map:st.options.profile,from:Number(addr),msg:r&&r.msg};
+  return baRuns[key]=Object.assign(r,{key,chain:false,extra:slot>0,done:r.done||[]});
+}
 const BA_WHY={
   no_answer:'Nothing answered. Is the inverter awake (it sleeps without sun), and is it the right way round on A and B?',
   unstable:'The replies are garbled. Most likely two inverters share this address: leave only one of them connected. With one connected, check the cable.',
@@ -2759,22 +2783,16 @@ const BA_WHY={
   read_only_mode:'Allow control was switched off, so nothing was written.',
   transport_error:'The bridge could not use the bus. Try again.'};
 const BA_STUCK={
-  not_applied:'The inverter still answers at its old address. Some only change over after a restart: switch it off completely, switch it on again, wait until it is awake and check again.',
+  not_applied:'The inverter still answers at its old address. Some only change over after a restart: switch off both its AC and its DC side, switch it on again, wait until it is awake and check again.',
   no_answer:'It answers at neither address. Wait a minute, or switch it off and on again, and check again.',
   conflict:'Something else answers at the old or the new address. Leave only this new inverter and the ones already set up connected, and check again.'};
 function baHtml(key){
-  let r=baRuns[key];
-  // A card's run follows the configuration until something is asked of the inverter.
-  if(key!=='wiz'&&(!r||r.step==='look')){
-    const st=storedRow(Number(key.slice(2)));
-    r=baRuns[key]={key,chain:false,step:'look',map:st.options.profile,extra:key!=='a:0',
-      from:Number(addressOf(st.drv,st.options)),done:[],msg:r&&r.msg};
-  }
+  const title=t=>`<h3 id="ba_h" tabindex="-1">${t}</h3>`;
+  if(!cfg||!drivers||!baMaps)return title('Bus address')+'<div class="hint">Reading the configuration…</div>';
+  const r=key==='wiz'?baRuns.wiz:baCardRun(key);
   const msg=`<div id="ba_msg" class="msg ${r.msg?'err':'hide'}">${esc(r.msg)}</div>`;
   const btn=(act,text,alt)=>`<button${alt?' class="alt"':''} data-act="ba" data-val="${act}">${text}</button>`;
-  const title=t=>`<h3>${t}</h3>`;
-  if(!cfg||!drivers||!baMaps)return title('Bus address')+'<div class="hint">Reading the configuration…</div>';
-  const needControl=controlOn()?'':`<div class="msg warn"><b>Allow control is off</b>, so nothing can be written. Turn it on under Bridge → Access &amp; safety, then come back here. The other switches there can stay off.</div>
+  const needControl=controlOn()?'':`<div class="msg warn"><b>Allow control is off</b>, so nothing can be written. Open Access &amp; safety, tick <i>Allow control</i> and save; the other switches there can stay off. Then come back to the Inverters tab and press <i>${r.key==='wiz'?'Find inverters':'Change bus address'}</i> again: you continue where you were.</div>
       <div class="acts"><button class="alt sm" data-act="tab-panel" data-tab="bridge" data-val="access">Open Access &amp; safety</button></div>`;
   if(r.step==='busy')return title(r.doing==='change'?'Changing the address':r.doing==='save'?'Saving':'Asking the inverter')+
     `<div class="hint">${r.doing==='change'?'Leave the inverter on and connected. This takes about 15 seconds, and up to a minute when it does not answer.'
@@ -2820,37 +2838,41 @@ function baStep(r,step,msg){
   r.step=step;r.msg=msg||'';
   if(tab!=='inv'||panel!==r.key)return;
   paintInverters();
-  const t=$('#wizcard h3,#ba_box h3');
-  announce((t?t.textContent+'. ':'')+r.msg,!!r.msg);
+  // The pressed button is gone. The heading takes the focus, which also reads it out, or it would
+  // fall back to the button that closes this panel. Not from a reader who moved on meanwhile.
+  const t=$('#ba_h'), at=document.activeElement;
+  if(t&&(at===document.body||at.closest('#wizcard,#ba_box')))t.focus()
+  const said=r.msg||(step==='look'&&r.chain&&cfg&&drivers&&baMaps?baBlocked():'');
+  if(said)announce(said,true);
 }
 async function baOpen(){
-  const r=baRuns.wiz={key:'wiz',chain:true,step:'look',from:1,done:[],msg:''};
-  paintInverters();
-  let last=null;
+  const r=baRuns.wiz={key:'wiz',chain:true,step:'look',from:1,done:[]};
+  baStep(r,'look');
   try{
     if(!cfg)cfg=await getJson('/api/v1/config');
     if(!drivers)drivers=await getJson('/api/v1/drivers');
-    last=await getJson('/api/v1/bus-address');
-    baMaps=last.profiles||[];
+    baLast=await getJson('/api/v1/bus-address');
+    baMaps=baLast.profiles||[];
   }catch(e){}
   if(baRuns.wiz!==r||r.step!=='look')return;
   if(baMaps&&baMaps.length===1)r.map=baMaps[0].id;
-  // A page that was closed or reloaded half-way: the bridge still knows what it did last.
-  const sent=last&&last.expected_serial&&last.action!=='identify'&&(last.status==='requested'||last.result==='moved'||last.written);
-  if(sent&&cfg&&drivers&&!baRowAt(last.to)){
-    Object.assign(r,{map:last.profile,from:last.from,to:last.to,serial:last.expected_serial,
-      chain:!baRowAt(last.from,last.profile)});
-    baStep(r,last.result==='moved'?'unsaved':'stuck','An address change from earlier was not finished.');
-    return;
-  }
+  // One that belongs to a configured inverter waits on that inverter's card.
+  const left=cfg&&drivers&&baLeft();
+  if(left&&left.chain){Object.assign(r,left);baStep(r,'stuck',left.msg);return}
   baStep(r,'look');
 }
 async function baAct(act){
   const r=baRuns[panel];
   if(act==='open')return baOpen();
-  if(!r||r.step==='busy')return;
+  // One press at a time, from before its first await: a second one would change the address the
+  // first is still working with.
+  if(!r||r.acting)return;
+  r.acting=true;
+  try{await baDo(r,act)}finally{r.acting=false}
+}
+async function baDo(r,act){
   if(act==='look'){
-    if(r.chain){r.map=val('ba_map');if(!r.map){say('#ba_msg','err','Choose the register map first.');return}}
+    if(r.chain){r.map=val('ba_map');if(!r.map){markBad($('#ba_map'),'Choose the register map first.',$('#ba_msg'));return}}
     return baAsk(r,'identify');
   }
   if(act==='write')return baWrite(r);
@@ -2858,6 +2880,7 @@ async function baAct(act){
   if(act==='save')return baSave(r);
   if(act==='again'){
     if((r.step==='stuck'||r.step==='unsaved')&&!confirm('Inverter '+r.serial+' may be at address '+r.to+' and is not in the configuration. Start over anyway?'))return;
+    baLast=null;
     if(!r.chain){delete baRuns[r.key];if(r.step==='found'||r.key==='wiz')togglePanel(null);else paintInverters();return}
     r.from=1;return baStep(r,'look');
   }
@@ -2872,12 +2895,13 @@ async function baAct(act){
 }
 async function baWrite(r){
   const to=Number(val('ba_to')), bad=t=>say('#ba_msg','err',esc(t));
-  if(!Number.isInteger(to)||to<1||to>247)return bad('Choose an address from 1 to 247.');
-  if(!r.chain&&to===r.from)return bad('It is already at address '+to+'.');
+  const badTo=t=>markBad($('#ba_to'),t,$('#ba_msg'));
+  if(!Number.isInteger(to)||to<1||to>247)return badTo('Choose an address from 1 to 247.');
+  if(!r.chain&&to===r.from)return badTo('It is already at address '+to+'.');
   if(!await freshRows())return bad(ROWS_UNREAD);
   r.to=to;
   const {problem}=baBody(r);
-  if(problem)return bad(problem);
+  if(problem)return badTo(problem);
   if(to===r.from){
     if(confirm('Leave this inverter on address '+to+'?\n\nThe next new inverter arrives on '+to+' as well, so do this only for the last one.'))return baSave(r);
     return;
@@ -2894,7 +2918,7 @@ async function baAsk(r,action){
   // Where to go when nothing was written, or when that cannot be known.
   const back=t=>baStep(r,action==='identify'?'look':action==='change'?'found':'stuck',t);
   const lost=t=>baStep(r,action==='identify'?'look':'stuck',t);
-  r.doing=action;baStep(r,'busy');
+  r.doing=action;baLast=null;baStep(r,'busy');
   const q=new URLSearchParams({action,profile:r.map,from:r.from});
   if(action!=='identify'){q.set('to',r.to);q.set('serial',r.serial)}
   if(action==='change'&&!(baMaps.find(m=>m.id===r.map)||{}).verified)q.set('allow_unverified','true');
@@ -3776,7 +3800,7 @@ async function refreshOnce(){
       updatesEnabled().then(on=>{if(on)checkForUpdate(false).then(()=>{if(tab==='bridge')updRender()})});
     }
     if(!baMaps&&tab==='inv')
-      {try{baMaps=(await getJson('/api/v1/bus-address')).profiles||[]}catch(e){}}
+      {try{baLast=await getJson('/api/v1/bus-address');baMaps=baLast.profiles||[]}catch(e){}}
     if(tab==='health'){if(diagStale())await loadDiag();paintTick();if(!logPaused)loadLogs(false);return}
     if(tab==='inv')loadInverters(false);
     paintTick();

@@ -241,7 +241,7 @@ static void test_quick_discovery_probes_the_default_address_and_claims_nothing()
 }
 
 // The driver's own default is always tried, whatever the sweep set says: a default of 10 lies
-// outside the swept 1..8 and must still be found.
+// outside the swept 1..9 and must still be found.
 static void test_the_drivers_own_default_is_probed_even_outside_the_sweep() {
     DriverRegistry reg;
     MockTransport  t;
@@ -269,7 +269,7 @@ static void test_the_sweep_stays_inside_the_declared_bounds() {
     DiscoveryEngine e(reg, t);
     e.run(DiscoveryMode::Extended);
 
-    TEST_ASSERT_EQUAL_size_t(3, bus.probed.size());  // 1, 2, 3 -- not 1..8
+    TEST_ASSERT_EQUAL_size_t(3, bus.probed.size());  // 1, 2, 3 -- not 1..9
     TEST_ASSERT_EQUAL_STRING("3", bus.probed.back().c_str());
 }
 

@@ -201,7 +201,7 @@
   };
   // Bus addresses: a chain of inverters, by address. Anything the page asks is answered from
   // here, so the wizard can be clicked through. A check may replace the chain or force a result.
-  const bus = window.__demoBus = {at:{1:'NEW0000001',3:'GW3300XYZ'}, force:null, writes:0, patches:[],
+  const bus = window.__demoBus = {at:{1:'NEW0000001',3:'GW3300XYZ'}, force:null, writes:0, config, status,
     report:{status:'idle',result:'none'}};
   const busAct = q => {
     const from = Number(q.get('from')), to = Number(q.get('to')), action = q.get('action');
@@ -232,10 +232,11 @@
     if (u.startsWith('/api/v1/config/backup')) return json(config);
     if (u.startsWith('/api/v1/config')) {
       if (opts && opts.method === 'PATCH') {
+        if (bus.refuseSave) return json({error:{code:'store', message:'could not be stored'}}, 500);
         const body = JSON.parse(opts.body);
-        bus.patches.push(body);
         // Only the rows and the control switch are kept, so that the bus address steps can be
         // followed to the end. Every other save is still a cheerful lie.
+        if (body.driver) Object.assign(config.driver, body.driver);
         if (body.additional_devices) config.additional_devices = body.additional_devices;
         if (body.security && 'read_only_mode' in body.security)
           config.security.read_only_mode = body.security.read_only_mode;
@@ -250,7 +251,11 @@
     if (u.startsWith('/api/v1/bus-address')) return json({...bus.report,
       profiles:[{id:'mic_tl_x',display_name:'Growatt MIC TL-X (0.6-3.3 kW)',verified:false}]});
     if (u.startsWith('/api/v1/actions/bus-address')) {
-      busAct(new URLSearchParams(u.split('?')[1]));
+      const q = new URLSearchParams(u.split('?')[1]);
+      // The two refusals of the firmware that the page itself has to stay clear of.
+      if (q.get('action') === 'change' && (config.security.read_only_mode || q.get('allow_unverified') !== 'true'))
+        return json({error:{code:'refused', message:'refused by the bridge'}}, 403);
+      busAct(q);
       return json({status:'accepted'}, 202);
     }
     if (u.startsWith('/api/v1/capture')) return json({status:'idle'});

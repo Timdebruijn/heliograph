@@ -790,13 +790,32 @@ const rows=()=>cfg.additional_devices;
   await press('verify');await title('Saved');
   if(rows().length!==4||rows()[3].options.unit_id!=='5')say('it was not stored after the power cycle');
 
-  // A page that lost track half-way picks the inverter up again.
-  bus.at[6]='NEW0000003';
-  bus.report={status:'done',action:'change',profile:'mic_tl_x',from:1,to:6,expected_serial:'NEW0000003',
-    result:'moved',written:true,serial:'NEW0000003'};
-  delete baRuns.wiz;await baOpen();await title('Moved, but not saved');
-  await press('save');await title('Saved');
-  if(rows().length!==5||rows()[4].options.unit_id!=='6')say('the unfinished change was not picked up');
+  // A page that lost track half-way picks the inverter up again, after looking where it is now --
+  // whether the last report is that of the write or of a "Check again".
+  bus.force=null;
+  for(const [n,action,result] of [[6,'change','moved'],[7,'verify','not_applied']]){
+    const serial='NEW000000'+n;
+    bus.at[n]=serial;
+    bus.report={status:'done',action,profile:'mic_tl_x',from:1,to:n,expected_serial:serial,result,
+      written:action==='change',serial};
+    delete baRuns.wiz;await baOpen();await title('Not sure where it is');
+    // And a save that fails keeps it in sight.
+    bus.refuseSave=true;await press('verify');await title('Moved, but not saved');
+    bus.refuseSave=false;await press('save');await title('Saved');
+    if(rows()[rows().length-1].options.unit_id!==String(n))say('the unfinished '+action+' was not picked up');
+  }
+  await new Promise(d=>real(d,60));
+  if(document.activeElement.id!=='ba_h')say('a new step does not take the focus');
+  if(rows().length!==6)say('six extra rows expected, not '+rows().length);
+
+  // A second press while the first is still reading the configuration.
+  bus.config.additional_devices=rows().slice(0,2);await freshRows();
+  bus.at={1:'NEW0000008',3:'GW3300XYZ'};
+  await press('again');await press('look');await title('Found one inverter');
+  const n=asked.length;
+  to().value='4';act('write').click();to().value='7';act('write').click();
+  await title('Saved');
+  if(asked.length!==n+1||rows()[2].options.unit_id!=='4')say('a double press changed the address under way');
 
   // Allow control can be closed from the last screen.
   await press('lock');
@@ -811,10 +830,37 @@ const rows=()=>cfg.additional_devices;
   (await until('the card button',()=>document.querySelector('[data-val="a:2"]'))).click();
   await press('look');await title('Found one inverter');
   if(!document.querySelector('#ba_box').textContent.includes('Home Assistant'))say('no warning about the history');
-  to().value='9';await press('write');await title('Saved');
-  if(rows().length!==5||rows()[1].options.unit_id!=='9'||rows()[1].label!=='Dak achter')
+  bus.force='not_applied';to().value='9';await press('write');await title('Not sure where it is');
+  // The rows shift, and later the page reloads: the run stays with its own inverter.
+  const [garage,dak,extra]=rows();
+  bus.config.additional_devices=[dak,garage,extra];await freshRows();panel=null;paintInverters();
+  (await until('the moved card',()=>document.querySelector('[data-val="a:1"]'))).click();
+  await title('Not sure where it is');
+  bus.config.additional_devices=[garage,dak,extra];await freshRows();
+  for(const k in baRuns)delete baRuns[k];baLast=bus.report;panel='a:2';paintInverters();
+  await title('Not sure where it is');
+  bus.at[9]=bus.at[3];delete bus.at[3];bus.force=null;
+  await press('verify');await title('Saved');
+  if(rows().length!==3||rows()[1].options.unit_id!=='9'||rows()[1].label!=='Dak achter')
     say('the row was not moved in place: '+JSON.stringify(rows()[1]));
   if(document.documentElement.scrollWidth>innerWidth)say('the page scrolls sideways');
+
+  // A bridge nobody configured: the first inverter goes into `driver`, and can be moved there.
+  bus.config.driver={id:'',label:'',options:{}};bus.config.additional_devices=[];
+  bus.at={1:'NEW0000006'};bus.report={status:'idle',result:'none'};
+  S.totals.devices_answering=bus.status.totals.devices_answering=0;
+  await freshRows();panel='wiz';delete baRuns.wiz;await baOpen();
+  await press('look');await title('Found one inverter');
+  if(to().value!=='2')say('the first inverter of all was offered '+to().value+', not 2');
+  await press('write');await title('Saved');
+  if(cfg.driver.id!=='modbus_profile'||cfg.driver.options.unit_id!=='2'||rows().length)
+    say('the first inverter was not stored as the first: '+JSON.stringify([cfg.driver,rows()]));
+  await press('close');
+  (await until('the first card',()=>document.querySelector('[data-val="a:0"]'))).click();
+  await press('look');await title('Found one inverter');
+  if(document.querySelector('#ba_box').textContent.includes('Home Assistant'))say('the first inverter keeps its history');
+  to().value='6';await press('write');await title('Saved');
+  if(cfg.driver.options.unit_id!=='6'||rows().length)say('moving the first inverter went wrong: '+JSON.stringify(cfg.driver));
 })().catch(e=>say(e.message)).then(()=>{document.title=fail.length?'LAYOUT-FAIL '+fail.join(' || '):'LAYOUT-OK'});
 })();
 """

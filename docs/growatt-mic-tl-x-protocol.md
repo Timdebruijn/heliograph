@@ -246,21 +246,21 @@ the next unit and chain them once each has its own.
 MIC yet**: it is not known whether the new address applies at once or only after a power cycle, or
 whether it survives one. The display is the way Growatt's manual describes.
 
-1. Turn on *Allow control* under **Bridge → Access & safety**. The other switches can stay off.
+1. Turn on *Allow control* under **Bridge → Access & safety** and save. The other switches can stay off.
 2. Connect **one** new inverter, in daylight. Open **Inverters**, choose *Find inverters* and then
    *Set up a chain*.
 3. Choose *It is connected — look for it*. Compare the serial number it shows with the sticker on
    the inverter. Protocol II also lists a longer serial for TL-X units at holding 3001–3015, so
    23–27 may hold only part of it. If the two do not match, stop and use the display.
 4. Pick the new address. The wizard offers the first free one from 2, so that address 1 stays free
-   for the next inverter. Confirm.
+   for the next inverter. Press *Change the address* and confirm the question that follows.
 5. When it says *Saved*, connect the next inverter and choose *Next inverter*. If it says *Not sure
    where it is*, follow what it says there; the write is never repeated by itself.
 6. After the last one, turn *Allow control* off and restart the bridge.
 
 An inverter that is already configured has *Change bus address* on its card. Home Assistant sees an
-inverter other than the first as a new device after that, so its history does not continue. The same
-steps [over the REST API](rest-api.md#changing-a-bus-address).
+inverter other than the first as a new device after that, so its history does not continue. The
+same steps work [over the REST API](rest-api.md#changing-a-bus-address).
 
 Whichever route you take, verify before chaining: with a single inverter on the bus, poll each
 address in turn and confirm exactly one answers, at the address you expect.
