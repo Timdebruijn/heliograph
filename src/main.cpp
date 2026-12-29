@@ -30,6 +30,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "app/bus_address_runner.h"
 #include "app/capture_runner.h"
 #include "app/driver_capture_runner.h"
 #include "app/device_plan.h"
@@ -49,6 +50,9 @@
 #include "diagnostics/logger.h"
 #include "ota/ota_manager.h"
 #include "drivers/driver_registry.h"
+#if ENABLE_DRIVER_MODBUS_PROFILE
+#include "drivers/modbus_profile/profile_tables.h"
+#endif
 #include "network/rtc_pcf85063.h"
 #include "network/time_manager.h"
 #include "network/wifi_manager.h"
@@ -235,6 +239,8 @@ DriverCaptureRunner g_driverCapture{nowMs};
 
 /// Owns the register reader's one-at-a-time reads, on the same request/run split.
 RegisterReader g_registerReader;
+/// Owns bus address changes, on the same request/run split. The only one of these that writes.
+BusAddressRunner g_busAddress;
 /// Owns the driver diagnostic query, on the same request/run split.
 DriverQueryRunner g_driverQuery;
 
@@ -811,8 +817,8 @@ void startRestApi() {
         // Hand it to loop() instead, with enough time for the socket to flush.
         g_rebootAtMs = nowMs() + 1500;
     };
-    // Discovery, capture, driver capture, register read and driver query refuse one another:
-    // each checks the other four with busy() (pending, and for the longer runs also running).
+    // Discovery, capture, driver capture, register read, address change and driver query refuse
+    // one another: each checks the other five with busy() (pending, and for the longer runs also running).
     // The guards must mirror each other because rs485Task takes discovery FIRST, so a discovery
     // accepted while a capture was merely pending would jump the queue and the capture would
     // then record the tail of the probe run.
@@ -822,7 +828,7 @@ void startRestApi() {
         // every inverter, which no driver does in normal operation, so the report would not
         // show the driver's own conversation.
         if (g_capture.busy() || g_driverCapture.busy() || g_registerReader.busy() ||
-            g_driverQuery.busy()) {
+            g_busAddress.busy() || g_driverQuery.busy()) {
             return false;
         }
         return g_discovery.request(extended);
@@ -832,7 +838,7 @@ void startRestApi() {
     // which is exactly the traffic a driver capture records.
     ctx.requestCapture = [](const diag::CaptureConfig& config, const SerialProfile& profile) {
         if (g_discovery.busy() || g_driverCapture.busy() || g_registerReader.busy() ||
-            g_driverQuery.busy()) {
+            g_busAddress.busy() || g_driverQuery.busy()) {
             return false;
         }
         return g_capture.request(config, profile);
@@ -845,7 +851,7 @@ void startRestApi() {
         // A waiting register read too: it would land inside the window and be filed as the
         // driver's own traffic.
         if (g_discovery.busy() || g_capture.busy() || g_registerReader.busy() ||
-            g_driverQuery.busy()) {
+            g_busAddress.busy() || g_driverQuery.busy()) {
             return false;
         }
         // The line is not the operator's to choose here: there is a working driver already
@@ -860,7 +866,7 @@ void startRestApi() {
     // for or lands in a recording that claims to be something else.
     ctx.requestRegisterRead = [](const RegisterReadRequest& request) {
         if (g_discovery.busy() || g_capture.busy() || g_driverCapture.busy() ||
-            g_driverQuery.busy()) {
+            g_busAddress.busy() || g_driverQuery.busy()) {
             return false;
         }
         return g_registerReader.request(request);
@@ -873,11 +879,70 @@ void startRestApi() {
         }
         return registerReadFitsBus(drivers);
     };
+    ctx.busAddressProfiles = [] {
+        std::vector<BusAddressProfile> out;
+#if ENABLE_DRIVER_MODBUS_PROFILE
+        for (size_t i = 0; i < profile::profileCount(); ++i) {
+            const profile::DeviceProfile& p = profile::profileAt(i);
+            if (p.busAddress != nullptr) {
+                out.push_back({p.id, p.displayName, p.busAddress->address,
+                               p.busAddress->serialStart, p.busAddress->serialCount,
+                               p.busAddress->verified,
+                               p.hasSerial ? p.serial : SerialProfile{}});
+            }
+        }
+#endif
+        return out;
+    };
+    // The CONFIGURED drivers, not the running ones. A new bridge has no driver configured and
+    // polls with the first one compiled in, which may not be Modbus; and halfway through setting
+    // up a chain the configuration is already Modbus while the running driver still is not.
+    ctx.busAddressFitsBus = [] {
+        const auto available = g_registry.availableDrivers();
+        std::vector<const DriverDescriptor*> drivers;
+        const auto add = [&](const std::string& id) {
+            for (const DriverDescriptor& d : available) {
+                if (d.id == id) {
+                    drivers.push_back(&d);
+                }
+            }
+        };
+        std::lock_guard<std::mutex> lock(g_configMutex);
+        add(g_config.driver.id);
+        for (const auto& extra : g_config.additionalDevices) {
+            add(extra.id);
+        }
+        return registerReadFitsBus(drivers);
+    };
+    ctx.requestBusAddress = [](const BusAddressRequest& request) {
+        if (g_discovery.busy() || g_capture.busy() || g_driverCapture.busy() ||
+            g_registerReader.busy() || g_driverQuery.busy()) {
+            return false;
+        }
+        BusAddressRequest placed = request;
+        std::vector<const DriverDescriptor*> running;
+        for (const auto& d : g_drivers) {
+            running.push_back(&d->descriptor());
+        }
+        // Running Modbus drivers already hold the line at the bus's settings, which may differ
+        // from the profile's. Anything else, or nothing, leaves it elsewhere: then the runner
+        // sets it for this one request, a stored override first.
+        if (!running.empty() && registerReadFitsBus(running)) {
+            placed.line.reset();
+        } else {
+            std::lock_guard<std::mutex> lock(g_configMutex);
+            if (g_config.serial.enabled) {
+                placed.line = g_config.serial.profile;
+            }
+        }
+        return g_busAddress.request(placed);
+    };
+    ctx.busAddressReport = [] { return g_busAddress.report(); };
     // A driver query goes out on the bus like a register read, so it excludes and is excluded
-    // by the same four.
+    // by the same five.
     ctx.requestDriverQuery = [](const std::string& deviceId, const std::string& query) {
         if (g_discovery.busy() || g_capture.busy() || g_driverCapture.busy() ||
-            g_registerReader.busy()) {
+            g_registerReader.busy() || g_busAddress.busy()) {
             return false;
         }
         return g_driverQuery.request(deviceId, query);
@@ -1159,6 +1224,19 @@ void rs485Task(void* /*arg*/) {
             log::info("register read: unit %u fn 0x%02X %u+%u -> status %u",
                       report.request.unitId, report.request.functionCode, report.request.start,
                       report.request.count, static_cast<unsigned>(report.outcome.status));
+            continue;
+        }
+        // An address change, on the same terms but up to eleven transactions: a silent address is
+        // a response timeout, so the longest run is well inside the watchdog budget.
+        if (g_busAddress.runIfRequested(g_transport, !g_commandDispatcher.readOnlyMode())) {
+            const auto report = g_busAddress.report();
+            log::info("bus address %s: %u -> %u: %s%s", busAddressActionName(report.request.action),
+                      static_cast<unsigned>(report.request.from),
+                      static_cast<unsigned>(report.request.to), busAddressResultName(report.result),
+                      report.written ? " (written)" : "");
+            if (report.request.line.has_value()) {
+                restoreDriverLine();
+            }
             continue;
         }
         // A driver query, on the same terms: one transaction in place of this cycle's poll.

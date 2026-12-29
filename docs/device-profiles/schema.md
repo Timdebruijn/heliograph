@@ -310,6 +310,30 @@ Mode setpoints (`set_battery_operating_mode`) **can** be expressed, by declaring
 instead of bounds — see [write-path.md](write-path.md#mode-setpoints-supported-with-one-hard-limit),
 including the one thing they cannot do: a mode packed into part of a shared register.
 
+## `[bus_address]` — optional: changing the device's own address
+
+The holding register that carries the device's Modbus address, and the serial number that proves
+which device was moved. With this section the bridge can readdress the device on request (see
+[Changing a bus address](../rest-api.md#changing-a-bus-address)); it never does so by itself.
+
+```toml
+[bus_address]
+address      = 30
+serial_start = 23
+serial_count = 5
+verified     = false
+```
+
+| Key | Type | Required | Meaning |
+|-----|------|----------|---------|
+| `address` | int | yes | Holding register with the address. Written with FC06, whole register, unscaled. |
+| `serial_start` | int | yes | First holding register of the serial number. Need not be inside a `[[block]]`. |
+| `serial_count` | int | yes | Registers in it, 1–16. Two ASCII characters each, high byte first. |
+| `verified` | bool | no | `true` only after the change was seen to work, and to survive a power cycle, on a real device. Default `false`: the caller must then accept the risk explicitly. |
+
+A device whose serial number is not in holding registers, or not ASCII, cannot use this section.
+The bridge writes nothing to a device it cannot tell apart from its neighbour.
+
 ## What a profile can NOT express
 
 By design. Stating the boundary saves contributors wasted effort:

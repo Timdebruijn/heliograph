@@ -281,3 +281,16 @@ minimum = 0
 maximum = 100
 step = 1
 verified = false
+
+# ------------------------------------------------------------------------------------------
+# The inverter's own Modbus address, and the serial number that proves which unit was moved.
+#
+# Register 30 is "Com Address" in Protocol II (factory default 1); the serial number is five
+# registers at 23. Neither has been tried on hardware: what is unknown is whether the new address
+# applies at once or only after a power cycle, and whether it survives one.
+# ------------------------------------------------------------------------------------------
+[bus_address]
+address = 30
+serial_start = 23
+serial_count = 5
+verified = false

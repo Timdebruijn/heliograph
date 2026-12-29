@@ -37,6 +37,7 @@ class AsyncWebServerRequest;
 #include "app/capture_runner.h"
 #include "app/discovery_runner.h"
 #include "app/driver_capture_runner.h"
+#include "app/bus_address_runner.h"
 #include "app/driver_query_runner.h"
 #include "app/register_reader.h"
 #include "drivers/driver_registry.h"
@@ -100,6 +101,15 @@ struct RestContext {
     std::function<bool()> registerReadFitsBus;
     /// The last register read, for the page to poll.
     std::function<RegisterReadReport()> registerReadReport;
+    /// Queue one address identify, change or verify for the bus task. False when anything else
+    /// holds or is about to hold the bus.
+    std::function<bool(const BusAddressRequest&)> requestBusAddress;
+    /// False when a configured inverter does not speak Modbus.
+    std::function<bool()> busAddressFitsBus;
+    /// The register maps that say how to change their device's address.
+    std::function<std::vector<BusAddressProfile>()> busAddressProfiles;
+    /// The last address request's report, for the page to poll.
+    std::function<BusAddressReport()> busAddressReport;
     /// Queue one driver diagnostic query for the bus task. False when anything else holds or is
     /// about to hold the bus.
     std::function<bool(const std::string& deviceId, const std::string& query)> requestDriverQuery;

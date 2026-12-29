@@ -39,6 +39,12 @@ matters here: it said no driver in this build can write to an inverter. Two of t
 | `modbus_profile` | **Declares it and implements it** — `execute()` writes one holding register over FC06 and verifies the device's echo. A row is served only when the profile also reads the setpoint back, and only when it is `verified = true` or the device opted in with `allow_unverified_writes`. Every shipped row is `verified = false`, so **no profile writes without that opt-in** |
 | `sunspec` | **Declares it and implements it.** `execute()` writes the power-limit registers and the connect/disconnect register. It requires that the inverter published SunSpec model 123, that the block was read, **and** the device's `allow_unverified_writes` opt-in, because SunSpec has no per-row `verified` flag |
 
+**Changing a bus address** (`POST /api/v1/actions/bus-address`) is a write too, and it does not
+go through the dispatcher. `security.read_only_mode` refuses it, when the request comes in and
+again when it runs. `control.inverter_writes_enabled` does not apply, because it is not a setpoint;
+a register nobody confirmed on hardware needs `allow_unverified=true` in the request itself. It is
+REST only, behind the admin password: no MQTT topic reaches it.
+
 One thing bypasses all of this, because it is not a command. The AA55/PMU family — EverSolar
 and SolaX — is discovered by being *assigned* a bus address, so discovery transmits an address
 assignment by design, outside the dispatcher and outside `read_only_mode`. There is no read-only

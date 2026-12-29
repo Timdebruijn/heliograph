@@ -168,6 +168,7 @@ unit:
 | 9–14 | Firmware version (string) |
 | 23–27 | Serial number (string) |
 | 28–29 | Model code (packed nibbles) |
+| 30 | Modbus address (`Com Address`) — see [below](#giving-each-inverter-an-address) |
 | 43 | Device type code |
 | 44 | Number of trackers and phases |
 | 88 | Modbus protocol version |
@@ -217,7 +218,7 @@ request and their replies collide into garbage, so the addresses have to be set 
 units are chained together. 1, 2, 3 in the order they hang on the wire is as good a scheme as
 any.
 
-There are two ways to do it. Neither needs this bridge.
+There are two ways to do it.
 
 **On the inverter's touch control.** The MIC has a touch-sensitive display with a `Set
 Comaddr` menu. The gestures are unusual enough to be worth writing down:
@@ -237,10 +238,11 @@ factory default 1 (Growatt Protocol II). Connect one inverter at a time — whil
 still on address 1 you cannot address them individually — write the new address, then move to
 the next unit and chain them once each has its own.
 
-Heliograph cannot do this write for you: its write path only serves setpoints a profile
-declares as a `[[write]]` row, and a device's Modbus address is not one of them. So this route
-needs a generic Modbus tool for the one-time write (`mbpoll` or similar); `tools/read_modbus.py`
-in this repo reads only.
+Heliograph can do this write over its REST API, one inverter at a time: see
+[Changing a bus address](rest-api.md#changing-a-bus-address). It checks the serial number before
+and after. **This has not been tried on a real MIC**: it is not known whether the new address
+applies at once or only after a power cycle, or whether it survives one. There is no page for it in
+the web UI yet, so for most people the display is the easier route.
 
 Whichever route you take, verify before chaining: with a single inverter on the bus, poll each
 address in turn and confirm exactly one answers, at the address you expect.

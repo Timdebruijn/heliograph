@@ -460,6 +460,42 @@ bool buildRegisterReadPayload(const RegisterReadReport& report, std::string& out
     return finish(doc, out, maxBytes);
 }
 
+bool buildBusAddressPayload(const BusAddressReport& report,
+                            const std::vector<BusAddressProfile>& profiles, std::string& out,
+                            size_t maxBytes) {
+    JsonDocument doc;
+    doc["status"]  = busAddressStatusName(report.status);
+    JsonArray list = doc["profiles"].to<JsonArray>();
+    for (const BusAddressProfile& p : profiles) {
+        JsonObject o      = list.add<JsonObject>();
+        o["id"]           = p.id;
+        o["display_name"] = p.displayName;
+        o["verified"]     = p.verified;
+    }
+    if (report.status == BusAddressStatus::Idle) {
+        return finish(doc, out, maxBytes);
+    }
+    const BusAddressRequest& r = report.request;
+    doc["action"]  = busAddressActionName(r.action);
+    doc["profile"] = r.profile;
+    doc["from"]    = r.from;
+    if (r.action != BusAddressAction::Identify) {
+        doc["to"]              = r.to;
+        doc["expected_serial"] = r.serial;
+    }
+    if (report.status != BusAddressStatus::Done) {
+        return finish(doc, out, maxBytes);
+    }
+    doc["result"]  = busAddressResultName(report.result);
+    doc["written"] = report.written;
+    if (report.serial.empty()) {
+        doc["serial"] = nullptr;
+    } else {
+        doc["serial"] = report.serial;
+    }
+    return finish(doc, out, maxBytes);
+}
+
 bool buildDriverQueryPayload(const DriverQueryReport& report,
                              const std::vector<DriverQueryCatalogEntry>& catalog,
                              std::string& out, size_t maxBytes) {

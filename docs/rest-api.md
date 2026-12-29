@@ -32,6 +32,8 @@ Versioning is in the path: `/api/v1/`. Breaking changes → `/api/v2/`.
 | GET | `/api/v1/capture/driver` | — | The last driver capture: the same, plus a direction per frame |
 | POST | `/api/v1/actions/read-registers` | **✔** | Read 1–16 Modbus registers once (`?unit=&space=holding\|input&address=&count=`) |
 | GET | `/api/v1/registers` | — | The last register read: the request, the result and the raw words |
+| POST | `/api/v1/actions/bus-address` | **✔** | Identify a device, move it to another Modbus address, or check that it moved — see [Changing a bus address](#changing-a-bus-address) |
+| GET | `/api/v1/bus-address` | — | Which register maps support that, and the last result |
 | POST | `/api/v1/actions/driver-query` | **✔** | Run one named READ diagnostic query a driver lists (`?device=&query=`) — see [Driver queries](#driver-queries) |
 | GET | `/api/v1/driver-query` | — | The queries each device offers, and the last result as raw hex |
 | GET | `/api/v1/fault-frames` | — | The raw frames kept when a device's fault state changed — see [Fault frames](#fault-frames) |
@@ -642,6 +644,65 @@ curl http://bridge/api/v1/registers
   `transport_error`. `values` holds raw 16-bit words, only when `result` is `ok`.
 - `unit` 1–247 (default 1), `space` defaults to `holding`, `count` 1–16 (default 1).
   `address` is required and must be plain digits.
+
+## Changing a bus address
+
+Inverters usually leave the factory on Modbus address 1, so several on one bus need new addresses.
+This endpoint does it for a register map that has a
+[`[bus_address]`](device-profiles/schema.md#bus_address--optional-changing-the-devices-own-address)
+section; the GET lists those under `profiles`. **No map's address register has been confirmed on
+hardware yet** (`"verified": false`).
+
+Connect **one** new inverter at a time. Give each an address from 2 up, and address 1 stays free
+for the next one, so nothing has to be unplugged.
+
+```bash
+# 1. Who is at address 1?
+curl -X POST -u admin \
+  "http://bridge/api/v1/actions/bus-address?action=identify&profile=mic_tl_x&from=1"
+curl http://bridge/api/v1/bus-address      # "result": "identified", "serial": "..."
+
+# 2. Move that inverter, and no other, to address 2
+curl -X POST -u admin \
+  "http://bridge/api/v1/actions/bus-address?action=change&profile=mic_tl_x&from=1&to=2&serial=<serial>&allow_unverified=true"
+curl http://bridge/api/v1/bus-address      # "result": "moved"
+```
+
+```json
+{"status": "done", "profiles": [{"id": "mic_tl_x", "display_name": "...", "verified": false}],
+ "action": "change", "profile": "mic_tl_x", "from": 1, "to": 2, "expected_serial": "...",
+ "result": "moved", "written": true, "serial": "..."}
+```
+
+- **`change` writes**, so it needs `security.read_only_mode` off (403 `read_only_mode`). It does
+  not need `control.inverter_writes_enabled`, which is for setpoints. On a register that is not
+  verified it also needs `allow_unverified=true` (403 `unverified_register`). `identify` and
+  `verify` only read. MQTT and Home Assistant cannot reach any of this.
+- Before writing, the bridge reads the serial number twice at `from`, compares it with `serial`,
+  and checks twice that `to` is silent. After writing it looks at both addresses. It never sends
+  the write a second time by itself.
+- **The configuration does not change.** A configured inverter that moves is still polled at its
+  old address until you change its `unit_id` and restart.
+- `from` defaults to 1; `from` and `to` are 1–247. One request at a time, in place of a poll: 409
+  `bus_busy` while anything else holds the bus, 409 `not_modbus` when a configured inverter does
+  not speak Modbus, 404 `unsupported_profile` for a map without the section.
+- `written` says whether the device was told to move. When it is true and `result` is not `moved`,
+  the address is uncertain: run `verify` before doing anything else.
+
+| `result` | Meaning |
+|---|---|
+| `identified` | `serial` is the device at `from` |
+| `moved` | The same serial number answers at `to`, and `from` is silent |
+| `not_applied` | Still at `from`. It may need a power cycle: do that, then run `verify` with the same `from`, `to` and `serial` |
+| `no_answer` | Nothing answers where the device should be |
+| `unstable` | Garbled or changing replies: probably two devices on this address, or a bad cable |
+| `no_serial` | It answers, but gives no usable serial number |
+| `serial_mismatch` | Another device than the one you named; `serial` says which |
+| `target_in_use` | Something answers at `to` |
+| `refused` | The device rejected the write |
+| `conflict` | Both addresses answer, or an unexpected device does |
+| `read_only_mode` | Control was switched off while the request waited |
+| `transport_error` | The bridge could not use the bus |
 
 ## Fault frames
 

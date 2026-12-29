@@ -65,6 +65,7 @@ MISSPELT = {
     "[[register]] bit row": (lambda d: d["register"][-1], "bits"),
     "[status_register]": (lambda d: d["status_register"], "value"),
     "[[write]]": (lambda d: d["write"][0], "minimun"),
+    "[bus_address]": (lambda d: d["bus_address"], "serial"),
     "[[write]] option": (lambda d: d["write"][-1]["options"][0], "name"),
 }
 
