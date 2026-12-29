@@ -85,8 +85,10 @@ flowchart LR
 ```
 
 Three rules in one picture: **chain, not star**; the 120 Ω terminator goes at the **two ends
-only**; and every unit needs its **own address** set before you connect them, or two inverters
-answer at once and their replies collide. Read
+only**; and every unit needs its **own address**, or two inverters answer at once and their replies
+collide. Most arrive on address 1, so give each its own before they share the cable, or connect
+them one at a time and let the bridge do it: see
+[Several new inverters](#several-new-inverters). Read
 **[docs/rs485-bus.md](rs485-bus.md)** before you wire it — including what a star topology
 looks like and why it works on the bench and fails in the roof.
 
@@ -220,7 +222,27 @@ The wizard offers two modes. **Quick** tries each driver at its own default addr
 what you want for one inverter. **Extended** additionally sweeps addresses 1–9, which is slower
 and is how you check that the addresses you assigned to several inverters actually took.
 
-**If nothing answers**, work down this list — the first two fix most cases:
+### Several new inverters
+
+New inverters usually all arrive on address 1, and on one cable they then answer at the same time.
+There are two ways to give each its own address:
+
+- **On the inverter itself**, before you chain them. How differs per manufacturer.
+- **From the bridge**, one inverter at a time: *Find inverters* → *Set up a chain*. Connect one,
+  compare the serial number with its sticker, choose the address and confirm. The bridge adds the
+  inverter to its configuration, and then you connect the next. This writes to the inverter, so
+  *Allow control* must be on while you do it.
+
+The second way works only for register maps that name the address register. Today that is the
+Growatt MIC TL-X, and **it has not been tried on a real inverter yet**: start with one, and use the
+inverter's own menu if it does not work. Step by step:
+[growatt-mic-tl-x-protocol.md](growatt-mic-tl-x-protocol.md#giving-each-inverter-an-address).
+
+An inverter that is already configured has *Change bus address* on its card, for the same maps.
+
+### If nothing answers
+
+Work down this list — the first two fix most cases:
 
 1. **Swap A and B.** It cannot damage anything, and reversed data wires are the single most
    common cause of complete silence.
@@ -231,7 +253,8 @@ and is how you check that the addresses you assigned to several inverters actual
 4. **Try the other baud rate.** Most inverters ship at 9600; some at 115200. Discovery tries
    both, but a device configured to something else answers neither.
 5. **Check the unit id.** Most vendors ship 1 — GoodWe ships this family at **247**, and a
-   wrong address looks exactly like a wiring fault. Extended discovery finds it for you.
+   wrong address looks exactly like a wiring fault. Extended discovery finds addresses 1–9. For
+   any other, 247 included, choose *Skip — choose a driver myself* in the wizard and enter it.
 6. **Then turn the log level up to `trace`** in the *Log* card on the **Health** tab and watch
    the lines below it. They show exactly what is being sent and whether anything comes back,
    which separates "my wiring is wrong" from "it replied and we could not read it" — a
