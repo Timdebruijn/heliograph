@@ -213,6 +213,9 @@ terminators go — read [docs/rs485-bus.md](rs485-bus.md) **before** you buy cab
 
 ## 5. Find your inverter
 
+**Several new inverters?** Do not run discovery yet. Start at
+[Several new inverters](#several-new-inverters).
+
 Open the dashboard and run the wizard on the **Inverters** tab: *Find inverters*. It tries the
 supported protocols and proposes a driver. It identifies the **protocol**, not the model — so a
 driver that ships several register maps still needs the map chosen, and the wizard's confirm
@@ -231,7 +234,8 @@ There are two ways to give each its own address:
 - **From the bridge**, one inverter at a time: *Find inverters* → *Set up a chain*. Connect one,
   compare the serial number with its sticker, choose the address and confirm. The bridge adds the
   inverter to its configuration, and then you connect the next. This writes to the inverter, so
-  *Allow control* must be on while you do it.
+  turn on *Allow control* (**Bridge → Access & safety**) first. After the last inverter, turn it
+  off again and restart the bridge.
 
 The second way works only for register maps that name the address register. Today that is the
 Growatt MIC TL-X, and **it has not been tried on a real inverter yet**: start with one, and use the
