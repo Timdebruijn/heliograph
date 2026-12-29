@@ -25,11 +25,15 @@ For three units; the sections linked below have the detail.
 2. Chain them on pins 3 (A) and 4 (B) of the signal connector. See
    [Wiring the MIC signal connector](#wiring-the-mic-signal-connector).
 3. In daylight, open the **Inverters** tab, choose *Find inverters* and then *Run extended
-   discovery*. It should report addresses 1, 2 and 3.
-4. Pick the one at address 1, choose the register map `mic_tl_x` and save.
-5. Add the other two with *Add one by hand*: same driver and register map, addresses 2 and 3.
-   Save and restart the bridge.
-6. Compare the readings of each inverter with its display or the Growatt app. This map has not
+   discovery*. It should report addresses 1, 2 and 3. Each one says *Weak match*; that is
+   normal, because the search recognises the protocol and not the model.
+4. At address 1, press *Choose this device*. Under *Register-map profile* pick **Growatt MIC TL-X
+   (0.6-3.3 kW)**, then *Confirm*, *Save this driver* and *Later*.
+5. Press *Add one by hand*. The new row gets address 2. Open *Name, driver and address* on it,
+   pick the same register map and press *Save*. **Finish this row before adding the next one:**
+   the page refuses to save while another row has no register map.
+6. Do the same for the third inverter, at address 3. Then restart the bridge.
+7. Compare the readings of each inverter with its display or the Growatt app. This map has not
    been confirmed on real hardware, so wrong or missing values can be the map's fault and not
    your wiring's. The [bring-up checklist](#bring-up-checklist) says what to look at.
 
@@ -258,7 +262,9 @@ RS485 is on the 8-pin signal connector:
 | 7, 8 | RS485 A2, B2 | Smart meter; not for the bridge |
 
 To chain several units, run A and B from pins 3 and 4 of one inverter to pins 3 and 4 of the
-next. Do not continue the chain from pins 7 and 8: that is the separate smart meter port.
+next. Do not continue the chain from pins 7 and 8: that is the separate smart meter port. The
+manual says several inverters can be monitored over RS485 but does not show the chain wiring, so
+the pin 3/4 to pin 3/4 run is our reading of the pin table.
 
 **This connector has no ground pin.** [rs485-bus.md](rs485-bus.md) asks for a ground wire, and
 here there is nowhere documented to connect one. Start with A and B only, and do not use
@@ -286,8 +292,9 @@ explains where one goes.
    map wrong is the one mistake here that does not announce itself. See the warning below.
 
    > **For the second and third unit**, add a row each with *Add one by hand* on the
-   > **Inverters** tab: same driver and register map, its own `unit_id`. Save and restart. Over
-   > the API it is the same field, and sending the array replaces it:
+   > **Inverters** tab: same driver and register map, its own `unit_id`. Save each row before
+   > adding the next, then restart. Over the API it is the same field, and sending the array
+   > replaces it:
    >
    > ```
    > curl -u admin:PASSWORD -X PATCH http://<bridge>/api/v1/config \
