@@ -970,7 +970,11 @@ def _range_write_fields(wr: dict, ww: str, cmd: str, rtype: str, scale: float) -
 # serial number that proves which device was moved. One section, because an address register
 # without a serial cannot be used: the bridge refuses to write what it cannot check.
 def _parse_bus_address(
-    data: dict, where: Path, registers: list[dict], writes: list[dict]
+    data: dict,
+    where: Path,
+    registers: list[dict],
+    writes: list[dict],
+    status: dict | None,
 ) -> dict | None:
     section = data.get("bus_address")
     if section is None:
@@ -990,6 +994,8 @@ def _parse_bus_address(
         raise ProfileError(f"{bw}: address lies inside the serial number range")
     # A typo here would write a small number into a setpoint, so a register this file already
     # gives another meaning is refused.
+    if status and status["space"] == "holding" and status["address"] == address:
+        raise ProfileError(f"{bw}: register {address} is already the [status_register]")
     for row in [r for r in registers if r["space"] == "holding"] + writes:
         first, words = row["address"], TYPES[row["type"]][0]
         if first <= address < first + words:
@@ -1034,7 +1040,9 @@ def parse_profile(
         "registers": registers,
         "writes": writes,
         "status_register": status_register,
-        "bus_address": _parse_bus_address(data, where, registers, writes),
+        "bus_address": _parse_bus_address(
+            data, where, registers, writes, status_register
+        ),
     }
 
 

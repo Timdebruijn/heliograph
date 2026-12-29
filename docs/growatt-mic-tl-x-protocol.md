@@ -166,7 +166,7 @@ unit:
 |---|---|
 | 3 | Output power limit, % — the writable setpoint below |
 | 9–14 | Firmware version (string) |
-| 23–27 | Serial number (string) |
+| 23–27 | Serial number (string); a longer one for TL-X is listed at 3001–3015 |
 | 28–29 | Model code (packed nibbles) |
 | 30 | Modbus address (`Com Address`) — see [below](#giving-each-inverter-an-address) |
 | 43 | Device type code |
@@ -241,7 +241,10 @@ the next unit and chain them once each has its own.
 Heliograph can do this write over its REST API, one inverter at a time: see
 [Changing a bus address](rest-api.md#changing-a-bus-address). It checks the serial number before
 and after. **This has not been tried on a real MIC**: it is not known whether the new address
-applies at once or only after a power cycle, or whether it survives one. There is no page for it in
+applies at once or only after a power cycle, or whether it survives one. Compare the serial number
+it shows with the sticker on the inverter. Protocol II also lists a longer serial for TL-X units at
+holding 3001–3015, so 23–27 may hold only part of it. If the two do not match, stop and set the
+address on the display. There is no page for it in
 the web UI yet, so for most people the display is the easier route.
 
 Whichever route you take, verify before chaining: with a single inverter on the bus, poll each

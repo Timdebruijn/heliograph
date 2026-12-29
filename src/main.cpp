@@ -239,10 +239,26 @@ DriverCaptureRunner g_driverCapture{nowMs};
 
 /// Owns the register reader's one-at-a-time reads, on the same request/run split.
 RegisterReader g_registerReader;
+/// The Modbus addresses the running drivers poll, fixed at boot. Written in setup() before any
+/// output starts, read-only afterwards. The configuration cannot answer this: a saved address
+/// change leaves the old address polled until the restart, and an inverter placed there would be
+/// read, and sent setpoints, as if it were the old one.
+std::vector<long> g_polledAddresses;
+
 /// Owns bus address changes, on the same request/run split. The only one of these that writes.
 BusAddressRunner g_busAddress;
 /// Owns the driver diagnostic query, on the same request/run split.
 DriverQueryRunner g_driverQuery;
+
+/// Whether any of the tools above holds or is about to hold the bus (busy() covers pending, and
+/// for the longer runs also running). Each request asks this first, so they refuse one another.
+/// They must all do it, because rs485Task takes discovery FIRST: a discovery accepted while a
+/// capture was merely pending would jump the queue, and the capture would then record the tail of
+/// the probe run.
+bool busToolBusy() {
+    return g_discovery.busy() || g_capture.busy() || g_driverCapture.busy() ||
+           g_registerReader.busy() || g_busAddress.busy() || g_driverQuery.busy();
+}
 
 /// The configured driver, or the highest-priority one compiled in. No manufacturer name here.
 std::string selectedDriverId() {
@@ -817,18 +833,12 @@ void startRestApi() {
         // Hand it to loop() instead, with enough time for the socket to flush.
         g_rebootAtMs = nowMs() + 1500;
     };
-    // Discovery, capture, driver capture, register read, address change and driver query refuse
-    // one another: each checks the other five with busy() (pending, and for the longer runs also running).
-    // The guards must mirror each other because rs485Task takes discovery FIRST, so a discovery
-    // accepted while a capture was merely pending would jump the queue and the capture would
-    // then record the tail of the probe run.
     ctx.requestDiscovery = [](bool extended) {
         // A driver capture is refused for a different reason than the rest: it does not want
         // the bus and would happily record through a probe sweep, but a sweep re-registers
         // every inverter, which no driver does in normal operation, so the report would not
         // show the driver's own conversation.
-        if (g_capture.busy() || g_driverCapture.busy() || g_registerReader.busy() ||
-            g_busAddress.busy() || g_driverQuery.busy()) {
+        if (busToolBusy()) {
             return false;
         }
         return g_discovery.request(extended);
@@ -837,8 +847,7 @@ void startRestApi() {
     // Both discovery and a driver capture exclude it: it takes the bus away from the driver,
     // which is exactly the traffic a driver capture records.
     ctx.requestCapture = [](const diag::CaptureConfig& config, const SerialProfile& profile) {
-        if (g_discovery.busy() || g_driverCapture.busy() || g_registerReader.busy() ||
-            g_busAddress.busy() || g_driverQuery.busy()) {
+        if (busToolBusy()) {
             return false;
         }
         return g_capture.request(config, profile);
@@ -850,8 +859,7 @@ void startRestApi() {
     ctx.requestDriverCapture = [](const diag::TapConfig& config) {
         // A waiting register read too: it would land inside the window and be filed as the
         // driver's own traffic.
-        if (g_discovery.busy() || g_capture.busy() || g_registerReader.busy() ||
-            g_busAddress.busy() || g_driverQuery.busy()) {
+        if (busToolBusy()) {
             return false;
         }
         // The line is not the operator's to choose here: there is a working driver already
@@ -865,8 +873,7 @@ void startRestApi() {
     // sweep, a passive window or a driver capture either goes out on a line it was not meant
     // for or lands in a recording that claims to be something else.
     ctx.requestRegisterRead = [](const RegisterReadRequest& request) {
-        if (g_discovery.busy() || g_capture.busy() || g_driverCapture.busy() ||
-            g_busAddress.busy() || g_driverQuery.busy()) {
+        if (busToolBusy()) {
             return false;
         }
         return g_registerReader.request(request);
@@ -902,12 +909,20 @@ void startRestApi() {
         return registerReadFitsBus(app::configuredDrivers(g_config, g_registry));
     };
     ctx.busAddressOwner = [](uint8_t address) {
-        std::lock_guard<std::mutex> lock(g_configMutex);
-        return app::addressOwner(g_config, g_registry, address);
+        {
+            std::lock_guard<std::mutex> lock(g_configMutex);
+            const std::string owner = app::addressOwner(g_config, g_registry, address);
+            if (!owner.empty()) {
+                return owner + " in the configuration";
+            }
+        }
+        const bool polled = std::find(g_polledAddresses.begin(), g_polledAddresses.end(),
+                                      static_cast<long>(address)) != g_polledAddresses.end();
+        return std::string(polled ? "an inverter the bridge still polls there; restart it first"
+                                  : "");
     };
     ctx.requestBusAddress = [](const BusAddressRequest& request) {
-        if (g_discovery.busy() || g_capture.busy() || g_driverCapture.busy() ||
-            g_registerReader.busy() || g_driverQuery.busy()) {
+        if (busToolBusy()) {
             return false;
         }
         BusAddressRequest placed = request;
@@ -930,10 +945,9 @@ void startRestApi() {
     };
     ctx.busAddressReport = [] { return g_busAddress.report(); };
     // A driver query goes out on the bus like a register read, so it excludes and is excluded
-    // by the same five.
+    // by the others.
     ctx.requestDriverQuery = [](const std::string& deviceId, const std::string& query) {
-        if (g_discovery.busy() || g_capture.busy() || g_driverCapture.busy() ||
-            g_registerReader.busy() || g_busAddress.busy()) {
+        if (busToolBusy()) {
             return false;
         }
         return g_driverQuery.request(deviceId, query);
@@ -1217,9 +1231,10 @@ void rs485Task(void* /*arg*/) {
                       report.request.count, static_cast<unsigned>(report.outcome.status));
             continue;
         }
-        // An address change, on the same terms but up to fourteen transactions: a silent address is
-        // a response timeout, so the longest run is well inside the watchdog budget.
-        if (g_busAddress.runIfRequested(g_transport, !g_commandDispatcher.readOnlyMode())) {
+        // An address change, on the same terms but up to fourteen transactions: each a pause of a
+        // second and at most a 3 s deadline, so under a minute of the 120 s watchdog budget.
+        if (g_busAddress.runIfRequested(g_transport, !g_commandDispatcher.readOnlyMode(),
+                                        [] { vTaskDelay(pdMS_TO_TICKS(kBusAddressGapMs)); })) {
             const auto report = g_busAddress.report();
             log::info("bus address %s: %u -> %u: %s%s", busAddressActionName(report.request.action),
                       static_cast<unsigned>(report.request.from),
@@ -1610,6 +1625,11 @@ void setup() {
         // true only for the first configured device -- never for a later one that starts first.
         if (&p == &planned.front()) {
             g_primaryDeviceId = id;
+        }
+        long address = 0;
+        if (driver->descriptor().addressOptionKey == "unit_id" &&
+            driver->descriptor().numericOption(*p.options, "unit_id", address)) {
+            g_polledAddresses.push_back(address);
         }
         g_drivers.push_back(std::move(driver));
         if (g_driver == nullptr) {

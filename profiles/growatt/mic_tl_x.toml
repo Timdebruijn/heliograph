@@ -286,8 +286,13 @@ verified = false
 # The inverter's own Modbus address, and the serial number that proves which unit was moved.
 #
 # Register 30 is "Com Address" in Protocol II (factory default 1); the serial number is five
-# registers at 23. Neither has been tried on hardware: what is unknown is whether the new address
-# applies at once or only after a power cycle, and whether it survives one.
+# registers at 23. Neither has been tried on hardware. Unknown: whether the new address applies at
+# once or only after a power cycle, and whether it survives one.
+#
+# The serial is the weaker half. Protocol II also lists a 30-character "new serial" for TL-X at
+# holding 3001-3015, and one integration tries that before 23. If a unit keeps only a shortened
+# serial at 23-27, two units could read the same there and the check for a second unit would not
+# see it. Compare it with the sticker, and dump 3001-3015, before setting `verified`.
 # ------------------------------------------------------------------------------------------
 [bus_address]
 address = 30

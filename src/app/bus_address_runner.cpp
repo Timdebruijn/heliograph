@@ -9,8 +9,9 @@ namespace {
 /// timeout, which is also the time a device gets to switch over.
 constexpr int kCheckRounds = 3;
 
-/// Exception 05: "accepted, still working on it". Not a refusal, so it is settled by looking.
-constexpr uint8_t kExceptionAcknowledge = 0x05;
+/// Exceptions 01 to 03 say the request itself was not acceptable, so nothing was written. The
+/// later codes (failed halfway, acknowledged, busy) do not say that, and are settled by looking.
+constexpr uint8_t kLastPlainRefusal = 0x03;
 
 enum class Seen : uint8_t { Serial, Silent, Garbled, NoSerial, Transport };
 
@@ -23,10 +24,23 @@ struct Look {
     }
 };
 
-Look lookAt(Transport& transport, const BusAddressRequest& r, uint8_t unit) {
+/// The transport, with a pause before every transaction.
+struct Bus {
+    Transport&                   transport;
+    const std::function<void()>& pause;
+
+    Transport& ready() {
+        if (pause) {
+            pause();
+        }
+        return transport;
+    }
+};
+
+Look lookAt(Bus& bus, const BusAddressRequest& r, uint8_t unit) {
     uint16_t                  registers[kMaxSerialRegisters] = {};
     const modbus::ReadOutcome outcome =
-        modbus::readRegisters(transport, unit, modbus::kReadHoldingRegisters, r.serialStart,
+        modbus::readRegisters(bus.ready(), unit, modbus::kReadHoldingRegisters, r.serialStart,
                               r.serialCount, registers, kMaxSerialRegisters);
     Look look;
     switch (outcome.status) {
@@ -64,12 +78,12 @@ BusAddressResult resultOf(Seen seen) {
 
 /// Reads the serial twice. Two units on one address garble each other's replies because their
 /// serials differ; twice, because once could be luck.
-BusAddressResult identify(Transport& transport, const BusAddressRequest& r, std::string& serial) {
-    const Look first = lookAt(transport, r, r.from);
+BusAddressResult identify(Bus& bus, const BusAddressRequest& r, std::string& serial) {
+    const Look first = lookAt(bus, r, r.from);
     if (first.seen != Seen::Serial) {
         return resultOf(first.seen);
     }
-    const Look second = lookAt(transport, r, r.from);
+    const Look second = lookAt(bus, r, r.from);
     if (second.seen == Seen::Transport) {
         return BusAddressResult::TransportError;
     }
@@ -80,22 +94,28 @@ BusAddressResult identify(Transport& transport, const BusAddressRequest& r, std:
     return BusAddressResult::Identified;
 }
 
-BusAddressResult check(Transport& transport, const BusAddressRequest& r, std::string& serial) {
+BusAddressResult check(Bus& bus, const BusAddressRequest& r, std::string& serial) {
     Look atNew;
     Look atOld;
+    // Anything at the old address that is not the device on its way out. One sighting settles it:
+    // a second device that then misses a few requests has not gone away.
+    const auto strangerAtOld = [&] {
+        return atOld.seen != Seen::Silent && atOld.seen != Seen::Transport &&
+               (!atOld.is(r.serial) || atNew.is(r.serial));
+    };
     for (int round = 0; round < kCheckRounds; ++round) {
-        atNew = lookAt(transport, r, r.to);
-        atOld = lookAt(transport, r, r.from);
-        // The old address has to be silent twice, as the new one had to be before the write: a
-        // second device left there may miss one request.
+        atNew = lookAt(bus, r, r.to);
+        atOld = lookAt(bus, r, r.from);
+        // Silent twice, as the new address had to be before the write.
         if (atNew.is(r.serial) && atOld.seen == Seen::Silent) {
-            atOld = lookAt(transport, r, r.from);
-        } else {
-            continue;
+            atOld = lookAt(bus, r, r.from);
+            if (atOld.seen == Seen::Silent) {
+                serial = atNew.serial;
+                return BusAddressResult::Moved;
+            }
         }
-        if (atOld.seen == Seen::Silent) {
-            serial = atNew.serial;
-            return BusAddressResult::Moved;
+        if (strangerAtOld()) {
+            return BusAddressResult::Conflict;
         }
     }
     if (atNew.seen == Seen::Transport || atOld.seen == Seen::Transport) {
@@ -111,9 +131,9 @@ BusAddressResult check(Transport& transport, const BusAddressRequest& r, std::st
     return BusAddressResult::Conflict;
 }
 
-BusAddressResult change(Transport& transport, const BusAddressRequest& r, std::string& serial,
+BusAddressResult change(Bus& bus, const BusAddressRequest& r, std::string& serial,
                         bool& written) {
-    const BusAddressResult found = identify(transport, r, serial);
+    const BusAddressResult found = identify(bus, r, serial);
     if (found != BusAddressResult::Identified) {
         return found;
     }
@@ -122,7 +142,7 @@ BusAddressResult change(Transport& transport, const BusAddressRequest& r, std::s
     }
     // Twice as well: one lost request must not make an occupied address look free.
     for (int i = 0; i < 2; ++i) {
-        const Look target = lookAt(transport, r, r.to);
+        const Look target = lookAt(bus, r, r.to);
         if (target.seen == Seen::Transport) {
             return BusAddressResult::TransportError;
         }
@@ -131,9 +151,9 @@ BusAddressResult change(Transport& transport, const BusAddressRequest& r, std::s
         }
     }
     const modbus::TransactionOutcome outcome =
-        modbus::writeSingleRegister(transport, r.from, r.addressRegister, r.to);
+        modbus::writeSingleRegister(bus.ready(), r.from, r.addressRegister, r.to);
     if (outcome.status == modbus::TransactionStatus::Exception &&
-        outcome.exceptionCode != kExceptionAcknowledge) {
+        outcome.exceptionCode <= kLastPlainRefusal) {
         return BusAddressResult::Refused;
     }
     if (outcome.status == modbus::TransactionStatus::TransportError) {
@@ -142,7 +162,7 @@ BusAddressResult change(Transport& transport, const BusAddressRequest& r, std::s
     // Any other outcome, a missing echo included, is settled by looking: a device may switch
     // before it answers, or answer from its new address.
     written = true;
-    return check(transport, r, serial);
+    return check(bus, r, serial);
 }
 
 }  // namespace
@@ -199,7 +219,7 @@ std::string decodeSerial(const uint16_t* registers, uint16_t count) {
             return {};
         }
     }
-    if (text.find_first_not_of(text.empty() ? '\0' : text.front()) == std::string::npos) {
+    if (text.empty() || text.find_first_not_of(text.front()) == std::string::npos) {
         return {};
     }
     return text;
@@ -225,7 +245,8 @@ bool BusAddressRunner::request(const BusAddressRequest& request) {
     return true;
 }
 
-bool BusAddressRunner::runIfRequested(Transport& transport, bool writesAllowed) {
+bool BusAddressRunner::runIfRequested(Transport& transport, bool writesAllowed,
+                                      const std::function<void()>& pause) {
     BusAddressRequest request;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -239,18 +260,19 @@ bool BusAddressRunner::runIfRequested(Transport& transport, bool writesAllowed) 
     BusAddressResult result  = BusAddressResult::TransportError;
     std::string      serial;
     bool             written = false;
+    Bus              bus{transport, pause};
     if (request.action == BusAddressAction::Change && !writesAllowed) {
         result = BusAddressResult::ReadOnly;
     } else if (!request.line.has_value() || transport.configure(*request.line)) {
         switch (request.action) {
             case BusAddressAction::Identify:
-                result = identify(transport, request, serial);
+                result = identify(bus, request, serial);
                 break;
             case BusAddressAction::Change:
-                result = change(transport, request, serial, written);
+                result = change(bus, request, serial, written);
                 break;
             case BusAddressAction::Verify:
-                result = check(transport, request, serial);
+                result = check(bus, request, serial);
                 break;
         }
     }

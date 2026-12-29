@@ -664,6 +664,7 @@ unplugged.
 curl -X POST -u admin \
   "http://bridge/api/v1/actions/bus-address?action=identify&profile=mic_tl_x&from=1"
 curl http://bridge/api/v1/bus-address      # "result": "identified", "serial": "..."
+                                           # compare it with the sticker on the inverter
 
 # 2. Move that inverter, and no other, to address 2
 curl -X POST -u admin \
@@ -682,8 +683,11 @@ curl http://bridge/api/v1/bus-address      # "result": "moved"
   verified it also needs `allow_unverified=true` (403 `unverified_register`). `identify` and
   `verify` only read. MQTT and Home Assistant cannot reach any of this.
 - Before writing, the bridge reads the serial number twice at `from`, compares it with `serial`,
-  and checks twice that `to` is silent. A `to` that belongs to a configured inverter is refused
-  with 409 `address_configured`, even when that inverter is asleep. After writing it looks at both addresses. It never sends
+  and checks twice that `to` is silent. It waits a second before each request, so a `change` takes
+  10 to 15 seconds, and up to a minute when the inverter does not answer. A `to` that belongs to a configured inverter is refused
+  with 409 `address_configured`, even when that inverter is asleep. So is an address the bridge
+  still polls because it has not restarted since the configuration changed.
+  After writing it looks at both addresses. It never sends
   the write a second time by itself.
 - **The configuration does not change.** A configured inverter that moves is still polled at its
   old address until you change its `unit_id` and restart.

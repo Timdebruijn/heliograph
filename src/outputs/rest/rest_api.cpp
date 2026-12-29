@@ -1351,7 +1351,7 @@ void RestApi::registerBusToolRoutes() {
             if (!owner.empty()) {
                 sendError(request, {409, "address_configured",
                                     "address " + std::to_string(parsed.to) + " belongs to " +
-                                        owner + " in the configuration"});
+                                        owner});
                 return;
             }
         }

@@ -18,6 +18,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -32,6 +33,8 @@ namespace heliograph {
 inline constexpr uint8_t  kMinUnitId          = 1;
 inline constexpr uint8_t  kMaxUnitId          = 247;
 inline constexpr uint16_t kMaxSerialRegisters = 16;
+/// At least one vendor's Modbus document asks for 850 ms between commands and advises a second.
+inline constexpr uint32_t kBusAddressGapMs = 1000;
 
 enum class BusAddressAction : uint8_t {
     Identify,  ///< read the serial number at `from`; writes nothing
@@ -111,7 +114,12 @@ public:
 
     /// rs485Task. Runs a waiting request and returns true if it did. `writesAllowed` is read at
     /// this moment, not when the request was accepted.
-    bool runIfRequested(Transport& transport, bool writesAllowed);
+    ///
+    /// `pause` is called before every transaction and should wait kBusAddressGapMs. A device may
+    /// ignore a request that follows too soon, which here would read as a free address, and a
+    /// reply that arrives late must be flushed rather than taken for the next one's.
+    bool runIfRequested(Transport& transport, bool writesAllowed,
+                        const std::function<void()>& pause);
 
     BusAddressReport report() const;
     bool             busy() const;
