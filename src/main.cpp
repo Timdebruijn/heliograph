@@ -79,8 +79,8 @@ namespace {
 // Keep in lockstep with the git tag (tools/check_version.sh): the release workflow builds from
 // the tag, so a stale value ships a firmware that misreports its own version.
 #define HELIOGRAPH_VERSION_MAJOR 0
-#define HELIOGRAPH_VERSION_MINOR 41
-#define HELIOGRAPH_VERSION_PATCH 4
+#define HELIOGRAPH_VERSION_MINOR 42
+#define HELIOGRAPH_VERSION_PATCH 0
 #define HELIOGRAPH_STRINGIFY_(x) #x
 #define HELIOGRAPH_STRINGIFY(x) HELIOGRAPH_STRINGIFY_(x)
 constexpr uint16_t kFirmwareMajor = HELIOGRAPH_VERSION_MAJOR;
