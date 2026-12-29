@@ -682,7 +682,7 @@ Elaborated in `docs/security.md`. Core:
 
 | Topic | MVP |
 |---|---|
-| Global read-only mode | **On** by default; shown inverted as *Allow control* under *Access & safety*. Turning it off opens nothing by itself: the relay/DRM outputs (`relays.enabled`) and the inverter write path (`control.inverter_writes_enabled`) each have their own switch, see docs/security.md |
+| Global read-only mode | **On** by default; shown inverted as *Allow control* under *Access & safety*. The relay/DRM outputs (`relays.enabled`) and the inverter write path (`control.inverter_writes_enabled`) each have their own switch under it; a bus address change over REST has none, see docs/security.md |
 | Modbus TCP server writing | Off; FC6/16 from a TCP client → exception 0x01 (`modbus.write_enabled`, unrelated to inverter writes) |
 | Raw TCP bridge | Off (not implemented) |
 | REST GET | Unsecured (local network) |

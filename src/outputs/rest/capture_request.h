@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "app/bus_address_runner.h"
 #include "app/driver_capture_runner.h"
 #include "app/driver_query_runner.h"
 #include "app/register_reader.h"
@@ -53,6 +54,14 @@ std::optional<ApiError> parseRegisterReadRequest(const QueryParam& param, Regist
 std::optional<ApiError> parseDriverQueryRequest(const QueryParam& param,
                                                 const std::vector<DriverQueryCatalogEntry>& catalog,
                                                 std::string& deviceId, std::string& query);
+
+/// The address change: action (identify|change|verify) and profile, both required; from (1-247,
+/// default 1); for change and verify also to (1-247, not `from`) and the serial identify
+/// returned. A change through a register nobody confirmed on hardware needs
+/// allow_unverified=true, or it is refused with 403.
+std::optional<ApiError> parseBusAddressRequest(const QueryParam& param,
+                                               const std::vector<BusAddressProfile>& profiles,
+                                               BusAddressRequest& out);
 
 /// Bounds for the passive mode, shared so a test asserts the numbers the endpoint enforces.
 inline constexpr long kMaxPassiveCaptureFrames = 256;

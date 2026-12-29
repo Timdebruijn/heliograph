@@ -155,7 +155,9 @@ the DRM relays can move. What holds is a chain of gates, all closed by default:
 path has its own switch, `relays.enabled` for DRM and `control.inverter_writes_enabled` for
 setpoints; and a setpoint is served only when its profile reads it back and the row is
 `verified = true` or the device's `allow_unverified_writes` option is on (SunSpec: always the
-opt-in, plus model 123). Describe the gates, not a blanket limitation.
+opt-in, plus model 123). One write is not a command and skips the dispatcher: changing a device's
+bus address (`src/app/bus_address_runner.*`), REST only, under `security.read_only_mode` but with no
+switch of its own. Describe the gates, not a blanket limitation.
 
 ---
 

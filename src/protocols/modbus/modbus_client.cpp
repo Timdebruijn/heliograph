@@ -124,6 +124,7 @@ TransactionOutcome runTransaction(Transport& transport, const uint8_t* req, size
             return outcome;
         }
         have += n;
+        outcome.sawBytes = true;
     }
 }
 

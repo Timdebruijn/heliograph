@@ -1315,6 +1315,68 @@ void RestApi::registerBusToolRoutes() {
         sendBuilt(request, built, body, "register read exceeded its bound");
     });
 
+    // Moving a device to another bus address. `change` is the one write outside the dispatcher:
+    // it is not a setpoint, and MQTT must not reach it. So read_only_mode is checked here, for a
+    // clear answer, and again by the bus task when it runs.
+    g_server->on("/api/v1/actions/bus-address", HTTP_POST,
+                 [this](AsyncWebServerRequest* request) {
+        if (!authorised(request) || rateLimited(request)) {
+            return;
+        }
+        if (context_.requestBusAddress == nullptr || context_.busAddressProfiles == nullptr) {
+            sendError(request, {404, "no_bus_address", "this build cannot change bus addresses"});
+            return;
+        }
+        const rest::QueryParam param = queryParamOf(request);
+        BusAddressRequest      parsed;
+        if (const auto error =
+                rest::parseBusAddressRequest(param, context_.busAddressProfiles(), parsed)) {
+            sendError(request, *error);
+            return;
+        }
+        if (parsed.action == BusAddressAction::Change &&
+            context_.config->security.readOnlyMode) {
+            sendError(request, {403, "read_only_mode",
+                                "security.read_only_mode is on; no address can be changed"});
+            return;
+        }
+        if (context_.busAddressFitsBus && !context_.busAddressFitsBus()) {
+            sendError(request, {409, "not_modbus",
+                                "a configured inverter on this bus does not speak Modbus"});
+            return;
+        }
+        // The bus cannot answer for an inverter that is switched off; the configuration can.
+        if (parsed.action == BusAddressAction::Change && context_.busAddressOwner) {
+            const std::string owner = context_.busAddressOwner(parsed.to);
+            if (!owner.empty()) {
+                sendError(request, {409, "address_configured",
+                                    "address " + std::to_string(parsed.to) + " belongs to " +
+                                        owner});
+                return;
+            }
+        }
+        if (!context_.requestBusAddress(parsed)) {
+            sendError(request, {409, "bus_busy",
+                                "another request, a capture or a discovery run is already using "
+                                "the bus"});
+            return;
+        }
+        request->send(202, kJson, "{\"status\":\"accepted\"}");
+    });
+
+    g_server->on(AsyncURIMatcher::exact("/api/v1/bus-address"), HTTP_GET,
+                 [this](AsyncWebServerRequest* request) {
+        context_.diagnostics->recordRestRequest();
+        if (context_.busAddressReport == nullptr || context_.busAddressProfiles == nullptr) {
+            sendError(request, {404, "no_bus_address", "this build cannot change bus addresses"});
+            return;
+        }
+        std::string body;
+        const bool  built = buildBusAddressPayload(context_.busAddressReport(),
+                                                   context_.busAddressProfiles(), body);
+        sendBuilt(request, built, body, "bus address report exceeded its bound");
+    });
+
     // A driver's diagnostic queries: named READs, raw hex back. Same terms as the register
     // reader -- reads only, so read_only_mode does not apply, but admin-gated because it takes a
     // poll slot and talks on the bus.

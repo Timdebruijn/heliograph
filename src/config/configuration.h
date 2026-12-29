@@ -175,8 +175,9 @@ struct SecuritySettings {
     std::string adminUsername = "admin";
     std::string adminPassword;  ///< never serialised, never logged; empty = mutations refused
     /// Master switch, on by default (the UI shows it inverted as "Allow control"): while true,
-    /// every control path -- DRM relays and inverter writes -- is refused. Each path then has
-    /// its own switch, relays.enabled and control.inverterWritesEnabled.
+    /// every control path is refused: DRM relays, inverter writes and bus address changes. The
+    /// first two then have their own switch, relays.enabled and control.inverterWritesEnabled;
+    /// an address change has none, because it is one deliberate admin request at a time.
     bool readOnlyMode = true;
 };
 

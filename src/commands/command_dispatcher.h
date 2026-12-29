@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
-// The single gate every write must pass through, whatever asked for it.
+// The single gate every inverter command must pass through, whatever asked for it. The one write
+// that is not a command, a bus address change, is gated in app/bus_address_runner instead.
 //
 // Two drivers declare a write path (see docs/security.md); every command passes these gates
 // first.

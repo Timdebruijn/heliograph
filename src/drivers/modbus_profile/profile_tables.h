@@ -154,6 +154,16 @@ struct StatusRegister {
     size_t            nameCount;
 };
 
+/// Where a device keeps its own Modbus address, from a profile's [bus_address] section. Not a
+/// WriteMapping: it is not a setpoint, no output may send it, and it moves the device out from
+/// under the driver that is polling it. Only app/bus_address_runner uses it.
+struct BusAddressRegister {
+    uint16_t address;      ///< holding register, written with FC06
+    uint16_t serialStart;  ///< holding registers with the serial number, two ASCII characters each
+    uint16_t serialCount;
+    bool     verified;     ///< confirmed on hardware; else the caller must accept that it is not
+};
+
 struct DeviceProfile {
     const char* id;           ///< stable, e.g. "sph"
     const char* displayName;  ///< e.g. "SPH (3-6 kW)"
@@ -194,6 +204,9 @@ struct DeviceProfile {
     /// Null when the profile maps no status register: the device then reports no status at all
     /// rather than a default one.
     const StatusRegister* statusRegister = nullptr;
+
+    /// Null when the profile does not say how to change the device's address.
+    const BusAddressRegister* busAddress = nullptr;
 };
 
 /// Looks up a profile by its stable id (e.g. "sph"). Returns nullptr when unknown, so a

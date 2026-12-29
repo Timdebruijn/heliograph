@@ -56,4 +56,30 @@ std::vector<PlannedDevice> planDevices(const Configuration& config, const std::s
     return planned;
 }
 
+std::vector<const DriverDescriptor*> configuredDrivers(const Configuration&  config,
+                                                       const DriverRegistry& registry) {
+    std::vector<const DriverDescriptor*> out;
+    for (const PlannedDevice& p : planDevices(config, config.driver.id, registry)) {
+        if (const DriverDescriptor* descriptor = registry.find(p.id)) {
+            out.push_back(descriptor);
+        }
+    }
+    return out;
+}
+
+std::string addressOwner(const Configuration& config, const DriverRegistry& registry,
+                         long address) {
+    for (const PlannedDevice& p : planDevices(config, config.driver.id, registry)) {
+        const DriverDescriptor* descriptor = registry.find(p.id);
+        long                    configured = 0;
+        // Through numericOption: a device that stores no address answers at the declared default.
+        if (descriptor != nullptr &&
+            descriptor->numericOption(*p.options, descriptor->addressOptionKey, configured) &&
+            configured == address) {
+            return describeRow(p.row, p.label);
+        }
+    }
+    return {};
+}
+
 }  // namespace heliograph::app

@@ -26,7 +26,7 @@ Three layers, all of which must agree before a contact moves:
 
 1. `security.read_only_mode` — the global kill switch, on by default. The web UI shows it
    inverted as *Allow control* under *Access & safety*; turn that on (or send
-   `{"security":{"read_only_mode":false}}` over the API). It opens nothing on its own.
+   `{"security":{"read_only_mode":false}}` over the API). On its own it moves no relay.
 2. `relays.enabled` — the feature flag, off by default. A relay board with factory
    settings is inert. *Bridge → Access & safety* warns while this one is open and the first
    is still closed; enabling relays alone actuates nothing.

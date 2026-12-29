@@ -78,6 +78,80 @@ std::optional<ApiError> parseRegisterReadRequest(const QueryParam& param,
     return std::nullopt;
 }
 
+std::optional<ApiError> parseBusAddressRequest(const QueryParam& param,
+                                               const std::vector<BusAddressProfile>& profiles,
+                                               BusAddressRequest& out) {
+    out = BusAddressRequest{};
+
+    const char* action = param("action");
+    if (action != nullptr && std::strcmp(action, "identify") == 0) {
+        out.action = BusAddressAction::Identify;
+    } else if (action != nullptr && std::strcmp(action, "change") == 0) {
+        out.action = BusAddressAction::Change;
+    } else if (action != nullptr && std::strcmp(action, "verify") == 0) {
+        out.action = BusAddressAction::Verify;
+    } else {
+        return invalid("action must be identify, change or verify");
+    }
+
+    const char* id = param("profile");
+    if (id == nullptr || *id == '\0') {
+        return invalid("profile is required");
+    }
+    const BusAddressProfile* profile = nullptr;
+    for (const BusAddressProfile& p : profiles) {
+        if (p.id == id) {
+            profile = &p;
+            break;
+        }
+    }
+    if (profile == nullptr) {
+        return ApiError{404, "unsupported_profile",
+                        "that register map does not say how to change the device's address"};
+    }
+    out.profile         = profile->id;
+    out.addressRegister = profile->addressRegister;
+    out.serialStart     = profile->serialStart;
+    out.serialCount     = profile->serialCount;
+    out.line            = profile->line;  // main drops it when the drivers already hold the line
+
+    const char* fromRaw = param("from");
+    const long  from    = fromRaw == nullptr ? 1 : strictNumber(fromRaw);
+    if (from < kMinUnitId || from > kMaxUnitId) {
+        return invalid("from must be between 1 and 247");
+    }
+    out.from = static_cast<uint8_t>(from);
+    if (out.action == BusAddressAction::Identify) {
+        return std::nullopt;
+    }
+
+    const long to = strictNumber(param("to"));
+    if (to < kMinUnitId || to > kMaxUnitId) {
+        return invalid("to must be between 1 and 247");
+    }
+    if (to == from) {
+        return invalid("to must differ from from");
+    }
+    out.to = static_cast<uint8_t>(to);
+
+    const char* serial = param("serial");
+    if (serial == nullptr || *serial == '\0' ||
+        std::strlen(serial) > static_cast<size_t>(kMaxSerialRegisters) * 2) {
+        return invalid("serial is required: the one identify returned for this device");
+    }
+    out.serial = serial;
+
+    if (out.action == BusAddressAction::Change && !profile->verified) {
+        const char* accepted = param("allow_unverified");
+        if (accepted == nullptr || std::strcmp(accepted, "true") != 0) {
+            return ApiError{403, "unverified_register",
+                            "this address register was never confirmed on hardware; "
+                            "pass allow_unverified=true to use it anyway"};
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<ApiError> parseDriverQueryRequest(const QueryParam& param,
                                                 const std::vector<DriverQueryCatalogEntry>& catalog,
                                                 std::string& deviceId, std::string& query) {
