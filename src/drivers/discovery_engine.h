@@ -10,7 +10,7 @@
 // One exception: a driver for a protocol that REGISTERS devices (the AA55/PMU family) hands the
 // inverter a bus address as part of probing it at all -- there is no read-only way to discover
 // such a device. That is why those drivers name no addressOptionKey: the sweep must not turn
-// one address assignment into nine.
+// one address assignment into one per swept address.
 
 #pragma once
 
@@ -42,13 +42,13 @@ struct DiscoveryConfig {
     /// Bus addresses Extended mode tries, on top of each driver's own default. Quick mode
     /// ignores this entirely.
     ///
-    /// 1..9: a full bridge of eight at 2 and up, plus 1, where a new inverter arrives. Not the
-    /// protocol's full range: Modbus allows 1-247, and probing 247 addresses across every driver
-    /// and profile is hours of traffic on a live bus for a bridge that polls at most kMaxDevices
-    /// (8) of them anyway. An inverter parked at 30 is still configurable by hand -- the wizard
-    /// just does not promise to find it, and reports which addresses it tried so that silence at
-    /// 1-9 is not read as silence everywhere. See docs/rest-api.md.
-    std::vector<int> sweepAddresses{1, 2, 3, 4, 5, 6, 7, 8, 9};
+    /// 1..9: a full bridge of eight at 2 and up, plus 1, where a new inverter arrives. 247, the
+    /// highest Modbus address, because some devices ship on it. Not everything in between: on a
+    /// silent bus a probe costs a second or more, so the full range across every driver and
+    /// profile is over 20 minutes without polling. An inverter parked at 30 is still
+    /// configurable by hand -- the wizard just does not promise to find it, and reports which
+    /// addresses it tried. See docs/rest-api.md.
+    std::vector<int> sweepAddresses{1, 2, 3, 4, 5, 6, 7, 8, 9, 247};
 };
 
 struct DiscoveryCandidate {

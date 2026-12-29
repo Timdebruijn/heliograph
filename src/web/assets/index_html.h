@@ -1227,7 +1227,7 @@ function paintInverters(timer){
       <div class="stack" style="margin-top:16px">
         <div style="border:1px solid var(--line);border-radius:8px;padding:12px 16px">
           <div class="between"><h4>1 · Two inverters on the same address</h4>
-            <button class="alt sm" onclick="startDiscovery(true)">Sweep addresses 1–9</button></div>
+            <button class="alt sm" onclick="startDiscovery(true)">Sweep addresses 1–9 and 247</button></div>
           <div class="hint">Two units left on one address answer together and destroy each other's replies. The sweep reports which address each unit actually answers at — that is the check, and it takes about a minute. Polling stops while it runs.</div>
         </div>
         <div style="border:1px solid var(--line);border-radius:8px;padding:12px 16px">
@@ -2474,7 +2474,7 @@ function wizardHtml(){
   if(wizStep===1){
     h+=`<h3>Find what is on the bus</h3>
     <div class="hint">Check the wiring and the 120 Ω termination first: an unterminated bus at the end of a long cable is the most common reason nothing answers.</div>
-    <div class="hint" style="margin-top:8px"><b>Quick</b> tries each auto-detectable driver once, on its own recommended line settings and its own default address — a few seconds. <b>Extended</b> also tries every profile and <b>sweeps addresses 1–9</b>, which is what finds a chain of inverters rather than only the one at the default address. Budget a minute. Polling stops for the whole run either way.</div>
+    <div class="hint" style="margin-top:8px"><b>Quick</b> tries each auto-detectable driver once, on its own recommended line settings and its own default address — a few seconds. <b>Extended</b> also tries every profile and <b>sweeps addresses 1–9 and 247</b>, which is what finds a chain of inverters rather than only the one at the default address. Budget a minute. Polling stops for the whole run either way.</div>
     <div class="hint" style="margin-top:8px">Probing never writes a register and never starts or stops the inverter. One exception, and it is not new: on protocols where the bridge registers devices, being discovered means being handed a bus address — there is no read-only way to find such a device at all.</div>
     <div class="acts">
       <button onclick="startDiscovery(false)">Run quick discovery</button>
@@ -2493,9 +2493,9 @@ function wizardHtml(){
   }else if(wizStep===3){
     const c=(wizReport&&wizReport.candidates)||[];
     const swept=(wizReport&&wizReport.swept_addresses)||[];
-    const sweptText=swept.length?`Addresses ${esc(swept[0])}–${esc(swept[swept.length-1])} and each driver's own default were tried.`:'';
+    const sweptText=swept.length?`Addresses ${esc(swept.join(', '))}, and each driver's own default were tried.`:'';
     h+=`<h3>What answered</h3><div class="hint">${esc(wizReport?wizReport.reason:'')}</div>`;
-    if(!c.length)h+=`<div class="hint" style="margin-top:8px">Nothing was identified. ${sweptText||'The quick scan only tries each driver\u2019s default line speed and default address — run the <b>extended</b> scan to try all of them, and addresses 1–9.'} Then check the wiring: A/B swapped is the most common cause, then termination, then a missing ground.</div>`;
+    if(!c.length)h+=`<div class="hint" style="margin-top:8px">Nothing was identified. ${sweptText||'The quick scan only tries each driver\u2019s default line speed and default address — run the <b>extended</b> scan to try all of them, and addresses 1–9 and 247.'} Then check the wiring: A/B swapped is the most common cause, then termination, then a missing ground.</div>`;
     const unk=(wizReport&&wizReport.unidentified_addresses)||[];
     if(unk.length){
       h+=`<div class="msg err" style="display:block"><b>Traffic at ${unk.length===1?'an address':'addresses'} with no device identified.</b>
@@ -2582,7 +2582,7 @@ async function startDiscovery(extended){
   clearInterval(wizPoll);
   // A bridge that restarted mid-search, or dropped off the network, would leave "Probing" on
   // screen for good. A minute without an answer, or a search still running after twenty minutes
-  // (an extended one takes about 40 s at worst, docs/rest-api.md), ends it with the reason.
+  // (an extended one takes about a minute at worst, docs/rest-api.md), ends it with the reason.
   const started=Date.now();
   let lastAnswer=started;
   // wizReport goes with it: a last "busy" left behind would still read as a search in progress.

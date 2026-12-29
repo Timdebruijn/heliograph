@@ -381,8 +381,8 @@ what each one did about backwards compatibility.
 
 | | Serial profiles | Bus addresses | Probes, drivers in this build |
 |---|---|---|---|
-| **Quick** | the driver's first recommended profile | none — the driver's own default, with no option set | 4, ≈ 8 s |
-| **Extended** | all of them, stopping at the first profile that answers | the driver's default, then **1–9** | up to 37, ≈ 40 s |
+| **Quick** | the driver's first recommended profile | none — the driver's own default, with no option set | 5, ≈ 8 s |
+| **Extended** | all of them, stopping at the first profile that answers | the driver's default, then **1–9** and **247** | up to 52, ≈ 60 s |
 
 Quick mode's cost is unchanged — one probe per driver — because it is the mode that runs by
 default, sometimes on a bus that is already in service. It also passes **no options at all**, so
@@ -390,9 +390,9 @@ a quick candidate never claims an address it did not discover: the wizard prefer
 address over the stored configuration, and a candidate carrying the driver's default would have
 quietly proposed unit id 1 to a bridge configured at 7.
 
-The extended numbers are the worst case, on a bus where nothing answers: 18 probes each for the
-two Modbus drivers (2 profiles × 9 addresses), one for the PMU driver, at roughly a second of
-response timeout apiece. Polling is stopped for the whole run. On a bus with devices it is much
+The extended numbers are the worst case, on a bus where nothing answers: 20 probes each for the
+two Modbus drivers (2 profiles × 10 addresses) at a second of response timeout, 10 for the MaxTalk
+driver at 1.5 seconds, and one for each of the two PMU drivers. Polling is stopped for the whole run. On a bus with devices it is much
 faster — the profile is settled at the first address that answers and the rest are probed at
 known-good line settings.
 
@@ -400,18 +400,18 @@ Extended sweeps addresses because a chain of identical inverters is the case the
 worst at: only the unit at the default address could ever be a candidate, and the address is
 exactly the field a typo makes invisible. Each candidate carries the `options` it answered at
 and an `address`, and the report carries `swept_addresses` — so "nothing else answered" can be
-told apart from "nothing else was asked". A device parked outside 1–9 is still configured by
+told apart from "nothing else was asked". A device parked at any other address is still configured by
 hand; the wizard says which addresses it tried rather than implying the bus is empty.
 
-Why 1–9 and not 1–247: the bridge polls at most eight devices, a new inverter usually arrives on
-address 1 while the others sit at 2 and up, and probing 247 addresses across
-every driver and profile is hours of traffic for addresses nothing could use. A driver's own
+Why not all of 1–247: the bridge polls at most eight devices, and a new inverter usually arrives on
+address 1 while the others sit at 2 and up. 247 is there because some devices ship on it. The full
+range would be over 1200 probes, more than 20 minutes on a silent bus with polling stopped. A driver's own
 default is included on top of the range, as long as the driver would accept it.
 
 **Only an address the device already has is swept.** A driver names it (`addressOptionKey`), and
 naming it is a claim about what the option means, not just where it lives. SolaX's `address` is
 the address the bridge *hands out* at registration, so it is deliberately not named: sweeping it
-would assign ten addresses in a row and leave the inverter on the last one while the report
+would assign a string of addresses in a row and leave the inverter on the last one while the report
 described the first. A driver that names nothing, or names an option that is not a declared
 numeric one, is probed once.
 
@@ -422,7 +422,7 @@ checksum. That is the one fault a sweep can diagnose that nothing else can, and 
 there is, the report says so instead of blaming the wiring.
 
 `candidates` is capped at ten, lowest scores dropped first, with `candidates_omitted` saying how
-many. Sixteen candidates at half a kilobyte each would exceed the 8 KB response bound, and a
+many. Twenty candidates at half a kilobyte each would exceed the 8 KB response bound, and a
 refused body reads to the wizard as "nothing answered" after a minute of probing.
 
 Two consequences worth knowing:

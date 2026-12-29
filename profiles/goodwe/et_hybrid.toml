@@ -20,8 +20,8 @@
 # write target, and an undocumented write target is disqualifying. See the note at the bottom.
 #
 # UNIT ID: GoodWe ships this family at Modbus address **247**, not 1. The driver's `unit_id`
-# option defaults to 1, so it must be set explicitly or the inverter will simply never answer --
-# which looks exactly like a wiring fault.
+# option defaults to 1. Extended discovery tries 247 as well; without it the address must be set by
+# hand or the inverter will simply never answer -- which looks exactly like a wiring fault.
 #
 # SCALING NOTE: the source library encodes scaling in its sensor CLASSES rather than per row --
 # Voltage and Current divide by 10, Frequency by 100, Energy4 by 10, Temp by 10. Those divisors

@@ -23,7 +23,7 @@ bool probesAgree(const ProbeResult& a, const ProbeResult& b) {
 /// The bus addresses one driver is probed at, in order, as option values.
 ///
 /// The driver's own default always comes first and is always included, whatever the sweep set
-/// says: a driver's default may lie outside the swept 1..9 and must still be found.
+/// says: a driver's default may lie outside the sweep and must still be found.
 ///
 /// A single empty string means "no address option": probe once, with no options. That is every
 /// driver in Quick mode, and drivers whose protocol addresses devices itself in any mode.
@@ -229,12 +229,15 @@ DiscoveryOutcome DiscoveryEngine::run(DiscoveryMode mode, const DiscoveryConfig&
             return outcome;
         }
         outcome.reason = "no device answered; check wiring, termination and the RS485 A/B order";
-        // Which addresses were asked, so silence at 1..9 is not mistaken for silence
+        // Which addresses were asked, so silence there is not mistaken for silence
         // everywhere: an inverter parked outside the swept range is configured by hand.
         if (!outcome.sweptAddresses.empty()) {
-            outcome.reason += " (addresses " + std::to_string(outcome.sweptAddresses.front()) +
-                              "-" + std::to_string(outcome.sweptAddresses.back()) +
-                              " and each driver's own default were tried)";
+            // Listed one by one: the set has a gap, and "1-247" would claim the whole range.
+            outcome.reason += " (addresses ";
+            for (const int address : outcome.sweptAddresses) {
+                outcome.reason += std::to_string(address) + ", ";
+            }
+            outcome.reason += "and each driver's own default were tried)";
         }
         return outcome;
     }

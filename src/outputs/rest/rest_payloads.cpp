@@ -594,7 +594,7 @@ bool buildDiscoveryPayload(const DiscoveryReport& report, uint64_t nowMs, std::s
         putOrNull(doc["selected_driver_id"], report.outcome.autoSelected,
                   report.outcome.selectedDriverId);
 
-        // Bounded. A sweep of nine addresses across two Modbus drivers can produce eighteen
+        // Bounded. A sweep of ten addresses across two Modbus drivers can produce twenty
         // candidates at roughly half a kilobyte each, and past kMaxResponseBytes finish()
         // refuses the whole body. Ten is well inside the bound and more than a bridge can poll.
         constexpr size_t kMaxCandidates = 10;

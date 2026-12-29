@@ -349,7 +349,7 @@ The text file names its own mode, so the two cannot be confused in an issue:
 ```
 
 Discovery is refused while this runs, and it has to be: a probe sweep re-registers every
-inverter and walks nine addresses, so the recording would show something no driver ever does,
+inverter and walks every swept address, so the recording would show something no driver ever does,
 under a heading claiming to be the driver's own conversation.
 
 **Write down what the device is and what was talking to it while this ran.** That context

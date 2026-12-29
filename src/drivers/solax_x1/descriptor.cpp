@@ -42,7 +42,7 @@ const DriverDescriptor& descriptor() {
         x.supportsWrite           = false;
         // Deliberately NOT addressOptionKey. This option is the address the bridge HANDS the
         // inverter at registration, not one it already answers at: sweeping it would assign
-        // nine different addresses in a row and leave the device on the last one, while the
+        // a string of different addresses in a row and leave the device on the last one, while the
         // report named the first. A PMU device is found by its broadcast offline query, which
         // needs no address at all.
         x.options                 = {DriverOption{
