@@ -135,10 +135,16 @@ Every device on a shared bus needs a **unique Modbus address**. Nearly all inver
 address 1, so two units straight out of the box will both answer at once, and their replies
 collide into garbage.
 
-Set the addresses **before** you chain anything together. The conventional scheme is simply
-1, 2, 3 in the order they hang on the wire.
+Never put two inverters that share an address on the bus. There are two ways to avoid it:
 
-How you set it is per manufacturer. For Growatt (including the MIC TL-X), see
+- **Set the addresses on the inverters before you chain them.** The conventional scheme is simply
+  1, 2, 3 in the order they hang on the wire.
+- **Connect them one at a time and let the bridge set the address**: *Find inverters* → *Set up a
+  chain*. Each gets an address from 2 up, and 1 stays free for the next newcomer. Only for the
+  Growatt MIC TL-X so far, and not tried on a real inverter yet. See
+  [Several new inverters](getting-started.md#several-new-inverters).
+
+How you set it on the inverter is per manufacturer. For Growatt (including the MIC TL-X), see
 [growatt-mic-tl-x-protocol.md](growatt-mic-tl-x-protocol.md#giving-each-inverter-an-address).
 
 ## When it does not work

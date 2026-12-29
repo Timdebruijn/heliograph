@@ -281,8 +281,8 @@ An inverter that is already configured has *Change bus address* on its card. Hom
 inverter other than the first as a new device after that, so its history does not continue. The
 same steps work [over the REST API](rest-api.md#changing-a-bus-address).
 
-Whichever route you take, verify before chaining: with a single inverter on the bus, poll each
-address in turn and confirm exactly one answers, at the address you expect.
+If you set the addresses on the display, check them after chaining with *Find inverters* → *Run
+extended discovery*: each address should appear once.
 
 ## Wiring the MIC signal connector
 

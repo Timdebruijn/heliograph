@@ -130,6 +130,10 @@ Full walkthrough: [getting-started.md](docs/getting-started.md).
 | **Prometheus** | 62 metrics with a `device=` label; unknown is absent, not zero. [prometheus.md](docs/prometheus.md) |
 | **Dashboard** | Live view, bus diagnostics, health counters, one-click firmware update. |
 
+Several new inverters that all arrive on address 1 can be given their own from the dashboard, one at
+a time ([how](docs/getting-started.md#several-new-inverters)). For the Growatt MIC TL-X only, and not
+tried on a real one yet.
+
 Polls every 10 s by default (1-3600 s). Up to 8 inverters can share one bus; so far that has run
 against simulated fleets, not a real multi-inverter roof.
 
@@ -185,7 +189,7 @@ Host tests prove the code does what its author intended. They do not prove your 
   `/metrics`; admin auth is HTTP Basic over plain HTTP; OTA images are unsigned (SHA-256 checks
   integrity, not origin). Keep it on a network you trust: [security.md](docs/security.md).
 - **None of the 14 Modbus maps, SunSpec or SolarMax has met a device.**
-- **No control path has reached an inverter.** The Relay-6CH was measured for order, polarity,
+- **No control path has reached an inverter**, and neither has changing its bus address. The Relay-6CH was measured for order, polarity,
   failsafe and boot state; the 1CH for switching and contact polarity.
 - **Discovering an EverSolar or SolaX transmits** (it assigns a bus address), so `read_only_mode`
   does not cover it.
