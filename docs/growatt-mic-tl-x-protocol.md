@@ -110,6 +110,25 @@ timeout to the metrics on every poll of a perfectly healthy inverter. This is th
 
 The driver stays **Experimental** until someone confirms the map against a physical unit.
 
+## Time between commands
+
+Every version of the Protocol II document checked (V1.13, V1.20, V1.24, V1.39), and the older
+V3.14, says the same: a minimum command period of 850 ms, 1 s suggested. All three Growatt
+profiles therefore set `min_request_interval_ms = 1000`; see
+[Request interval](device-profiles/schema.md#request-interval) for how it is counted.
+
+Whether a MIC needs it is not known. Of four integrations read on 2026-12-29, two have no pause
+at all (WouterTuinstra's and OpenInverterGateway), wills106's has a setting for it (off by
+default over TCP, 30 ms on a new serial setup), and 0xAHA's waits 250 ms and falls back to 1 s
+after repeated read failures.
+The interval follows the vendor because it is cheap, not because a failure was seen without it.
+
+A poll is three requests. With one inverter it takes a little over 2 s; on a shared bus about
+3 s, because its first request also waits for the previous inverter's last. One round of three
+inverters takes 9 s. That fits the default poll interval of 10 s; with a shorter one, or a fourth
+inverter, each unit is read once per round instead. A sleeping inverter costs the same, because
+its 1 s timeout runs inside the interval.
+
 ## Read map (input registers, function 04)
 
 The default scale in Protocol II is ÷10. Two rows deviate and are the easiest to get wrong:
@@ -383,6 +402,8 @@ explains where one goes.
 
 - Growatt Inverter Modbus RTU Protocol II, machine-readable register CSV —
   <https://github.com/0xAHA/Growatt_ModbusTCP/tree/main/Protocols>
+- Growatt Inverter Modbus RTU Protocol II V1.39, section 5.3.1, for the time between commands —
+  the PDF in the same folder
 - WouterTuinstra/Homeassistant-Growatt-Local-Modbus, `inverter_120.py` —
   <https://github.com/WouterTuinstra/Homeassistant-Growatt-Local-Modbus>
 - Growatt MIC 750–3300TL-X datasheet (single phase, one MPP tracker) —

@@ -55,6 +55,10 @@ mppts = 1
 battery = false
 transports = ["rtu"]
 
+# Protocol II (every version checked, V1.13 to V1.39): "Wait for minimum 850ms to send a new CMD
+# after last CMD. Suggestion is 1s". Not tried on hardware, with or without.
+min_request_interval_ms = 1000
+
 [serial]
 baud = 9600
 parity = "none"

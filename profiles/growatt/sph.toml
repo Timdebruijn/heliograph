@@ -28,6 +28,10 @@ phases = 1
 mppts = 2
 battery = true
 
+# Protocol II (every version checked, V1.13 to V1.39): "Wait for minimum 850ms to send a new CMD
+# after last CMD. Suggestion is 1s". Not tried on hardware, with or without.
+min_request_interval_ms = 1000
+
 # Read blocks. Three, to settle the open question the moment the hardware is on the bus:
 # which register generation this SPH6000 speaks. The base map (0-124) is common to all; the
 # 1000-series is the older SPH "second group" (this is where the registers below point); the

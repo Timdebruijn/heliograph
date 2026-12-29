@@ -60,6 +60,9 @@ except NameError:
 MAX_BLOCKS = 8
 # Modbus read limit: at most 125 registers per transaction.
 MAX_BLOCK_COUNT = 125
+# Ceiling on min_request_interval_ms. A poll of MAX_BLOCKS blocks waits this long before each one,
+# in the task that also feeds the watchdog and serves the outputs.
+MAX_REQUEST_INTERVAL_MS = 2000
 # Selectable modes per enum setpoint. Not a protocol limit -- a sanity bound, because the option
 # table is emitted into flash and a Home Assistant dropdown of forty modes is not a control.
 MAX_ENUM_OPTIONS = 16
@@ -167,6 +170,7 @@ KEYS: dict[str, set[str]] = {
         "mppts",
         "battery",
         "transports",
+        "min_request_interval_ms",
     },
     "serial": {"baud", "parity", "stop_bits"},
     "tcp": {"port"},
@@ -366,6 +370,13 @@ def _parse_meta(data: dict, where: Path) -> dict:
         raise ProfileError(
             f"{where}: transports must be a non-empty list drawn from ['rtu', 'tcp']"
         )
+
+    interval = meta.get("min_request_interval_ms", 0)
+    if type(interval) is not int or not 0 <= interval <= MAX_REQUEST_INTERVAL_MS:
+        raise ProfileError(
+            f"{where}: min_request_interval_ms must be an integer from 0 to "
+            f"{MAX_REQUEST_INTERVAL_MS}, got {interval!r}"
+        )
     return {
         "id": pid,
         "display_name": display,
@@ -376,6 +387,7 @@ def _parse_meta(data: dict, where: Path) -> dict:
         "mppts": mppts,
         "battery": battery,
         "transports": transports,
+        "min_request_interval_ms": interval,
     }
 
 
@@ -1233,6 +1245,7 @@ def generate(
             )
         else:
             w("     /*hasSerial=*/false, SerialProfile{},")
+        w(f"     /*minRequestIntervalMs=*/{p['min_request_interval_ms']},")
         status_ptr = f"&k{sym}Status" if p["status_register"] else "nullptr"
         address_ptr = f"&k{sym}BusAddress" if p["bus_address"] else "nullptr"
         w(f"     {status}, {status_ptr}, {address_ptr}}},")

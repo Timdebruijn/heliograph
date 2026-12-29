@@ -83,7 +83,6 @@ public:
     }
 
     size_t readImpl(uint8_t* buf, size_t len, uint32_t timeoutMs) {
-        (void)timeoutMs;
         // A read advances the simulated clock so tests can drive an overall transaction
         // deadline: `msPerRead` models bytes that trickle in just under each read's own
         // timeout without ever completing a frame.
@@ -107,6 +106,9 @@ public:
             return 1;
         }
         if (rx_.empty()) {
+            if (silenceTakesTimeout) {
+                clockMs_ += timeoutMs;
+            }
             ++readTimeouts;
             return 0;
         }
@@ -130,6 +132,9 @@ public:
     /// real RS485 transport returns the moment the UART holds anything. Only an empty read
     /// advances the clock by msPerRead.
     bool     clockStillWhileBuffered = false;
+    /// When set, a read() that finds nothing advances the clock by the timeout it was given, as
+    /// the real transport does. For tests that measure how long something waited.
+    bool     silenceTakesTimeout = false;
     /// When set, every read() returns one noise byte and never a valid frame or silence.
     bool     infiniteNoise = false;
     uint8_t  noiseByte     = 0x00;  // not the 0xAA/0x55 header, not a Modbus reply

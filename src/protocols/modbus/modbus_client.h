@@ -47,6 +47,10 @@ struct ReadTiming {
     uint32_t transactionDeadlineMs = 3000;
     /// Per-read timeout while waiting for more of the reply.
     uint32_t responseTimeoutMs = 1000;
+    /// Least time between the previous Modbus request on this bus, to whichever device, and this
+    /// one. Counted from the end of that request, so its reply falls inside the interval. 0 sends
+    /// at once.
+    uint32_t minRequestIntervalMs = 0;
 };
 
 struct ReadOutcome {
