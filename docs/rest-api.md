@@ -381,8 +381,8 @@ what each one did about backwards compatibility.
 
 | | Serial profiles | Bus addresses | Probes, drivers in this build |
 |---|---|---|---|
-| **Quick** | the driver's first recommended profile | none — the driver's own default, with no option set | 4, ≈ 8 s |
-| **Extended** | all of them, stopping at the first profile that answers | the driver's default, then **1–9** and **247** | up to 41, ≈ 45 s |
+| **Quick** | the driver's first recommended profile | none — the driver's own default, with no option set | 5, ≈ 8 s |
+| **Extended** | all of them, stopping at the first profile that answers | the driver's default, then **1–9** and **247** | up to 52, ≈ 60 s |
 
 Quick mode's cost is unchanged — one probe per driver — because it is the mode that runs by
 default, sometimes on a bus that is already in service. It also passes **no options at all**, so
@@ -391,8 +391,8 @@ address over the stored configuration, and a candidate carrying the driver's def
 quietly proposed unit id 1 to a bridge configured at 7.
 
 The extended numbers are the worst case, on a bus where nothing answers: 20 probes each for the
-two Modbus drivers (2 profiles × 10 addresses), one for the PMU driver, at roughly a second of
-response timeout apiece. Polling is stopped for the whole run. On a bus with devices it is much
+two Modbus drivers (2 profiles × 10 addresses) at a second of response timeout, 10 for the MaxTalk
+driver at 1.5 seconds, and one for each of the two PMU drivers. Polling is stopped for the whole run. On a bus with devices it is much
 faster — the profile is settled at the first address that answers and the rest are probed at
 known-good line settings.
 
@@ -405,7 +405,7 @@ hand; the wizard says which addresses it tried rather than implying the bus is e
 
 Why not all of 1–247: the bridge polls at most eight devices, and a new inverter usually arrives on
 address 1 while the others sit at 2 and up. 247 is there because some devices ship on it. The full
-range would be 988 probes, about 16 minutes on a silent bus with polling stopped. A driver's own
+range would be over 1200 probes, more than 20 minutes on a silent bus with polling stopped. A driver's own
 default is included on top of the range, as long as the driver would accept it.
 
 **Only an address the device already has is swept.** A driver names it (`addressOptionKey`), and

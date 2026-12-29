@@ -2495,7 +2495,7 @@ function wizardHtml(){
     const swept=(wizReport&&wizReport.swept_addresses)||[];
     const sweptText=swept.length?`Addresses ${esc(swept.join(', '))}, and each driver's own default were tried.`:'';
     h+=`<h3>What answered</h3><div class="hint">${esc(wizReport?wizReport.reason:'')}</div>`;
-    if(!c.length)h+=`<div class="hint" style="margin-top:8px">Nothing was identified. ${sweptText||'The quick scan only tries each driver\u2019s default line speed and default address — run the <b>extended</b> scan to try all of them, and addresses 1–9.'} Then check the wiring: A/B swapped is the most common cause, then termination, then a missing ground.</div>`;
+    if(!c.length)h+=`<div class="hint" style="margin-top:8px">Nothing was identified. ${sweptText||'The quick scan only tries each driver\u2019s default line speed and default address — run the <b>extended</b> scan to try all of them, and addresses 1–9 and 247.'} Then check the wiring: A/B swapped is the most common cause, then termination, then a missing ground.</div>`;
     const unk=(wizReport&&wizReport.unidentified_addresses)||[];
     if(unk.length){
       h+=`<div class="msg err" style="display:block"><b>Traffic at ${unk.length===1?'an address':'addresses'} with no device identified.</b>
@@ -2582,7 +2582,7 @@ async function startDiscovery(extended){
   clearInterval(wizPoll);
   // A bridge that restarted mid-search, or dropped off the network, would leave "Probing" on
   // screen for good. A minute without an answer, or a search still running after twenty minutes
-  // (an extended one takes about 45 s at worst, docs/rest-api.md), ends it with the reason.
+  // (an extended one takes about a minute at worst, docs/rest-api.md), ends it with the reason.
   const started=Date.now();
   let lastAnswer=started;
   // wizReport goes with it: a last "busy" left behind would still read as a search in progress.

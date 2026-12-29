@@ -44,8 +44,8 @@ struct DiscoveryConfig {
     ///
     /// 1..9: a full bridge of eight at 2 and up, plus 1, where a new inverter arrives. 247, the
     /// highest Modbus address, because some devices ship on it. Not everything in between: on a
-    /// silent bus a probe costs about a second, so the full range across the Modbus drivers and
-    /// their profiles is about 16 minutes without polling. An inverter parked at 30 is still
+    /// silent bus a probe costs a second or more, so the full range across every driver and
+    /// profile is over 20 minutes without polling. An inverter parked at 30 is still
     /// configurable by hand -- the wizard just does not promise to find it, and reports which
     /// addresses it tried. See docs/rest-api.md.
     std::vector<int> sweepAddresses{1, 2, 3, 4, 5, 6, 7, 8, 9, 247};
