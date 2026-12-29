@@ -241,7 +241,7 @@ static void test_quick_discovery_probes_the_default_address_and_claims_nothing()
 }
 
 // The driver's own default is always tried, whatever the sweep set says: a default of 10 lies
-// outside the swept 1..8 and must still be found.
+// outside the swept 1..9 and must still be found.
 static void test_the_drivers_own_default_is_probed_even_outside_the_sweep() {
     DriverRegistry reg;
     MockTransport  t;
@@ -269,7 +269,7 @@ static void test_the_sweep_stays_inside_the_declared_bounds() {
     DiscoveryEngine e(reg, t);
     e.run(DiscoveryMode::Extended);
 
-    TEST_ASSERT_EQUAL_size_t(3, bus.probed.size());  // 1, 2, 3 -- not 1..8
+    TEST_ASSERT_EQUAL_size_t(3, bus.probed.size());  // 1, 2, 3 -- not 1..9
     TEST_ASSERT_EQUAL_STRING("3", bus.probed.back().c_str());
 }
 
@@ -405,7 +405,7 @@ static void test_traffic_without_an_identification_is_not_reported_as_bad_wiring
 }
 
 // One bus, one set of line settings. Once something answers at a profile, the driver's other
-// baud rates are silence by construction, and at eight addresses each, trying them anyway makes
+// baud rates are silence by construction, and at nine addresses each, trying them anyway makes
 // the sweep unusably slow.
 static void test_the_remaining_profiles_are_not_swept_once_one_answers() {
     DriverRegistry reg;
@@ -421,8 +421,8 @@ static void test_the_remaining_profiles_are_not_swept_once_one_answers() {
     const auto      out = e.run(DiscoveryMode::Extended);
 
     TEST_ASSERT_EQUAL_size_t(1, out.candidates.size());
-    // Eight addresses at the first profile, and no second pass over them.
-    TEST_ASSERT_EQUAL_size_t(8, bus.probed.size());
+    // Nine addresses at the first profile, and no second pass over them.
+    TEST_ASSERT_EQUAL_size_t(9, bus.probed.size());
 }
 
 // The driver's default is probed first and is not necessarily the lowest address, so keeping
@@ -477,8 +477,8 @@ static void test_every_probe_ticks_the_caller() {
     DiscoveryEngine e(reg, t);
     e.run(DiscoveryMode::Extended, DiscoveryConfig{}, [&ticks] { ++ticks; });
 
-    // Eight addresses, plus the consistency re-probe of the one that answered.
-    TEST_ASSERT_EQUAL_INT(9, ticks);
+    // Nine addresses, plus the consistency re-probe of the one that answered.
+    TEST_ASSERT_EQUAL_INT(10, ticks);
 }
 
 // --- the happy path ------------------------------------------------------------------------

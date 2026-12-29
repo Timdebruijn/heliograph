@@ -166,7 +166,7 @@ dialog::backdrop{background:#000a}
 .sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 /* Skip link: .sr until it has keyboard focus, then a plain button-like chip in the corner. */
 .skip:focus{position:fixed;top:8px;left:8px;z-index:10;width:auto;height:auto;margin:0;overflow:visible;clip:auto;padding:8px 16px;border-radius:8px;background:var(--fg);color:var(--bg)}
-main:focus{outline:none}
+main:focus,h3:focus{outline:none}
 </style></head><body>
 <a class="skip sr" href="#main">Skip to content</a>
 <div id="srs" class="sr" role="status"></div><div id="sra" class="sr" role="alert"></div>
@@ -370,6 +370,7 @@ document.addEventListener('click',e=>{
   else if(a==='remove-extra')removeExtraAt(Number(v));
   else if(a==='save-device')saveDevice(Number(v));
   else if(a==='log-filter'){logFilter=v;loadLogs(true)}
+  else if(a==='ba')baAct(v);
   else if(a==='wiz-pick')wizPick(v,JSON.parse(t.getAttribute('data-opts')||'{}'));
 });
 // Enter in a settings field saves, as in any form: the browser clicks the panel's Save button
@@ -407,7 +408,10 @@ document.addEventListener('click',e=>{
   const bad=box&&badField(box);
   if(!bad)return;
   e.preventDefault();e.stopImmediatePropagation();
-  const [f,why]=bad, m=b.id==='wz_go'?$('#wz_note'):box.querySelector('.msg');
+  markBad(...bad,b.id==='wz_go'?$('#wz_note'):box.querySelector('.msg'));
+},true);
+/// Says in `m` what is wrong with field `f`, ties the two together and moves the focus there.
+function markBad(f,why,m){
   // Not through say(): moving the focus reads this as the field's description, and announcing
   // it as well would read it twice. Unless the focus is already there -- Enter pressed in the
   // wrong field itself -- where focus() moves nothing and nothing would be read.
@@ -416,7 +420,7 @@ document.addEventListener('click',e=>{
     if(!d.includes(m.id))f.setAttribute('aria-describedby',[...d,m.id].join(' '))}
   f.setAttribute('aria-invalid','true');
   if(document.activeElement===f)announce(why,true);else f.focus();
-},true);
+}
 // Editing the marked field takes the mark off, and its tie to the message. The message itself
 // is hidden only while it is still about this field: a save result may have replaced it since.
 const unmarkField=f=>{if(!f.getAttribute||f.getAttribute('aria-invalid')!=='true')return;
@@ -1223,7 +1227,7 @@ function paintInverters(timer){
       <div class="stack" style="margin-top:16px">
         <div style="border:1px solid var(--line);border-radius:8px;padding:12px 16px">
           <div class="between"><h4>1 · Two inverters on the same address</h4>
-            <button class="alt sm" onclick="startDiscovery(true)">Sweep addresses 1–8</button></div>
+            <button class="alt sm" onclick="startDiscovery(true)">Sweep addresses 1–9</button></div>
           <div class="hint">Two units left on one address answer together and destroy each other's replies. The sweep reports which address each unit actually answers at — that is the check, and it takes about a minute. Polling stops while it runs.</div>
         </div>
         <div style="border:1px solid var(--line);border-radius:8px;padding:12px 16px">
@@ -1281,6 +1285,7 @@ function paintInverters(timer){
       <div class="acts">
         <button class="alt sm" data-act="panel" data-val="m:${esc(id)}" aria-label="${esc(panel==='m:'+id?'Hide readings':`All ${count} reading${count===1?'':'s'}`)} of ${esc(dev.label||id)}">${panel==='m:'+id?'Hide readings':`All ${esc(count)} reading${count===1?'':'s'}`}</button>
         <button class="alt sm" data-act="panel" data-val="s:${esc(id)}" aria-label="${panel==='s:'+id?'Close settings':'Name, driver and address'} of ${esc(dev.label||id)}">${panel==='s:'+id?'Close settings':'Name, driver and address'}</button>
+        ${baButton(slotOf(id),dev.label||id)}
       </div>
       ${panel==='m:'+id?`<div class="hair">
         <div class="hint" style="margin:0 0 8px">Everything this driver declares it can read. A channel is listed because the inverter has it; an em dash means it has it but is not reporting a value right now.
@@ -1289,6 +1294,7 @@ function paintInverters(timer){
         ${caps&&(caps.write||[]).length===0?'<div class="hint">No controls are offered for this device: its driver or profile has no setpoint it can serve here. See Access &amp; safety for the switches that gate control.</div>':''}
       </div>`:''}
       ${panel==='s:'+id?deviceForm(slotOf(id)):''}
+      ${panel==='a:'+slotOf(id)?`<div class="hair" id="ba_box">${baHtml(panel)}</div>`:''}
     </div>`;
   }
 
@@ -1317,8 +1323,10 @@ function paintInverters(timer){
           here before the restart if anything is off, or remove it.</div>
         <div class="acts">
           <button class="alt sm" data-act="panel" data-val="x:${i}" aria-label="${panel==='x:'+i?'Close settings':'Name, driver and address'} of ${esc(e.label||'Inverter '+(i+2))}">${panel==='x:'+i?'Close settings':'Name, driver and address'}</button>
+          ${baButton(i+1,e.label||'Inverter '+(i+2))}
         </div>
         ${panel==='x:'+i?deviceForm(i+1):''}
+        ${panel==='a:'+(i+1)?`<div class="hair" id="ba_box">${baHtml(panel)}</div>`:''}
       </div>`;
     }
   }
@@ -1979,7 +1987,7 @@ function accessForm(c,b){
     <input id="ac_pw2" type="password" data-same="ac_pw" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')">
     <div class="hint">Only when you change it; leave both empty to keep the current one. A typo would lock you out until a factory reset, as in the setup portal.</div>
     <label class="check"><input id="ac_ctl" type="checkbox" ${c.security.read_only_mode===false?'checked':''}> Allow control</label>
-    <div class="hint">Off by default: the bridge only monitors. This is the outermost gate on everything it can change (stored as <code>security.read_only_mode</code>, inverted). The relays and inverter writes each have their own switch below. Changing an inverter’s bus address over the REST API needs only this one.</div>
+    <div class="hint">Off by default: the bridge only monitors. This is the outermost gate on everything it can change (stored as <code>security.read_only_mode</code>, inverted). The relays and inverter writes each have their own switch below. Changing an inverter’s bus address needs only this one.</div>
     <label class="check"><input id="ac_iw" type="checkbox" ${(c.control||{}).inverter_writes_enabled?'checked':''}> Inverter writes enabled</label>
     <div class="hint">Lets Home Assistant, MQTT and the REST API send setpoints (such as a power limit) to an inverter. <i>Allow control</i> must also be on. A control appears only where the device has one confirmed on real hardware, or where its device settings allow unverified writes.</div>
     ${(b.relays||[]).length?`<label class="check"><input id="ac_rl" type="checkbox" ${(c.relays||{}).enabled?'checked':''}> Relays enabled</label>
@@ -2403,7 +2411,8 @@ async function saveUpdateCheck(on){
 // Work a restart would cut off, as words for the confirmation; empty when nothing is running.
 function busyWork(){
   return [wizReport&&wizReport.busy&&'a device search',capTimer&&'a bus capture',
-    dcapTimer&&'a driver capture',uploading&&'a firmware upload']
+    dcapTimer&&'a driver capture',uploading&&'a firmware upload',
+    Object.values(baRuns).some(r=>r.step==='busy')&&'a bus address change']
     .filter(Boolean);
 }
 async function reboot(sel){
@@ -2460,11 +2469,12 @@ function stepBar(){
     `<li class="tag"${i+1===wizStep?' aria-current="step"':''} style="${i+1===wizStep?'border-color:var(--acc);color:var(--fg);font-weight:600':''}">${i+1}. ${n}</li>`).join('')+'</ol>';
 }
 function wizardHtml(){
+  if(baRuns.wiz)return baHtml('wiz');
   let h=stepBar();
   if(wizStep===1){
     h+=`<h3>Find what is on the bus</h3>
     <div class="hint">Check the wiring and the 120 Ω termination first: an unterminated bus at the end of a long cable is the most common reason nothing answers.</div>
-    <div class="hint" style="margin-top:8px"><b>Quick</b> tries each auto-detectable driver once, on its own recommended line settings and its own default address — a few seconds. <b>Extended</b> also tries every profile and <b>sweeps addresses 1–8</b>, which is what finds a chain of inverters rather than only the one at the default address. Budget a minute. Polling stops for the whole run either way.</div>
+    <div class="hint" style="margin-top:8px"><b>Quick</b> tries each auto-detectable driver once, on its own recommended line settings and its own default address — a few seconds. <b>Extended</b> also tries every profile and <b>sweeps addresses 1–9</b>, which is what finds a chain of inverters rather than only the one at the default address. Budget a minute. Polling stops for the whole run either way.</div>
     <div class="hint" style="margin-top:8px">Probing never writes a register and never starts or stops the inverter. One exception, and it is not new: on protocols where the bridge registers devices, being discovered means being handed a bus address — there is no read-only way to find such a device at all.</div>
     <div class="acts">
       <button onclick="startDiscovery(false)">Run quick discovery</button>
@@ -2472,6 +2482,9 @@ function wizardHtml(){
       <button class="alt" onclick="wizStep=4;paintInverters()">Skip — choose a driver myself</button>
     </div>
     <div id="wz_msg" class="msg hide"></div>`;
+    if((baMaps||[]).length)h+=`<div class="hair"><h4>Several new inverters, all still on address 1?</h4>
+      <div class="hint">Connect them one at a time and give each its own address from here. This works for ${baMapNames()}, and it does write to the inverter.</div>
+      <div class="acts"><button class="alt" data-act="ba" data-val="open">Set up a chain</button></div></div>`;
   }else if(wizStep===2){
     if(!wizStopped)h+=`<h3>Probing</h3><div class="hint">Talking to the bus… normal polling is paused.</div>
       <div class="hint">${esc(wizReport?wizReport.status:'starting')}${wizReport&&wizReport.elapsed_ms?' · '+Math.round(wizReport.elapsed_ms/1000)+' s':''}</div>`;
@@ -2482,7 +2495,7 @@ function wizardHtml(){
     const swept=(wizReport&&wizReport.swept_addresses)||[];
     const sweptText=swept.length?`Addresses ${esc(swept[0])}–${esc(swept[swept.length-1])} and each driver's own default were tried.`:'';
     h+=`<h3>What answered</h3><div class="hint">${esc(wizReport?wizReport.reason:'')}</div>`;
-    if(!c.length)h+=`<div class="hint" style="margin-top:8px">Nothing was identified. ${sweptText||'The quick scan only tries each driver\u2019s default line speed and default address — run the <b>extended</b> scan to try all of them, and addresses 1–8.'} Then check the wiring: A/B swapped is the most common cause, then termination, then a missing ground.</div>`;
+    if(!c.length)h+=`<div class="hint" style="margin-top:8px">Nothing was identified. ${sweptText||'The quick scan only tries each driver\u2019s default line speed and default address — run the <b>extended</b> scan to try all of them, and addresses 1–9.'} Then check the wiring: A/B swapped is the most common cause, then termination, then a missing ground.</div>`;
     const unk=(wizReport&&wizReport.unidentified_addresses)||[];
     if(unk.length){
       h+=`<div class="msg err" style="display:block"><b>Traffic at ${unk.length===1?'an address':'addresses'} with no device identified.</b>
@@ -2557,6 +2570,9 @@ function wizardHtml(){
 function wizPick(id,options){wizChosen=id;wizFound=options||{};wizStep=4;paintInverters()}
 async function startDiscovery(extended){
   panel='wiz';
+  // An inverter that was told to move and is not saved yet must not be lost to a search.
+  if(baRuns.wiz&&['busy','stuck','unsaved'].includes(baRuns.wiz.step)){paintInverters();return}
+  delete baRuns.wiz;
   // wizFound is cleared here: it outranks the stored configuration in the confirm step, so a
   // leftover address would propose a device nobody chose.
   wizStep=2;wizReport=null;wizChosen=null;wizFound={};paintInverters();
@@ -2566,7 +2582,7 @@ async function startDiscovery(extended){
   clearInterval(wizPoll);
   // A bridge that restarted mid-search, or dropped off the network, would leave "Probing" on
   // screen for good. A minute without an answer, or a search still running after twenty minutes
-  // (an extended one takes about 35 s at worst, docs/rest-api.md), ends it with the reason.
+  // (an extended one takes about 40 s at worst, docs/rest-api.md), ends it with the reason.
   const started=Date.now();
   let lastAnswer=started;
   // wizReport goes with it: a last "busy" left behind would still read as a search in progress.
@@ -2663,6 +2679,293 @@ async function saveDriver(){
   const r=await patch(body);
   if(!r.ok){alert('Save failed: '+r.why);return}
   wizSavedSerial=serial;wizStep=6;paintInverters();
+}
+
+// ---------------- bus addresses ----------------
+// Gives an inverter another Modbus address: a whole chain, one new inverter at a time (in the
+// wizard), or one that is already configured (on its card). Same steps, one run per panel:
+//
+//   look -> busy -> found -> busy -> saved       and, when the write is in doubt or the
+//                              \-> stuck/unsaved  configuration could not be written
+//
+// The firmware does the checking (docs/rest-api.md, "Changing a bus address"). What is left to
+// the page: one confirmation per inverter, never sending the write again by itself, and never
+// letting go of an inverter that moved before the configuration knows.
+let baMaps=null;   // register maps that can do this, from the bridge; null until read
+let baLast=null;   // the bridge's last report, for a change that an earlier page did not finish
+const baRuns={};   // by panel: 'wiz' for a chain, 'a:<config row>' for one inverter
+const baMapNames=()=>(baMaps||[]).map(m=>esc(m.display_name)).join(', ');
+const controlOn=()=>!!cfg&&(cfg.security||{}).read_only_mode===false;
+/// The driver that reads this register map.
+function baDriver(map){
+  return ((drivers&&drivers.drivers)||[]).find(d=>(d.options||[])
+    .some(o=>o.key==='profile'&&(o.allowed_values||[]).includes(map)));
+}
+/// Every configured row with the address it answers at. slot 0 is `driver`.
+function baRows(){
+  const d=cfg.driver||{};
+  return [{driver_id:d.id||'',options:{...(d.options||{})}},...rowsOf(cfg)]
+    .map((r,slot)=>({slot,driver_id:r.driver_id,options:r.options,addr:addressOf(r.driver_id,r.options)}))
+    .filter(r=>r.driver_id);
+}
+const baRowAt=(addr,map)=>baRows().find(r=>r.addr===String(addr)&&(!map||r.options.profile===map));
+/// The first address no configured row uses, from 2: a new inverter arrives on 1.
+function baFree(){let n=2;while(n<247&&baRowAt(n))n++;return n}
+/// The PATCH that records this run's inverter at its new address, or the reason there is none.
+/// Asked before the write as well as after it, so that a save cannot fail on something that was
+/// already known while the inverter was still where it was.
+function baBody(r){
+  const max=(S&&S.bridge&&S.bridge.max_devices)||8, rows=baRows(), drv=baDriver(r.map);
+  const opt=drv&&addressOptionOf(drv.id);
+  if(!opt)return {problem:'This firmware has no driver for that register map.'};
+  if(baRowAt(r.to))return {problem:'Address '+r.to+' already belongs to an inverter in the configuration.'};
+  let body;
+  if(r.chain){
+    if(rows.length>=max)return {problem:'This bridge polls at most '+max+' inverters. The next one needs a second bridge.'};
+    const options={profile:r.map,[opt.key]:String(r.to)};
+    body=(cfg.driver||{}).id?{additional_devices:[...rowsOf(cfg),{driver_id:drv.id,label:'',options}]}
+      :{driver:{id:drv.id,options}};
+  }else{
+    // Found by its address, not by its position: another tab may have moved the rows.
+    const row=baRowAt(r.from,r.map);
+    if(!row)return {problem:'The configuration no longer has this inverter at address '+r.from+'.'};
+    const options={...row.options,[opt.key]:String(r.to)};
+    if(row.slot===0)body={driver:{id:row.driver_id,options}};
+    else{const arr=rowsOf(cfg);arr[row.slot-1].options=options;body={additional_devices:arr}}
+  }
+  const problem=addressProblem(body);
+  return problem?{problem}:{body};
+}
+/// Why a chain cannot take another inverter now, or ''.
+function baBlocked(){
+  const max=(S&&S.bridge&&S.bridge.max_devices)||8;
+  // An empty driver id means the firmware picked one. If that one is being answered, filling in
+  // the first row here would silently replace a working inverter.
+  if(!(cfg.driver||{}).id&&((S&&S.totals)||{}).devices_answering)
+    return 'This bridge already reads an inverter with a driver it picked by itself. Choose that driver under “Name, driver and address” on its card first.';
+  if(baRows().length>=max)return 'This bridge polls at most '+max+' inverters, and that many are configured. The next one needs a second bridge.';
+  if(baRowAt(1))return 'An inverter in the configuration is on address 1, and a new one arrives on 1 as well. Move that one first, with “Change bus address” on its card.';
+  return '';
+}
+const baCan=slot=>slot>=0&&!!cfg&&!!drivers&&(baMaps||[]).some(m=>m.id===storedRow(slot).options.profile);
+function baButton(slot,name){
+  if(!baCan(slot))return '';
+  const open=panel==='a:'+slot, t=open?'Close bus address':'Change bus address';
+  return `<button class="alt sm" data-act="panel" data-val="a:${slot}" aria-label="${t} of ${esc(name)}">${t}</button>`;
+}
+/// An address change this page did not see the end of: it was closed or reloaded half-way. Always
+/// to be checked again first, because the report can be old and the inverter moved since.
+function baLeft(){
+  const l=baLast;
+  if(!l||!l.expected_serial||!(l.action==='verify'||l.status==='requested'||l.written)||baRowAt(l.to))return null;
+  return {map:l.profile,from:l.from,to:l.to,serial:l.expected_serial,chain:!baRowAt(l.from,l.profile),
+    step:'stuck',msg:'An earlier address change is not in the configuration yet. Check where the inverter is now.'};
+}
+/// The run belonging to the inverter on this row. Rows can shift under a run, so it is found by
+/// the inverter's map and address and not by where its card was.
+function baCardRun(key){
+  const slot=Number(key.slice(2)), st=storedRow(slot), addr=addressOf(st.drv,st.options);
+  let r=Object.values(baRuns).find(x=>!x.chain&&x.map===st.options.profile&&
+    (addr===String(x.from)||(addr===String(x.to)&&(x.step==='saved'||x.step==='unsaved'))));
+  const left=baLeft();
+  if(r)delete baRuns[r.key];
+  if(!r&&left&&!left.chain&&left.map===st.options.profile&&String(left.from)===addr)r=left;
+  if(!r||r.step==='look')r={step:'look',map:st.options.profile,from:Number(addr),msg:r&&r.msg};
+  return baRuns[key]=Object.assign(r,{key,chain:false,extra:slot>0,done:r.done||[]});
+}
+const BA_WHY={
+  no_answer:'Nothing answered. Is the inverter awake (it sleeps without sun), and is it the right way round on A and B?',
+  unstable:'The replies are garbled. Most likely two inverters share this address: leave only one of them connected. With one connected, check the cable.',
+  no_serial:'It answers, but gives no usable serial number. Without one it cannot be told from another inverter, so nothing is written. Set the address on the inverter itself.',
+  serial_mismatch:'Another inverter answered this time, so nothing was written. Leave only one new inverter connected and look again.',
+  target_in_use:'Something on the bus already answers at that address, so nothing was written. Choose another one.',
+  refused:'The inverter refused the write. Set the address on the inverter itself.',
+  read_only_mode:'Allow control was switched off, so nothing was written.',
+  transport_error:'The bridge could not use the bus. Try again.'};
+const BA_STUCK={
+  not_applied:'The inverter still answers at its old address. Some only change over after a restart: switch off both its AC and its DC side, switch it on again, wait until it is awake and check again.',
+  no_answer:'It answers at neither address. Wait a minute, or switch it off and on again, and check again.',
+  conflict:'Something else answers at the old or the new address. Leave only this new inverter and the ones already set up connected, and check again.'};
+function baHtml(key){
+  const title=t=>`<h3 id="ba_h" tabindex="-1">${t}</h3>`;
+  if(!cfg||!drivers||!baMaps)return title('Bus address')+'<div class="hint">Reading the configuration…</div>';
+  const r=key==='wiz'?baRuns.wiz:baCardRun(key);
+  const msg=`<div id="ba_msg" class="msg ${r.msg?'err':'hide'}">${esc(r.msg)}</div>`;
+  const btn=(act,text,alt)=>`<button${alt?' class="alt"':''} data-act="ba" data-val="${act}">${text}</button>`;
+  const needControl=controlOn()?'':`<div class="msg warn"><b>Allow control is off</b>, so nothing can be written. Open Access &amp; safety, tick <i>Allow control</i> and save; the other switches there can stay off. Then come back to the Inverters tab and press <i>${r.key==='wiz'?'Find inverters':'Change bus address'}</i> again: you continue where you were.</div>
+      <div class="acts"><button class="alt sm" data-act="tab-panel" data-tab="bridge" data-val="access">Open Access &amp; safety</button></div>`;
+  if(r.step==='busy')return title(r.doing==='change'?'Changing the address':r.doing==='save'?'Saving':'Asking the inverter')+
+    `<div class="hint">${r.doing==='change'?'Leave the inverter on and connected. This takes about 15 seconds, and up to a minute when it does not answer.'
+      :r.doing==='save'?'Storing it in the configuration.':'This takes a few seconds, and up to a minute when it does not answer.'}</div>`;
+  if(r.step==='look'){
+    const blocked=r.chain?baBlocked():'';
+    let h=title(r.chain?(r.done.length?'Connect the next inverter':'Set up a chain'):'Change the bus address');
+    if(r.chain){
+      h+=`<div class="hint">New inverters all start on address 1. Connect <b>one</b>, give it its own address, then connect the next. The ones already set up can stay connected. An inverter that has its own address already does not need this: use <i>Add one by hand</i>.</div>`;
+      if(blocked)return h+`<div class="msg err">${esc(blocked)}</div><div class="acts">${btn('back','Back',true)}</div>`;
+      h+=`<label for="ba_map">Register map</label><select id="ba_map">${baMaps.length>1?'<option value="">— choose —</option>':''}${baMaps.map(m=>
+        `<option value="${esc(m.id)}"${m.id===r.map?' selected':''}>${esc(m.display_name)}</option>`).join('')}</select>
+        <div class="hint">Must match the inverter: the bridge cannot detect the model.</div>`;
+    }else h+=`<div class="hint">This inverter is at address <b>${esc(r.from)}</b>. The bridge first reads its serial number there; nothing is written until you confirm.</div>`;
+    return h+needControl+`<div class="acts">${btn('look',r.chain?'It is connected — look for it':'Look for it')}${btn('back',r.chain?'Back':'Cancel',true)}</div>${msg}`;
+  }
+  if(r.step==='found'){
+    const m=baMaps.find(x=>x.id===r.map)||{};
+    return title('Found one inverter')+`<div style="margin-top:8px">Serial number <b>${esc(r.serial)}</b>, at address <b>${esc(r.from)}</b>.</div>
+      <div class="hint">Compare it with the sticker on the inverter. If they differ, stop here and set the address on the inverter itself.</div>
+      <label for="ba_to">New address</label><input id="ba_to" type="number" min="1" max="247" value="${esc(r.to)}" autocomplete="off">
+      <div class="hint">Leave 1 free: every new inverter arrives on it.</div>
+      ${m.verified?'':'<div class="msg warn">Changing the address has not been proven on a real inverter of this type yet.</div>'}
+      ${r.extra?'<div class="msg warn">Home Assistant will see this inverter as a new device. Its history stays with the old one.</div>':''}
+      ${needControl}<div class="acts">${btn('write','Change the address')}${btn('again',r.chain?'Back':'Cancel',true)}</div>${msg}`;
+  }
+  if(r.step==='stuck')return title('Not sure where it is')+msg+
+    `<div class="hint">Inverter <b>${esc(r.serial)}</b> was told to go from address ${esc(r.from)} to ${esc(r.to)}. Nothing is saved yet. Checking only reads; the write is not sent again.</div>
+     <div class="acts">${btn('verify','Check again')}${btn('again','Start over',true)}</div>`;
+  if(r.step==='unsaved')return title('Moved, but not saved')+msg+
+    `<div class="hint">Inverter <b>${esc(r.serial)}</b> is at address <b>${esc(r.to)}</b> now, but the configuration does not know it yet.</div>
+     <div class="acts">${btn('save','Save it')}${btn('again','Start over',true)}</div>`;
+  const max=(S&&S.bridge&&S.bridge.max_devices)||8, more=r.chain&&baRows().length<max;
+  return title('Saved')+`<ul style="margin:8px 0 0 20px">${r.done.map(d=>`<li>Serial <b>${esc(d.serial)}</b> at address <b>${esc(d.to)}</b></li>`).join('')}</ul>
+    <div class="hint">${more?'Connect the next one, or restart the bridge when this was the last. ':''}The bridge starts reading ${r.done.length===1?'it':'them'} after a restart.${
+      r.chain&&!more?' This bridge is full: the next inverter needs a second bridge.':''}</div>
+    ${controlOn()?`<div class="msg warn">Allow control is still on. If you only needed it for this, turn it off when you are done.</div>
+      <div class="acts">${btn('lock','Turn Allow control off',true)}</div>`:''}
+    <div class="acts">${more?btn('again','Next inverter'):''}<button${more?' class="alt"':''} data-act="ba" data-val="restart">Restart now</button>${btn('close','Later',true)}</div>${msg}`;
+}
+/// Moves a run to a step and says so. A run whose panel is closed keeps its place.
+function baStep(r,step,msg){
+  r.step=step;r.msg=msg||'';
+  if(tab!=='inv'||panel!==r.key)return;
+  paintInverters();
+  // The pressed button is gone. The heading takes the focus, which also reads it out, or it would
+  // fall back to the button that closes this panel. Not from a reader who moved on meanwhile.
+  const t=$('#ba_h'), at=document.activeElement;
+  if(t&&(at===document.body||at.closest('#wizcard,#ba_box')))t.focus()
+  const said=r.msg||(step==='look'&&r.chain&&cfg&&drivers&&baMaps?baBlocked():'');
+  if(said)announce(said,true);
+}
+async function baOpen(){
+  const r=baRuns.wiz={key:'wiz',chain:true,step:'look',from:1,done:[]};
+  baStep(r,'look');
+  try{
+    if(!cfg)cfg=await getJson('/api/v1/config');
+    if(!drivers)drivers=await getJson('/api/v1/drivers');
+    baLast=await getJson('/api/v1/bus-address');
+    baMaps=baLast.profiles||[];
+  }catch(e){}
+  if(baRuns.wiz!==r||r.step!=='look')return;
+  if(baMaps&&baMaps.length===1)r.map=baMaps[0].id;
+  // One that belongs to a configured inverter waits on that inverter's card.
+  const left=cfg&&drivers&&baLeft();
+  if(left&&left.chain){Object.assign(r,left);baStep(r,'stuck',left.msg);return}
+  baStep(r,'look');
+}
+async function baAct(act){
+  const r=baRuns[panel];
+  if(act==='open')return baOpen();
+  // One press at a time, from before its first await: a second one would change the address the
+  // first is still working with.
+  if(!r||r.acting)return;
+  r.acting=true;
+  try{await baDo(r,act)}finally{r.acting=false}
+}
+async function baDo(r,act){
+  if(act==='look'){
+    if(r.chain){r.map=val('ba_map');if(!r.map){markBad($('#ba_map'),'Choose the register map first.',$('#ba_msg'));return}}
+    return baAsk(r,'identify');
+  }
+  if(act==='write')return baWrite(r);
+  if(act==='verify')return baAsk(r,'verify');
+  if(act==='save')return baSave(r);
+  if(act==='again'){
+    if((r.step==='stuck'||r.step==='unsaved')&&!confirm('Inverter '+r.serial+' may be at address '+r.to+' and is not in the configuration. Start over anyway?'))return;
+    baLast=null;
+    if(!r.chain){delete baRuns[r.key];if(r.step==='found'||r.key==='wiz')togglePanel(null);else paintInverters();return}
+    r.from=1;return baStep(r,'look');
+  }
+  if(act==='back'){delete baRuns[r.key];if(r.key==='wiz')paintInverters();else togglePanel(null);return}
+  if(act==='close'){delete baRuns[r.key];togglePanel(null);return}
+  if(act==='restart')return reboot('#ba_msg');
+  if(act==='lock'){
+    const p=await patch({security:{read_only_mode:true}});
+    if(p.ok)paintInverters();
+    say('#ba_msg',p.ok?'ok':'err',p.ok?'Allow control is off again.':esc(p.why));
+  }
+}
+async function baWrite(r){
+  const to=Number(val('ba_to')), bad=t=>say('#ba_msg','err',esc(t));
+  const badTo=t=>markBad($('#ba_to'),t,$('#ba_msg'));
+  if(!Number.isInteger(to)||to<1||to>247)return badTo('Choose an address from 1 to 247.');
+  if(!r.chain&&to===r.from)return badTo('It is already at address '+to+'.');
+  if(!await freshRows())return bad(ROWS_UNREAD);
+  r.to=to;
+  const {problem}=baBody(r);
+  if(problem)return badTo(problem);
+  if(to===r.from){
+    if(confirm('Leave this inverter on address '+to+'?\n\nThe next new inverter arrives on '+to+' as well, so do this only for the last one.'))return baSave(r);
+    return;
+  }
+  if(!controlOn())return bad('Allow control is off, so nothing can be written.');
+  const m=baMaps.find(x=>x.id===r.map)||{};
+  if(!confirm('Change the address of this inverter?\n\nSerial number: '+r.serial+'\nOld address: '+r.from+'\nNew address: '+to+
+    (to===1?'\n\nEvery new inverter arrives on address 1, so this one would be in the way.':'')+
+    (m.verified?'':'\n\nThis has not been proven on a real inverter of this type. If it fails, set the address on the inverter itself.')))return;
+  return baAsk(r,'change');
+}
+/// One request to the bridge, followed until its result is in.
+async function baAsk(r,action){
+  // Where to go when nothing was written, or when that cannot be known.
+  const back=t=>baStep(r,action==='identify'?'look':action==='change'?'found':'stuck',t);
+  const lost=t=>baStep(r,action==='identify'?'look':'stuck',t);
+  r.doing=action;baLast=null;baStep(r,'busy');
+  const q=new URLSearchParams({action,profile:r.map,from:r.from});
+  if(action!=='identify'){q.set('to',r.to);q.set('serial',r.serial)}
+  if(action==='change'&&!(baMaps.find(m=>m.id===r.map)||{}).verified)q.set('allow_unverified','true');
+  const res=await authFetch('/api/v1/actions/bus-address?'+q,{method:'POST'});
+  if(!res.ok){
+    // No answer does not mean not received: after a change the inverter may have moved.
+    if(res.networkError)return lost(res.why);
+    const d=await res.json().catch(()=>({}));
+    return back((d.error&&d.error.message)||httpWhy(res));
+  }
+  const started=Date.now();
+  while(Date.now()-started<180000){
+    await new Promise(f=>setTimeout(f,1000));
+    let d;try{d=await getJson('/api/v1/bus-address')}catch(e){continue}
+    if(d.status==='requested')continue;
+    // Idle: the bridge restarted. Something else's result: another page used the bus.
+    if(d.status!=='done'||d.action!==action||d.profile!==r.map||d.from!==r.from||
+       (action!=='identify'&&(d.to!==r.to||d.expected_serial!==r.serial)))break;
+    return baResult(r,action,d);
+  }
+  lost('The bridge did not report a result: it restarted, or another page used the bus.');
+}
+function baResult(r,action,d){
+  if(action==='identify'){
+    if(d.result!=='identified')return baStep(r,'look',BA_WHY[d.result]||'The bridge answered: '+d.result);
+    if(r.done.some(x=>x.serial===d.serial))return baStep(r,'look','This is '+d.serial+', which you already set up. Connect the next one.');
+    r.serial=d.serial;r.to=baFree();
+    return baStep(r,'found');
+  }
+  if(d.result==='moved')return baSave(r);
+  if(action==='change'&&!d.written)
+    return baStep(r,d.result==='target_in_use'||d.result==='refused'?'found':'look',BA_WHY[d.result]||'Nothing was written: '+d.result);
+  baStep(r,'stuck',BA_STUCK[d.result]||BA_WHY[d.result]||'The bridge answered: '+d.result);
+}
+async function baSave(r){
+  r.doing='save';baStep(r,'busy');
+  if(!await freshRows())return baStep(r,'unsaved',ROWS_UNREAD);
+  // Already there: an earlier try was stored, and only its answer got lost.
+  if(!baRowAt(r.to,r.map)){
+    const {body,problem}=baBody(r);
+    if(problem)return baStep(r,'unsaved',problem);
+    const p=await patch(body);
+    if(!p.ok)return baStep(r,'unsaved',p.why);
+  }
+  r.done.push({serial:r.serial,to:r.to});
+  baStep(r,'saved');
+  invNextMs=0;loadInverters(true);
 }
 
 // ---------------- raw bus capture ----------------
@@ -3496,6 +3799,8 @@ async function refreshOnce(){
       window.__updChecked=true;
       updatesEnabled().then(on=>{if(on)checkForUpdate(false).then(()=>{if(tab==='bridge')updRender()})});
     }
+    if(!baMaps&&tab==='inv')
+      {try{baLast=await getJson('/api/v1/bus-address');baMaps=baLast.profiles||[]}catch(e){}}
     if(tab==='health'){if(diagStale())await loadDiag();paintTick();if(!logPaused)loadLogs(false);return}
     if(tab==='inv')loadInverters(false);
     paintTick();
