@@ -118,8 +118,9 @@ profiles therefore set `min_request_interval_ms = 1000`; see
 [Request interval](device-profiles/schema.md#request-interval) for how it is counted.
 
 Whether a MIC needs it is not known. Of four integrations read on 2026-12-29, two have no pause
-at all (WouterTuinstra's and OpenInverterGateway), wills106's offers a setting for it that is off
-by default over TCP, and 0xAHA's waits 250 ms and falls back to 1 s after repeated read failures.
+at all (WouterTuinstra's and OpenInverterGateway), wills106's has a setting for it (off by
+default over TCP, 30 ms on a new serial setup), and 0xAHA's waits 250 ms and falls back to 1 s
+after repeated read failures.
 The interval follows the vendor because it is cheap, not because a failure was seen without it.
 
 A poll is three requests. With one inverter it takes a little over 2 s; on a shared bus about
