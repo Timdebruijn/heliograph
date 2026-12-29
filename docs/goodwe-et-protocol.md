@@ -18,7 +18,8 @@ this project.
 ### The unit id will catch you out
 
 GoodWe ships this family at Modbus address **247**, not 1. The driver's `unit_id` option defaults
-to 1, so it has to be set explicitly. Get it wrong and the inverter simply never answers — which
+to 1. **Extended** discovery tries 247 and fills it in; quick discovery does not, and when you choose
+the driver yourself you have to enter it. Get it wrong and the inverter simply never answers — which
 on a fresh install looks exactly like a wiring fault, and sends people to check A/B polarity for
 an hour.
 

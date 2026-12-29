@@ -107,10 +107,10 @@ struct DriverDescriptor {
     /// Named rather than inferred, because two distinctions matter and neither is visible from
     /// an option's name or type:
     ///   - a driver may have several numeric options (SunSpec has a base register too), and
-    ///     probing the wrong one at nine values is nine pointless transactions on a live bus;
+    ///     probing the wrong one at every swept value is that many pointless transactions on a live bus;
     ///   - an option may be an address the bridge HANDS OUT rather than one the device has.
     ///     The registration protocols work that way, and sweeping such an option would assign
-    ///     ten addresses in a row rather than discover anything.
+    ///     a string of addresses in a row rather than discover anything.
     ///
     /// Empty means there is nothing to sweep, and that is the safe default for a new driver.
     /// Two places read it: extended discovery sweeps this option, and the register reader takes

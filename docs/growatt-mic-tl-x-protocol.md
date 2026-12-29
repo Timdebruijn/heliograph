@@ -359,7 +359,7 @@ explains where one goes.
    > If that history matters to you, export it before upgrading. There is no way to keep both
    > the old ids and a driver name that no longer claims to be one vendor.
    >
-   > **Or let the wizard find them.** Extended discovery sweeps addresses 1–9, so it reports one
+   > **Or let the wizard find them.** Extended discovery sweeps addresses 1–9 and 247, so it reports one
    > candidate per unit with the address each answered at — which is also how you confirm that
    > the addresses you wrote actually took. It still configures one device; the others go in
    > `additional_devices` as above, but you are copying addresses it found rather than guessing.

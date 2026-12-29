@@ -241,7 +241,7 @@ static void test_quick_discovery_probes_the_default_address_and_claims_nothing()
 }
 
 // The driver's own default is always tried, whatever the sweep set says: a default of 10 lies
-// outside the swept 1..9 and must still be found.
+// outside the sweep and must still be found.
 static void test_the_drivers_own_default_is_probed_even_outside_the_sweep() {
     DriverRegistry reg;
     MockTransport  t;
@@ -257,6 +257,36 @@ static void test_the_drivers_own_default_is_probed_even_outside_the_sweep() {
     TEST_ASSERT_EQUAL_STRING("10", bus.probed[0].c_str());  // its own default first
 }
 
+// Some devices ship on 247, the highest Modbus address.
+static void test_a_device_on_the_highest_modbus_address_is_found() {
+    DriverRegistry reg;
+    MockTransport  t;
+    AddressBus     bus;
+    bus.occupied = {"247"};
+    addAddressedDriver(reg, addressedDesc("modbus_like", "1"), &bus);
+
+    DiscoveryEngine e(reg, t);
+    const auto      out = e.run(DiscoveryMode::Extended);
+
+    TEST_ASSERT_EQUAL_size_t(1, out.candidates.size());
+    TEST_ASSERT_EQUAL_STRING("247", out.selectedOptions.at("unit_id").c_str());
+}
+
+// The sweep has a gap, so naming only its ends would claim addresses nobody asked.
+static void test_silence_names_the_addresses_that_were_tried() {
+    DriverRegistry reg;
+    MockTransport  t;
+    AddressBus     bus;
+    addAddressedDriver(reg, addressedDesc("modbus_like", "1"), &bus);
+
+    DiscoveryEngine e(reg, t);
+    const auto      out = e.run(DiscoveryMode::Extended);
+
+    TEST_ASSERT_TRUE_MESSAGE(out.reason.find("(addresses 1, 2, 3, 4, 5, 6, 7, 8, 9, 247, and") !=
+                                 std::string::npos,
+                             out.reason.c_str());
+}
+
 // The option bounds are the protocol's; probing outside them is a transaction the driver would
 // refuse anyway.
 static void test_the_sweep_stays_inside_the_declared_bounds() {
@@ -269,7 +299,7 @@ static void test_the_sweep_stays_inside_the_declared_bounds() {
     DiscoveryEngine e(reg, t);
     e.run(DiscoveryMode::Extended);
 
-    TEST_ASSERT_EQUAL_size_t(3, bus.probed.size());  // 1, 2, 3 -- not 1..9
+    TEST_ASSERT_EQUAL_size_t(3, bus.probed.size());  // 1, 2, 3 -- not the whole sweep
     TEST_ASSERT_EQUAL_STRING("3", bus.probed.back().c_str());
 }
 
@@ -405,7 +435,7 @@ static void test_traffic_without_an_identification_is_not_reported_as_bad_wiring
 }
 
 // One bus, one set of line settings. Once something answers at a profile, the driver's other
-// baud rates are silence by construction, and at nine addresses each, trying them anyway makes
+// baud rates are silence by construction, and at ten addresses each, trying them anyway makes
 // the sweep unusably slow.
 static void test_the_remaining_profiles_are_not_swept_once_one_answers() {
     DriverRegistry reg;
@@ -421,8 +451,8 @@ static void test_the_remaining_profiles_are_not_swept_once_one_answers() {
     const auto      out = e.run(DiscoveryMode::Extended);
 
     TEST_ASSERT_EQUAL_size_t(1, out.candidates.size());
-    // Nine addresses at the first profile, and no second pass over them.
-    TEST_ASSERT_EQUAL_size_t(9, bus.probed.size());
+    // Ten addresses at the first profile, and no second pass over them.
+    TEST_ASSERT_EQUAL_size_t(10, bus.probed.size());
 }
 
 // The driver's default is probed first and is not necessarily the lowest address, so keeping
@@ -461,7 +491,7 @@ static void test_an_unsweepable_address_option_is_not_swept() {
     DiscoveryEngine e(reg, t);
     e.run(DiscoveryMode::Extended);
 
-    TEST_ASSERT_EQUAL_size_t(2, bus.probed.size());  // one probe each, not nine
+    TEST_ASSERT_EQUAL_size_t(2, bus.probed.size());  // one probe each, not a sweep
 }
 
 // The callback exists for the task watchdog: an extended sweep is dozens of response timeouts
@@ -477,8 +507,8 @@ static void test_every_probe_ticks_the_caller() {
     DiscoveryEngine e(reg, t);
     e.run(DiscoveryMode::Extended, DiscoveryConfig{}, [&ticks] { ++ticks; });
 
-    // Nine addresses, plus the consistency re-probe of the one that answered.
-    TEST_ASSERT_EQUAL_INT(10, ticks);
+    // Ten addresses, plus the consistency re-probe of the one that answered.
+    TEST_ASSERT_EQUAL_INT(11, ticks);
 }
 
 // --- the happy path ------------------------------------------------------------------------
@@ -973,6 +1003,8 @@ int main(int, char**) {
     RUN_TEST(test_extended_discovery_finds_devices_at_other_addresses);
     RUN_TEST(test_quick_discovery_probes_the_default_address_and_claims_nothing);
     RUN_TEST(test_the_drivers_own_default_is_probed_even_outside_the_sweep);
+    RUN_TEST(test_a_device_on_the_highest_modbus_address_is_found);
+    RUN_TEST(test_silence_names_the_addresses_that_were_tried);
     RUN_TEST(test_the_sweep_stays_inside_the_declared_bounds);
     RUN_TEST(test_a_driver_without_an_address_option_is_probed_once);
     RUN_TEST(test_identical_inverters_do_not_block_auto_selection);

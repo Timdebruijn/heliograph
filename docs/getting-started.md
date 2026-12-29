@@ -109,7 +109,7 @@ looks like and why it works on the bench and fails in the roof.
 >   -d '{"additional_devices":[{"driver_id":"modbus_profile","options":{"unit_id":"2"}}]}'
 > ```
 >
-> **Extended discovery sweeps addresses 1–9**, so the wizard reports one candidate per inverter
+> **Extended discovery sweeps addresses 1–9 and 247**, so the wizard reports one candidate per inverter
 > with the address each answered at — use it to check that the addresses you assigned actually
 > took. It configures one device; the rest go in `additional_devices` as above. Quick discovery
 > is unchanged: each driver's default address only.
@@ -222,7 +222,7 @@ driver that ships several register maps still needs the map chosen, and the wiza
 step asks for it.
 
 The wizard offers two modes. **Quick** tries each driver at its own default address, which is
-what you want for one inverter. **Extended** additionally sweeps addresses 1–9, which is slower
+what you want for one inverter. **Extended** additionally sweeps addresses 1–9 and 247, which is slower
 and is how you check that the addresses you assigned to several inverters actually took.
 
 ### Several new inverters
@@ -257,8 +257,8 @@ Work down this list — the first two fix most cases:
 4. **Try the other baud rate.** Most inverters ship at 9600; some at 115200. Discovery tries
    both, but a device configured to something else answers neither.
 5. **Check the unit id.** Most vendors ship 1 — GoodWe ships this family at **247**, and a
-   wrong address looks exactly like a wiring fault. Extended discovery finds addresses 1–9. For
-   any other, 247 included, choose *Skip — choose a driver myself* in the wizard and enter it.
+   wrong address looks exactly like a wiring fault. Extended discovery tries 1–9 and 247. For
+   any other, choose *Skip — choose a driver myself* in the wizard and enter it.
 6. **Then turn the log level up to `trace`** in the *Log* card on the **Health** tab and watch
    the lines below it. They show exactly what is being sent and whether anything comes back,
    which separates "my wiring is wrong" from "it replied and we could not read it" — a
