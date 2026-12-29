@@ -85,9 +85,11 @@ not a vulnerability on its own.
   relay move. Under it each path has its own switch, also off: `relays.enabled` for the DRM
   contacts on relay boards, `control.inverter_writes_enabled` for inverter setpoints; and a
   setpoint that is not yet verified on hardware needs a per-device
-  `allow_unverified_writes` as well. With every gate open, what is possible is what the
+  `allow_unverified_writes` as well. Changing an inverter's bus address has no switch of its
+  own: with *Allow control* on, an authenticated REST request does it. With every gate open, what is possible is what the
   inverter's protocol allows: asserting a DRM mode (DRM0 switches the inverter off),
-  limiting its output, connecting or disconnecting it, or writing a register on a device whose
+  limiting its output, connecting or disconnecting it, moving it to another bus address (it is
+  then not polled until the configuration follows), or writing a register on a device whose
   map has not been validated on hardware. Anyone with the admin password can open the gates.
 - **Discovery and registration of EverSolar and SolaX inverters transmit.** Those protocols
   find a device by assigning it a bus address, so the bridge sends an address assignment

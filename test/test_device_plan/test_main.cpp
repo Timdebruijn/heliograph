@@ -213,6 +213,34 @@ static void test_two_sunspec_devices_on_different_unit_ids_both_start() {
     TEST_ASSERT_TRUE_MESSAGE(plan[1].shouldStart(), plan[1].problem.c_str());
 }
 
+// An inverter that is asleep is silent, so a free-looking address may be taken. Asked of the real
+// Modbus-shaped descriptor: an address option with a default.
+static void test_an_address_in_the_configuration_has_an_owner() {
+    DriverRegistry   registry;
+    DriverDescriptor d;
+    d.id                      = "modbus_profile";
+    d.supportsMultipleDevices = true;
+    d.addressOptionKey        = "unit_id";
+    DriverOption unit;
+    unit.key          = "unit_id";
+    unit.defaultValue = "1";
+    unit.minValue     = 1;
+    unit.maxValue     = 247;
+    d.options         = {unit};
+    registry.registerDriver(d, [](Transport&, const DriverOptions&) { return nullptr; });
+
+    Configuration config = configWith("modbus_profile", {"modbus_profile"}, {"shed"});
+    config.additionalDevices[0].options["unit_id"] = "2";
+    TEST_ASSERT_EQUAL_STRING("device 1", app::addressOwner(config, registry, 1).c_str());
+    TEST_ASSERT_EQUAL_STRING("device 2 (shed)", app::addressOwner(config, registry, 2).c_str());
+    TEST_ASSERT_TRUE(app::addressOwner(config, registry, 3).empty());
+
+    // Nothing configured: the application's own pick is not an owner of anything.
+    TEST_ASSERT_TRUE(app::addressOwner(Configuration{}, registry, 1).empty());
+    TEST_ASSERT_TRUE(app::configuredDrivers(Configuration{}, registry).empty());
+    TEST_ASSERT_EQUAL_size_t(2, app::configuredDrivers(config, registry).size());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_a_driver_that_shares_the_bus_may_appear_many_times);
@@ -226,5 +254,6 @@ int main() {
     RUN_TEST(test_the_options_pointer_reaches_the_configured_options);
     RUN_TEST(test_describe_row_names_the_label_when_there_is_one);
     RUN_TEST(test_two_sunspec_devices_on_different_unit_ids_both_start);
+    RUN_TEST(test_an_address_in_the_configuration_has_an_owner);
     return UNITY_END();
 }

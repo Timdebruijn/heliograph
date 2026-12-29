@@ -11,6 +11,7 @@ misspelt key:
   2. one misspelt key in one section, per section -> refused, naming that key
   3. a key refused by name (bitmask, offset, ...) -> still refused with its own reason
   4. a section of the wrong shape ([[serial]])    -> refused, not a traceback
+  5. a bus address on a register already mapped   -> refused
 
 The template is parsed too: it is skipped by --check, and it is the file people copy.
 
@@ -65,6 +66,7 @@ MISSPELT = {
     "[[register]] bit row": (lambda d: d["register"][-1], "bits"),
     "[status_register]": (lambda d: d["status_register"], "value"),
     "[[write]]": (lambda d: d["write"][0], "minimun"),
+    "[bus_address]": (lambda d: d["bus_address"], "serial"),
     "[[write]] option": (lambda d: d["write"][-1]["options"][0], "name"),
 }
 
@@ -124,6 +126,17 @@ def main() -> int:
         assert "must be a table" in str(e), e
     else:
         raise AssertionError("[[serial]] must be refused")
+
+    # The address register written over a setpoint: 3 is this profile's power limit.
+    def onto_setpoint(data: dict) -> None:
+        data["bus_address"]["address"] = 3
+
+    try:
+        parse(onto_setpoint)
+    except gen_profiles.ProfileError as e:
+        assert "already mapped" in str(e), e
+    else:
+        raise AssertionError("a bus address on a mapped register must be refused")
 
     commands = gen_profiles.load_command_vocabulary()
     enums = gen_profiles.load_enum_command_names()

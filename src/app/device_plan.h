@@ -51,4 +51,14 @@ std::string describeRow(size_t row, const std::string& label);
 std::vector<PlannedDevice> planDevices(const Configuration& config, const std::string& driverId,
                                        const DriverRegistry& registry);
 
+/// The drivers the configuration names, in configuration order. NOT necessarily the ones running:
+/// an empty driver id lets the application pick one, and a saved change waits for a restart.
+std::vector<const DriverDescriptor*> configuredDrivers(const Configuration&  config,
+                                                       const DriverRegistry& registry);
+
+/// Which configured device owns this Modbus address, as describeRow() words it; empty when none.
+/// A device that is switched off is silent, so only the configuration can say its address is taken.
+std::string addressOwner(const Configuration& config, const DriverRegistry& registry,
+                         long address);
+
 }  // namespace heliograph::app

@@ -52,6 +52,9 @@ struct ReadTiming {
 struct ReadOutcome {
     ReadStatus status        = ReadStatus::TransportError;
     uint8_t    exceptionCode = 0;  ///< only meaningful when status == Exception
+    /// Whether the line delivered anything at all. A Timeout with this set is not silence: a
+    /// reply too short to parse, which two devices answering at once can produce.
+    bool sawBytes = false;
 };
 
 /// Reads `count` registers starting at `start` into `out`.

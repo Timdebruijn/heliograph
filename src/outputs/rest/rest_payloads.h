@@ -11,6 +11,7 @@
 
 #include "app/capture_runner.h"
 #include "app/driver_capture_runner.h"
+#include "app/bus_address_runner.h"
 #include "app/driver_query_runner.h"
 #include "app/register_reader.h"
 #include "config/config_backup.h"
@@ -193,6 +194,12 @@ bool buildDiscoveryPayload(const DiscoveryReport& report, uint64_t nowMs, std::s
 /// The register reader's last result: what was asked, what the device answered, and the values.
 bool buildRegisterReadPayload(const RegisterReadReport& report, std::string& out,
                               size_t maxBytes = kMaxResponseBytes);
+
+/// The address change: which profiles support it, and, once one has been requested, what was
+/// asked and what the bus showed. `written` says whether the device was told to move at all.
+bool buildBusAddressPayload(const BusAddressReport& report,
+                            const std::vector<BusAddressProfile>& profiles, std::string& out,
+                            size_t maxBytes = kMaxResponseBytes);
 
 /// The driver-query report: which queries each device offers, and, once one has run, what the
 /// device answered as raw hex. `rx` is every byte the line delivered, present whenever any

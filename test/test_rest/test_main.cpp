@@ -3411,6 +3411,520 @@ static void test_an_unused_register_reader_reports_idle_and_nothing_else() {
 }
 
 // ---------------------------------------------------------------------------------------
+// Bus address changes: the request rules, the checks around the one write, and the payload.
+// ---------------------------------------------------------------------------------------
+
+namespace {
+
+/// A chain of Modbus devices that keep their address in holding register 30 and their serial
+/// number in 23-27. Two on one address answer together, which on a wire is a garbled frame, and
+/// BOTH obey a write -- the accident the runner exists to prevent.
+struct FakeChain {
+    struct Unit {
+        uint8_t     address;
+        std::string serial;
+        bool        needsPowerCycle = false;
+        uint8_t     pending         = 0;
+        int         staysFor        = 0;  ///< requests it still answers at the old address
+    };
+    std::vector<Unit> units;
+    bool              refuseWrites = false;
+    bool              echoWrites   = true;
+    uint8_t           moveWithException = 0;  ///< answers this exception, and then does move
+    int               writes       = 0;
+
+    void powerCycle() {
+        for (Unit& u : units) {
+            if (u.pending != 0) {
+                u.address = u.pending;
+                u.pending = 0;
+            }
+        }
+    }
+
+    bool answer(const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
+        std::vector<std::vector<uint8_t>> replies;
+        const uint16_t reg = static_cast<uint16_t>((req[2] << 8) | req[3]);
+        const uint16_t arg = static_cast<uint16_t>((req[4] << 8) | req[5]);
+        writes += req[1] == 0x06 ? 1 : 0;
+        for (Unit& u : units) {
+            if (u.staysFor > 0 && u.pending != 0 && --u.staysFor == 0) {
+                u.address = u.pending;
+                u.pending = 0;
+            }
+            if (u.address != req[0]) {
+                continue;
+            }
+            std::vector<uint8_t> r;
+            if (req[1] == 0x06 && refuseWrites) {
+                r = {req[0], 0x86, 0x02};
+            } else if (req[1] == 0x06 && moveWithException != 0) {
+                r         = {req[0], 0x86, moveWithException};
+                u.address = static_cast<uint8_t>(arg);
+            } else if (req[1] == 0x06) {
+                TEST_ASSERT_EQUAL_UINT16(30, reg);
+                r.assign(req.begin(), req.begin() + 6);
+                (u.needsPowerCycle || u.staysFor > 0 ? u.pending : u.address) = static_cast<uint8_t>(arg);
+                if (!echoWrites) {
+                    continue;
+                }
+            } else {
+                TEST_ASSERT_EQUAL_UINT16(23, reg);
+                r = {req[0], req[1], static_cast<uint8_t>(arg * 2)};
+                for (size_t i = 0; i < static_cast<size_t>(arg) * 2; ++i) {
+                    r.push_back(i < u.serial.size() ? static_cast<uint8_t>(u.serial[i]) : 0);
+                }
+            }
+            test::appendModbusCrc(r);
+            replies.push_back(r);
+        }
+        if (replies.empty()) {
+            return false;
+        }
+        reply = replies.front();
+        for (size_t n = 1; n < replies.size(); ++n) {
+            for (size_t i = 0; i < reply.size() && i < replies[n].size(); ++i) {
+                reply[i] &= replies[n][i];
+            }
+        }
+        return true;
+    }
+
+    void attach(test::MockTransport& t) {
+        t.setResponder([this](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
+            return answer(req, reply);
+        });
+    }
+};
+
+BusAddressRequest addressRequest(BusAddressAction action, uint8_t from, uint8_t to,
+                                 const std::string& serial) {
+    BusAddressRequest r;
+    r.action          = action;
+    r.profile         = "mic_tl_x";
+    r.addressRegister = 30;
+    r.serialStart     = 23;
+    r.serialCount     = 5;
+    r.from            = from;
+    r.to              = to;
+    r.serial          = serial;
+    return r;
+}
+
+BusAddressReport runAddress(test::MockTransport& t, const BusAddressRequest& r,
+                            bool writesAllowed = true) {
+    BusAddressRunner runner;
+    TEST_ASSERT_TRUE(runner.request(r));
+    TEST_ASSERT_TRUE(runner.runIfRequested(t, writesAllowed, [&t] { t.advanceClock(kBusAddressGapMs); }));
+    TEST_ASSERT_FALSE(runner.busy());
+    return runner.report();
+}
+
+std::vector<BusAddressProfile> addressProfiles(bool verified = false) {
+    BusAddressProfile p{"mic_tl_x", "A map", 30, 23, 5, verified, {}};
+    p.line.baudRate = 19200;  // not the default, so a test can tell it was carried over
+    return {p};
+}
+
+std::optional<rest::ApiError> parseAddress(const Query& q, BusAddressRequest& out,
+                                           bool verified = false) {
+    return rest::parseBusAddressRequest(queryOf(q), addressProfiles(verified), out);
+}
+
+}  // namespace
+
+static void test_a_chain_is_set_up_one_device_at_a_time_without_unplugging() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.attach(t);
+    const char* serials[] = {"AAA0000001", "BBB0000002", "CCC0000003"};
+    for (uint8_t i = 0; i < 3; ++i) {
+        chain.units.push_back({1, serials[i]});
+        const auto found = runAddress(t, addressRequest(BusAddressAction::Identify, 1, 0, ""));
+        TEST_ASSERT_EQUAL(BusAddressResult::Identified, found.result);
+        TEST_ASSERT_EQUAL_STRING(serials[i], found.serial.c_str());
+        const auto moved = runAddress(t, addressRequest(BusAddressAction::Change, 1,
+                                                        static_cast<uint8_t>(i + 2), found.serial));
+        TEST_ASSERT_EQUAL(BusAddressResult::Moved, moved.result);
+        TEST_ASSERT_TRUE(moved.written);
+    }
+    TEST_ASSERT_EQUAL(3, chain.writes);
+    for (uint8_t i = 0; i < 3; ++i) {
+        TEST_ASSERT_EQUAL_UINT8(i + 2, chain.units[i].address);
+    }
+}
+
+// The accident: both would take the address.
+static void test_two_devices_on_one_address_are_never_written() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units = {{1, "AAA0000001"}, {1, "BBB0000002"}};
+    chain.attach(t);
+    const auto r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::Unstable, r.result);
+    TEST_ASSERT_FALSE(r.written);
+    TEST_ASSERT_EQUAL(0, chain.writes);
+}
+
+static void test_a_serial_that_changes_between_reads_is_not_written() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units = {{1, "AAA0000001"}};
+    int reads   = 0;
+    t.setResponder([&](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
+        chain.units[0].serial = ++reads == 1 ? "AAA0000001" : "BBB0000002";
+        return chain.answer(req, reply);
+    });
+    const auto r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::Unstable, r.result);
+    TEST_ASSERT_EQUAL(0, chain.writes);
+}
+
+static void test_another_device_than_the_confirmed_one_is_not_written() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units = {{1, "BBB0000002"}};
+    chain.attach(t);
+    const auto r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::SerialMismatch, r.result);
+    TEST_ASSERT_EQUAL_STRING("BBB0000002", r.serial.c_str());
+    TEST_ASSERT_EQUAL(0, chain.writes);
+}
+
+static void test_an_occupied_target_address_is_not_written() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units = {{1, "AAA0000001"}, {2, "BBB0000002"}};
+    chain.attach(t);
+    auto r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::TargetInUse, r.result);
+
+    // One lost reply must not make it look free.
+    int asked = 0;
+    t.setResponder([&](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
+        return (req[0] == 2 && ++asked == 1) ? false : chain.answer(req, reply);
+    });
+    r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::TargetInUse, r.result);
+
+    // Neither must a reply cut short: a Modbus timeout, but not silence.
+    t.setResponder([&](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
+        const bool answered = chain.answer(req, reply);
+        if (req[0] == 2) reply.resize(3);
+        return answered;
+    });
+    r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::TargetInUse, r.result);
+    TEST_ASSERT_EQUAL(0, chain.writes);
+}
+
+static void test_a_device_without_a_usable_serial_is_not_written() {
+    for (const std::string& serial : {std::string(), std::string(10, ' '), std::string(10, '0'),
+                                      std::string("AB\x01""CD")}) {
+        test::MockTransport t;
+        FakeChain           chain;
+        chain.units = {{1, serial}};
+        chain.attach(t);
+        const auto r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+        TEST_ASSERT_EQUAL(BusAddressResult::NoSerial, r.result);
+        TEST_ASSERT_EQUAL(0, chain.writes);
+    }
+}
+
+// Checked when it runs: control may be switched off while the request waits. The reads are not
+// under that gate.
+static void test_read_only_mode_stops_the_write_and_not_the_reads() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units = {{1, "AAA0000001"}};
+    chain.attach(t);
+    auto r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"), false);
+    TEST_ASSERT_EQUAL(BusAddressResult::ReadOnly, r.result);
+    TEST_ASSERT_EQUAL_size_t(0, t.writes.size());  // nothing on the bus at all
+    r = runAddress(t, addressRequest(BusAddressAction::Identify, 1, 0, ""), false);
+    TEST_ASSERT_EQUAL(BusAddressResult::Identified, r.result);
+    r = runAddress(t, addressRequest(BusAddressAction::Verify, 1, 2, "AAA0000001"), false);
+    TEST_ASSERT_EQUAL(BusAddressResult::NotApplied, r.result);
+    TEST_ASSERT_EQUAL(0, chain.writes);
+}
+
+static void test_a_device_that_needs_a_power_cycle_is_verified_after_it() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units = {{1, "AAA0000001", true}};
+    chain.attach(t);
+    auto r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::NotApplied, r.result);
+    TEST_ASSERT_TRUE(r.written);
+    chain.powerCycle();
+    r = runAddress(t, addressRequest(BusAddressAction::Verify, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::Moved, r.result);
+    TEST_ASSERT_FALSE(r.written);
+    TEST_ASSERT_EQUAL(1, chain.writes);  // never sent twice
+}
+
+static void test_the_outcome_is_what_the_bus_shows_and_not_the_echo() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units      = {{1, "AAA0000001"}};
+    chain.echoWrites = false;  // moved before it answered
+    chain.attach(t);
+    auto r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::Moved, r.result);
+
+    chain.refuseWrites = true;
+    r = runAddress(t, addressRequest(BusAddressAction::Change, 2, 3, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::Refused, r.result);
+    TEST_ASSERT_FALSE(r.written);
+
+    // A second device still on the old address: moved is not the whole truth.
+    chain.units.push_back({1, "BBB0000002"});
+    r = runAddress(t, addressRequest(BusAddressAction::Verify, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::Conflict, r.result);
+
+    chain.units.clear();
+    r = runAddress(t, addressRequest(BusAddressAction::Verify, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::NoAnswer, r.result);
+}
+
+// Some devices finish what they are doing first. One look is too early to call it not applied.
+static void test_a_device_that_switches_a_little_later_is_still_seen_to_move() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units             = {{1, "AAA0000001"}};
+    chain.units[0].staysFor = 4;
+    chain.attach(t);
+    const auto r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::Moved, r.result);
+    TEST_ASSERT_EQUAL(1, chain.writes);
+}
+
+static void test_an_exception_that_does_not_rule_out_the_write_is_checked() {
+    for (const uint8_t code : {0x04, 0x05, 0x06}) {
+        test::MockTransport t;
+        FakeChain           chain;
+        chain.units             = {{1, "AAA0000001"}};
+        chain.moveWithException = code;
+        chain.attach(t);
+        const auto r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+        TEST_ASSERT_EQUAL(BusAddressResult::Moved, r.result);
+        TEST_ASSERT_TRUE(r.written);
+    }
+}
+
+// Seen once at the old address, then silent: still there.
+static void test_a_second_device_seen_once_is_not_forgotten() {
+    for (const bool garbled : {false, true}) {
+        test::MockTransport t;
+        FakeChain           chain;
+        chain.units = {{2, "AAA0000001"}, {1, "BBB0000002"}};
+        int asked   = 0;
+        t.setResponder([&](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
+            if (req[0] == 1 && ++asked != 2) {
+                return false;
+            }
+            const bool answered = chain.answer(req, reply);
+            if (req[0] == 1 && garbled) {
+                reply.back() ^= 0xFF;
+            }
+            return answered;
+        });
+        const auto r = runAddress(t, addressRequest(BusAddressAction::Verify, 1, 2, "AAA0000001"));
+        TEST_ASSERT_EQUAL(BusAddressResult::Conflict, r.result);
+    }
+}
+
+static void test_another_device_at_the_new_address_is_not_a_move() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units = {{2, "BBB0000002"}};
+    chain.attach(t);
+    const auto r = runAddress(t, addressRequest(BusAddressAction::Verify, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::Conflict, r.result);
+}
+
+// One good reply may be luck; without a second there is no write.
+static void test_a_missing_second_read_stops_the_change() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units = {{1, "AAA0000001"}};
+    int asked   = 0;
+    t.setResponder([&](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
+        return ++asked == 2 ? false : chain.answer(req, reply);
+    });
+    const auto r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::Unstable, r.result);
+    TEST_ASSERT_EQUAL(0, chain.writes);
+}
+
+// It answers without a readable serial number, but it does answer.
+static void test_a_target_without_a_serial_is_still_in_use() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units = {{1, "AAA0000001"}, {2, ""}};
+    chain.attach(t);
+    const auto r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::TargetInUse, r.result);
+    TEST_ASSERT_EQUAL(0, chain.writes);
+}
+
+static void test_a_finished_change_does_not_run_again() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units = {{1, "AAA0000001"}};
+    chain.attach(t);
+    BusAddressRunner runner;
+    TEST_ASSERT_TRUE(runner.request(addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001")));
+    TEST_ASSERT_TRUE(runner.runIfRequested(t, true, nullptr));
+    TEST_ASSERT_FALSE(runner.runIfRequested(t, true, nullptr));
+    TEST_ASSERT_EQUAL(1, chain.writes);
+}
+
+static void test_a_serial_with_a_space_or_a_control_byte_is_refused() {
+    const uint16_t spaced[]  = {0x4120, 0x4231};  // "A B1"
+    const uint16_t high[]    = {0x4142, 0x43FF};
+    const uint16_t trailed[] = {0x4142, 0x3120};  // "AB1 "
+    TEST_ASSERT_TRUE(decodeSerial(spaced, 2).empty());
+    TEST_ASSERT_TRUE(decodeSerial(high, 2).empty());
+    TEST_ASSERT_EQUAL_STRING("AB1", decodeSerial(trailed, 2).c_str());
+}
+
+// A second device at the old address that misses the first look is still found.
+static void test_one_missed_request_does_not_make_the_old_address_look_empty() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units = {{2, "AAA0000001"}, {1, "BBB0000002"}};
+    int asked   = 0;
+    t.setResponder([&](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
+        return (req[0] == 1 && ++asked == 1) ? false : chain.answer(req, reply);
+    });
+    const auto r = runAddress(t, addressRequest(BusAddressAction::Verify, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::Conflict, r.result);
+}
+
+// A vendor asks for the gap; a request sent sooner may simply be ignored.
+static void test_every_transaction_waits_for_the_gap() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units   = {{1, "AAA0000001"}};
+    uint64_t last = 0;
+    t.setResponder([&](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
+        const bool tooSoon = t.nowMs() < last + 850;
+        last               = t.nowMs();
+        return !tooSoon && chain.answer(req, reply);
+    });
+    const auto r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::Moved, r.result);
+}
+
+static void test_the_line_is_set_only_when_the_request_carries_one() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units = {{1, "AAA0000001"}};
+    chain.attach(t);
+    auto request = addressRequest(BusAddressAction::Identify, 1, 0, "");
+    runAddress(t, request);
+    TEST_ASSERT_EQUAL_UINT32(0, t.configureCalls);
+    request.line           = SerialProfile{};
+    request.line->baudRate = 19200;
+    runAddress(t, request);
+    TEST_ASSERT_EQUAL_UINT32(1, t.configureCalls);
+    TEST_ASSERT_EQUAL_UINT32(19200, t.profile().baudRate);
+    t.configureSucceeds = false;
+    TEST_ASSERT_EQUAL(BusAddressResult::TransportError, runAddress(t, request).result);
+}
+
+static void test_the_runner_takes_one_request_and_only_a_sane_one() {
+    BusAddressRunner runner;
+    TEST_ASSERT_FALSE(runner.request(addressRequest(BusAddressAction::Change, 1, 1, "AAA1")));
+    TEST_ASSERT_FALSE(runner.request(addressRequest(BusAddressAction::Change, 1, 248, "AAA1")));
+    TEST_ASSERT_FALSE(runner.request(addressRequest(BusAddressAction::Change, 0, 2, "AAA1")));
+    TEST_ASSERT_FALSE(runner.request(addressRequest(BusAddressAction::Change, 1, 2, "")));
+    auto tooLong        = addressRequest(BusAddressAction::Identify, 1, 0, "");
+    tooLong.serialCount = kMaxSerialRegisters + 1;
+    TEST_ASSERT_FALSE(runner.request(tooLong));
+    TEST_ASSERT_TRUE(runner.request(addressRequest(BusAddressAction::Identify, 1, 0, "")));
+    TEST_ASSERT_TRUE(runner.busy());
+    TEST_ASSERT_FALSE(runner.request(addressRequest(BusAddressAction::Identify, 1, 0, "")));
+}
+
+static void test_an_address_request_is_checked_before_it_reaches_the_bus() {
+    BusAddressRequest r;
+    TEST_ASSERT_FALSE(parseAddress({{"action", "identify"}, {"profile", "mic_tl_x"}}, r));
+    TEST_ASSERT_EQUAL_UINT8(1, r.from);
+    TEST_ASSERT_EQUAL_UINT16(30, r.addressRegister);
+    TEST_ASSERT_EQUAL_UINT16(23, r.serialStart);
+    TEST_ASSERT_EQUAL_UINT16(5, r.serialCount);
+    TEST_ASSERT_EQUAL_UINT32(19200, r.line->baudRate);
+
+    const Query good = {{"action", "change"}, {"profile", "mic_tl_x"}, {"from", "1"},
+                        {"to", "2"},          {"serial", "AAA1"},      {"allow_unverified", "true"}};
+    TEST_ASSERT_FALSE(parseAddress(good, r));
+    TEST_ASSERT_EQUAL_UINT8(2, r.to);
+    TEST_ASSERT_EQUAL_STRING("AAA1", r.serial.c_str());
+
+    const std::pair<const char*, const char*> bad[] = {
+        {"action", "write"}, {"action", ""},   {"profile", ""}, {"from", "0"}, {"from", "257"},
+        {"from", "1x"},      {"to", "1"},      {"to", "248"},   {"to", ""},
+        {"to", "0"},         {"serial", ""},   {"serial", "123456789012345678901234567890123"}};
+    for (const auto& [key, value] : bad) {
+        Query q = good;
+        q[key]  = value;
+        const auto error = parseAddress(q, r);
+        TEST_ASSERT_TRUE(error.has_value());
+        TEST_ASSERT_EQUAL(400, error->httpStatus);
+    }
+    Query other      = good;
+    other["profile"] = "sph";
+    TEST_ASSERT_EQUAL(404, parseAddress(other, r)->httpStatus);
+}
+
+static void test_an_unverified_address_register_needs_the_explicit_yes() {
+    BusAddressRequest r;
+    Query q = {{"action", "change"}, {"profile", "mic_tl_x"}, {"to", "2"}, {"serial", "AAA1"}};
+    TEST_ASSERT_EQUAL(403, parseAddress(q, r)->httpStatus);
+    TEST_ASSERT_FALSE(parseAddress(q, r, /*verified=*/true).has_value());
+    q["allow_unverified"] = "1";
+    TEST_ASSERT_EQUAL(403, parseAddress(q, r)->httpStatus);
+    q["action"] = "verify";  // writes nothing, so needs no yes
+    TEST_ASSERT_FALSE(parseAddress(q, r).has_value());
+}
+
+static void test_the_address_payload_says_what_was_asked_and_what_was_found() {
+    BusAddressRunner idle;
+    std::string      body;
+    TEST_ASSERT_TRUE(rest::buildBusAddressPayload(idle.report(), addressProfiles(), body));
+    JsonDocument doc = parse(body);
+    TEST_ASSERT_EQUAL_STRING("idle", doc["status"]);
+    TEST_ASSERT_EQUAL_STRING("mic_tl_x", doc["profiles"][0]["id"]);
+    TEST_ASSERT_FALSE(doc["profiles"][0]["verified"].as<bool>());
+    TEST_ASSERT_FALSE(doc["result"].is<const char*>());
+
+    test::MockTransport t;  // silence
+    const auto report = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA1"));
+    TEST_ASSERT_TRUE(rest::buildBusAddressPayload(report, addressProfiles(), body));
+    doc = parse(body);
+    TEST_ASSERT_EQUAL_STRING("done", doc["status"]);
+    TEST_ASSERT_EQUAL_STRING("change", doc["action"]);
+    TEST_ASSERT_EQUAL_STRING("no_answer", doc["result"]);
+    TEST_ASSERT_EQUAL_STRING("AAA1", doc["expected_serial"]);
+    TEST_ASSERT_TRUE(doc["serial"].isNull());
+    TEST_ASSERT_FALSE(doc["written"].as<bool>());
+    TEST_ASSERT_EQUAL(2, doc["to"].as<int>());
+}
+
+// The shipped map, so a typo in the TOML does not reach a device as a write to register 3.
+static void test_the_mic_profile_names_its_address_register() {
+    const profile::DeviceProfile* mic = profile::findProfile("mic_tl_x");
+    TEST_ASSERT_NOT_NULL(mic->busAddress);
+    TEST_ASSERT_EQUAL_UINT16(30, mic->busAddress->address);
+    TEST_ASSERT_EQUAL_UINT16(23, mic->busAddress->serialStart);
+    TEST_ASSERT_EQUAL_UINT16(5, mic->busAddress->serialCount);
+    TEST_ASSERT_FALSE(mic->busAddress->verified);
+    TEST_ASSERT_NULL(profile::findProfile("sph")->busAddress);
+}
+
+// ---------------------------------------------------------------------------------------
 // The driver query runner: request rules, the handover to the bus task, and the payload.
 // ---------------------------------------------------------------------------------------
 
@@ -4298,6 +4812,31 @@ int main(int, char**) {
     RUN_TEST(test_a_silent_unit_is_reported_as_a_timeout_with_no_values);
     RUN_TEST(test_a_register_read_payload_carries_the_raw_words);
     RUN_TEST(test_an_unused_register_reader_reports_idle_and_nothing_else);
+    RUN_TEST(test_a_chain_is_set_up_one_device_at_a_time_without_unplugging);
+    RUN_TEST(test_two_devices_on_one_address_are_never_written);
+    RUN_TEST(test_a_serial_that_changes_between_reads_is_not_written);
+    RUN_TEST(test_another_device_than_the_confirmed_one_is_not_written);
+    RUN_TEST(test_an_occupied_target_address_is_not_written);
+    RUN_TEST(test_a_device_without_a_usable_serial_is_not_written);
+    RUN_TEST(test_read_only_mode_stops_the_write_and_not_the_reads);
+    RUN_TEST(test_a_device_that_needs_a_power_cycle_is_verified_after_it);
+    RUN_TEST(test_the_outcome_is_what_the_bus_shows_and_not_the_echo);
+    RUN_TEST(test_a_device_that_switches_a_little_later_is_still_seen_to_move);
+    RUN_TEST(test_an_exception_that_does_not_rule_out_the_write_is_checked);
+    RUN_TEST(test_a_second_device_seen_once_is_not_forgotten);
+    RUN_TEST(test_another_device_at_the_new_address_is_not_a_move);
+    RUN_TEST(test_a_missing_second_read_stops_the_change);
+    RUN_TEST(test_a_target_without_a_serial_is_still_in_use);
+    RUN_TEST(test_a_finished_change_does_not_run_again);
+    RUN_TEST(test_a_serial_with_a_space_or_a_control_byte_is_refused);
+    RUN_TEST(test_one_missed_request_does_not_make_the_old_address_look_empty);
+    RUN_TEST(test_every_transaction_waits_for_the_gap);
+    RUN_TEST(test_the_line_is_set_only_when_the_request_carries_one);
+    RUN_TEST(test_the_runner_takes_one_request_and_only_a_sane_one);
+    RUN_TEST(test_an_address_request_is_checked_before_it_reaches_the_bus);
+    RUN_TEST(test_an_unverified_address_register_needs_the_explicit_yes);
+    RUN_TEST(test_the_address_payload_says_what_was_asked_and_what_was_found);
+    RUN_TEST(test_the_mic_profile_names_its_address_register);
     RUN_TEST(test_a_refused_register_read_reports_the_exception_code);
     return UNITY_END();
 }

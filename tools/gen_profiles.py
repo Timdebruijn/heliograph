@@ -63,6 +63,8 @@ MAX_BLOCK_COUNT = 125
 # Selectable modes per enum setpoint. Not a protocol limit -- a sanity bound, because the option
 # table is emitted into flash and a Home Assistant dropdown of forty modes is not a control.
 MAX_ENUM_OPTIONS = 16
+# Mirrors kMaxSerialRegisters (src/app/bus_address_runner.h): the runner's read buffer.
+MAX_SERIAL_REGISTERS = 16
 
 # Canonical ids that are yes/no (MeasurementType::Flag in measurement.h). Such an id is read with
 # `bit` and only with `bit`: a numeric row on one would be announced as a graphed sensor, and a
@@ -152,6 +154,7 @@ KEYS: dict[str, set[str]] = {
         "register",
         "status_register",
         "write",
+        "bus_address",
     },
     "profile": {
         "driver",
@@ -199,6 +202,7 @@ KEYS: dict[str, set[str]] = {
         "verified",
     },
     "option": {"value", "label"},
+    "bus_address": {"address", "serial_start", "serial_count", "verified"},
 }
 
 
@@ -962,6 +966,53 @@ def _range_write_fields(wr: dict, ww: str, cmd: str, rtype: str, scale: float) -
     }
 
 
+# [bus_address]: the holding register that carries the device's own Modbus address, and the
+# serial number that proves which device was moved. One section, because an address register
+# without a serial cannot be used: the bridge refuses to write what it cannot check.
+def _parse_bus_address(
+    data: dict,
+    where: Path,
+    registers: list[dict],
+    writes: list[dict],
+    status: dict | None,
+) -> dict | None:
+    section = data.get("bus_address")
+    if section is None:
+        return None
+    bw = f"{where} [bus_address]"
+    _no_unknown_keys(section, "bus_address", bw)
+    address = _require(section, "address", int, bw)
+    if not 0 <= address <= 0xFFFF:
+        raise ProfileError(f"{bw}: address must be 0-65535")
+    start = _require(section, "serial_start", int, bw)
+    count = _require(section, "serial_count", int, bw)
+    if not 1 <= count <= MAX_SERIAL_REGISTERS:
+        raise ProfileError(f"{bw}: serial_count must be 1-{MAX_SERIAL_REGISTERS}")
+    if not 0 <= start <= 0x10000 - count:
+        raise ProfileError(f"{bw}: the serial range runs outside 0-65535")
+    if start <= address < start + count:
+        raise ProfileError(f"{bw}: address lies inside the serial number range")
+    # A typo here would write a small number into a setpoint, so a register this file already
+    # gives another meaning is refused.
+    if status and status["space"] == "holding" and status["address"] == address:
+        raise ProfileError(f"{bw}: register {address} is already the [status_register]")
+    for row in [r for r in registers if r["space"] == "holding"] + writes:
+        first, words = row["address"], TYPES[row["type"]][0]
+        if first <= address < first + words:
+            raise ProfileError(
+                f"{bw}: register {address} is already mapped as '{row['display_name']}'"
+            )
+    verified = section.get("verified", False)
+    if not isinstance(verified, bool):
+        raise ProfileError(f"{bw}: verified must be true or false")
+    return {
+        "address": address,
+        "serial_start": start,
+        "serial_count": count,
+        "verified": verified,
+    }
+
+
 def parse_profile(
     path: Path,
     vocabulary: dict[str, str],
@@ -989,6 +1040,9 @@ def parse_profile(
         "registers": registers,
         "writes": writes,
         "status_register": status_register,
+        "bus_address": _parse_bus_address(
+            data, where, registers, writes, status_register
+        ),
     }
 
 
@@ -1141,6 +1195,13 @@ def generate(
                 f"{sr['address']}, k{sym}StatusNames, "
                 f"sizeof(k{sym}StatusNames) / sizeof(k{sym}StatusNames[0])}};"
             )
+        if p["bus_address"]:
+            ba = p["bus_address"]
+            w(
+                f"constexpr BusAddressRegister k{sym}BusAddress{{{ba['address']}, "
+                f"{ba['serial_start']}, {ba['serial_count']}, "
+                f"{'true' if ba['verified'] else 'false'}}};"
+            )
     w("")
     w("constexpr DeviceProfile kProfiles[] = {")
     for p in profiles:
@@ -1172,10 +1233,9 @@ def generate(
             )
         else:
             w("     /*hasSerial=*/false, SerialProfile{},")
-        if p["status_register"]:
-            w(f"     {status}, &k{sym}Status}},")
-        else:
-            w(f"     {status}}},")
+        status_ptr = f"&k{sym}Status" if p["status_register"] else "nullptr"
+        address_ptr = f"&k{sym}BusAddress" if p["bus_address"] else "nullptr"
+        w(f"     {status}, {status_ptr}, {address_ptr}}},")
     w("};")
     w("")
     w("}  // namespace")

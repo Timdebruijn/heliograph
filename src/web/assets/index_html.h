@@ -1822,7 +1822,7 @@ function paintBridge(){
       <span class="dot ${c.security.read_only_mode!==false?'ok':'warn'}"></span>
       <span>${c.security.read_only_mode!==false
         ?'<b>Monitoring only.</b> Control is not allowed: every inverter command is refused and no relay moves. This is the default; turn on <i>Allow control</i> only when you mean to steer an inverter or curtail it with the DRM relays (demand response modes).'
-        :`<b>Control is allowed.</b> Each control path still has its own switch: relays ${(c.relays||{}).enabled?'enabled':'off'}, inverter writes ${(c.control||{}).inverter_writes_enabled?'enabled':'off'}.`}</span>
+        :`<b>Control is allowed.</b> Relays and setpoints still have their own switch: relays ${(c.relays||{}).enabled?'enabled':'off'}, inverter writes ${(c.control||{}).inverter_writes_enabled?'enabled':'off'}.`}</span>
     </div>
     ${(b.relays||[]).length?`<div class="hint">This board has ${esc(b.relays.length)} relay${b.relays.length===1?'':'s'}. ${
       (c.relays||{}).enabled?'Relays are enabled.':'Relays are switched off.'}${
@@ -1979,7 +1979,7 @@ function accessForm(c,b){
     <input id="ac_pw2" type="password" data-same="ac_pw" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')">
     <div class="hint">Only when you change it; leave both empty to keep the current one. A typo would lock you out until a factory reset, as in the setup portal.</div>
     <label class="check"><input id="ac_ctl" type="checkbox" ${c.security.read_only_mode===false?'checked':''}> Allow control</label>
-    <div class="hint">Off by default: the bridge only monitors. This is the outermost gate on everything it can change (stored as <code>security.read_only_mode</code>, inverted). Turning it on opens nothing by itself: the relays and inverter writes each have their own switch below.</div>
+    <div class="hint">Off by default: the bridge only monitors. This is the outermost gate on everything it can change (stored as <code>security.read_only_mode</code>, inverted). The relays and inverter writes each have their own switch below. Changing an inverter’s bus address over the REST API needs only this one.</div>
     <label class="check"><input id="ac_iw" type="checkbox" ${(c.control||{}).inverter_writes_enabled?'checked':''}> Inverter writes enabled</label>
     <div class="hint">Lets Home Assistant, MQTT and the REST API send setpoints (such as a power limit) to an inverter. <i>Allow control</i> must also be on. A control appears only where the device has one confirmed on real hardware, or where its device settings allow unverified writes.</div>
     ${(b.relays||[]).length?`<label class="check"><input id="ac_rl" type="checkbox" ${(c.relays||{}).enabled?'checked':''}> Relays enabled</label>
