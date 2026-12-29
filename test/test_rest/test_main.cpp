@@ -3425,10 +3425,12 @@ struct FakeChain {
         std::string serial;
         bool        needsPowerCycle = false;
         uint8_t     pending         = 0;
+        int         staysFor        = 0;  ///< requests it still answers at the old address
     };
     std::vector<Unit> units;
     bool              refuseWrites = false;
     bool              echoWrites   = true;
+    bool              acknowledgeOnly = false;  ///< exception 05, and then it does move
     int               writes       = 0;
 
     void powerCycle() {
@@ -3446,16 +3448,23 @@ struct FakeChain {
         const uint16_t arg = static_cast<uint16_t>((req[4] << 8) | req[5]);
         writes += req[1] == 0x06 ? 1 : 0;
         for (Unit& u : units) {
+            if (u.staysFor > 0 && u.pending != 0 && --u.staysFor == 0) {
+                u.address = u.pending;
+                u.pending = 0;
+            }
             if (u.address != req[0]) {
                 continue;
             }
             std::vector<uint8_t> r;
             if (req[1] == 0x06 && refuseWrites) {
                 r = {req[0], 0x86, 0x02};
+            } else if (req[1] == 0x06 && acknowledgeOnly) {
+                r         = {req[0], 0x86, 0x05};
+                u.address = static_cast<uint8_t>(arg);
             } else if (req[1] == 0x06) {
                 TEST_ASSERT_EQUAL_UINT16(30, reg);
                 r.assign(req.begin(), req.begin() + 6);
-                (u.needsPowerCycle ? u.pending : u.address) = static_cast<uint8_t>(arg);
+                (u.needsPowerCycle || u.staysFor > 0 ? u.pending : u.address) = static_cast<uint8_t>(arg);
                 if (!echoWrites) {
                     continue;
                 }
@@ -3676,6 +3685,42 @@ static void test_the_outcome_is_what_the_bus_shows_and_not_the_echo() {
     chain.units.clear();
     r = runAddress(t, addressRequest(BusAddressAction::Verify, 1, 2, "AAA0000001"));
     TEST_ASSERT_EQUAL(BusAddressResult::NoAnswer, r.result);
+}
+
+// Some devices finish what they are doing first. One look is too early to call it not applied.
+static void test_a_device_that_switches_a_little_later_is_still_seen_to_move() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units             = {{1, "AAA0000001"}};
+    chain.units[0].staysFor = 4;
+    chain.attach(t);
+    const auto r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::Moved, r.result);
+    TEST_ASSERT_EQUAL(1, chain.writes);
+}
+
+static void test_an_acknowledge_is_not_a_refusal() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units           = {{1, "AAA0000001"}};
+    chain.acknowledgeOnly = true;
+    chain.attach(t);
+    const auto r = runAddress(t, addressRequest(BusAddressAction::Change, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::Moved, r.result);
+    TEST_ASSERT_TRUE(r.written);
+}
+
+// A second device at the old address that misses the first look is still found.
+static void test_one_missed_request_does_not_make_the_old_address_look_empty() {
+    test::MockTransport t;
+    FakeChain           chain;
+    chain.units = {{2, "AAA0000001"}, {1, "BBB0000002"}};
+    int asked   = 0;
+    t.setResponder([&](const std::vector<uint8_t>& req, std::vector<uint8_t>& reply) {
+        return (req[0] == 1 && ++asked == 1) ? false : chain.answer(req, reply);
+    });
+    const auto r = runAddress(t, addressRequest(BusAddressAction::Verify, 1, 2, "AAA0000001"));
+    TEST_ASSERT_EQUAL(BusAddressResult::Conflict, r.result);
 }
 
 static void test_the_line_is_set_only_when_the_request_carries_one() {
@@ -4682,6 +4727,9 @@ int main(int, char**) {
     RUN_TEST(test_read_only_mode_stops_the_write_and_not_the_reads);
     RUN_TEST(test_a_device_that_needs_a_power_cycle_is_verified_after_it);
     RUN_TEST(test_the_outcome_is_what_the_bus_shows_and_not_the_echo);
+    RUN_TEST(test_a_device_that_switches_a_little_later_is_still_seen_to_move);
+    RUN_TEST(test_an_acknowledge_is_not_a_refusal);
+    RUN_TEST(test_one_missed_request_does_not_make_the_old_address_look_empty);
     RUN_TEST(test_the_line_is_set_only_when_the_request_carries_one);
     RUN_TEST(test_the_runner_takes_one_request_and_only_a_sane_one);
     RUN_TEST(test_an_address_request_is_checked_before_it_reaches_the_bus);

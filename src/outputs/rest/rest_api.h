@@ -106,6 +106,8 @@ struct RestContext {
     std::function<bool(const BusAddressRequest&)> requestBusAddress;
     /// False when a configured inverter does not speak Modbus.
     std::function<bool()> busAddressFitsBus;
+    /// The configured device that owns this address, in words; empty when none does.
+    std::function<std::string(uint8_t)> busAddressOwner;
     /// The register maps that say how to change their device's address.
     std::function<std::vector<BusAddressProfile>()> busAddressProfiles;
     /// The last address request's report, for the page to poll.

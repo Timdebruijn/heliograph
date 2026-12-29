@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: MIT
 //
-// Changes the Modbus address a device answers at, and proves that it moved.
+// Changes the Modbus address a device answers at, and checks that it moved.
 //
 // Devices leave the factory on the same address, so a chain has to be set up one unit at a time.
 // The danger is writing to two units at once: both would take the new address and stay stuck
 // together. So nothing is written unless one serial number reads back twice, identically, and
 // matches the one the caller confirmed, and unless the new address is silent.
+//
+// That is strong evidence and not proof. Two units whose replies collide normally garble each
+// other, but one much stronger on the wire could mask the other; and a unit that is switched off
+// is silent at an address it still owns. Connecting one new unit at a time is what closes both.
 //
 // Same handover as the register reader: the web handler requests, rs485Task runs it in place of
 // one poll. This one WRITES, so unlike the reader it is under security.read_only_mode, checked
@@ -75,7 +79,7 @@ enum class BusAddressResult : uint8_t {
     SerialMismatch,  ///< another device than the confirmed one
     TargetInUse,     ///< something answers at `to`; nothing was written
     Refused,         ///< the device answered the write with a Modbus exception
-    Conflict,        ///< after the write both addresses answer, or an unexpected device does
+    Conflict,        ///< both addresses answer, or one gives a garbled or unexpected reply
     ReadOnly,        ///< control was switched off before the request ran; nothing was written
     TransportError,
 };

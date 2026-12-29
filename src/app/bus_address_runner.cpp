@@ -9,6 +9,9 @@ namespace {
 /// timeout, which is also the time a device gets to switch over.
 constexpr int kCheckRounds = 3;
 
+/// Exception 05: "accepted, still working on it". Not a refusal, so it is settled by looking.
+constexpr uint8_t kExceptionAcknowledge = 0x05;
+
 enum class Seen : uint8_t { Serial, Silent, Garbled, NoSerial, Transport };
 
 struct Look {
@@ -83,7 +86,14 @@ BusAddressResult check(Transport& transport, const BusAddressRequest& r, std::st
     for (int round = 0; round < kCheckRounds; ++round) {
         atNew = lookAt(transport, r, r.to);
         atOld = lookAt(transport, r, r.from);
+        // The old address has to be silent twice, as the new one had to be before the write: a
+        // second device left there may miss one request.
         if (atNew.is(r.serial) && atOld.seen == Seen::Silent) {
+            atOld = lookAt(transport, r, r.from);
+        } else {
+            continue;
+        }
+        if (atOld.seen == Seen::Silent) {
             serial = atNew.serial;
             return BusAddressResult::Moved;
         }
@@ -122,7 +132,8 @@ BusAddressResult change(Transport& transport, const BusAddressRequest& r, std::s
     }
     const modbus::TransactionOutcome outcome =
         modbus::writeSingleRegister(transport, r.from, r.addressRegister, r.to);
-    if (outcome.status == modbus::TransactionStatus::Exception) {
+    if (outcome.status == modbus::TransactionStatus::Exception &&
+        outcome.exceptionCode != kExceptionAcknowledge) {
         return BusAddressResult::Refused;
     }
     if (outcome.status == modbus::TransactionStatus::TransportError) {

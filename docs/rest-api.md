@@ -653,8 +653,11 @@ This endpoint does it for a register map that has a
 section; the GET lists those under `profiles`. **No map's address register has been confirmed on
 hardware yet** (`"verified": false`).
 
-Connect **one** new inverter at a time. Give each an address from 2 up, and address 1 stays free
-for the next one, so nothing has to be unplugged.
+Connect **one** new inverter at a time, and finish it (`moved`) before connecting the next. The
+checks below usually notice a second inverter on the same address, but cannot promise it, and an
+inverter that is switched off is silent at an address it still owns.
+Give each an address from 2 up, and address 1 stays free for the next one, so nothing has to be
+unplugged.
 
 ```bash
 # 1. Who is at address 1?
@@ -679,7 +682,8 @@ curl http://bridge/api/v1/bus-address      # "result": "moved"
   verified it also needs `allow_unverified=true` (403 `unverified_register`). `identify` and
   `verify` only read. MQTT and Home Assistant cannot reach any of this.
 - Before writing, the bridge reads the serial number twice at `from`, compares it with `serial`,
-  and checks twice that `to` is silent. After writing it looks at both addresses. It never sends
+  and checks twice that `to` is silent. A `to` that belongs to a configured inverter is refused
+  with 409 `address_configured`, even when that inverter is asleep. After writing it looks at both addresses. It never sends
   the write a second time by itself.
 - **The configuration does not change.** A configured inverter that moves is still polled at its
   old address until you change its `unit_id` and restart.
@@ -700,7 +704,7 @@ curl http://bridge/api/v1/bus-address      # "result": "moved"
 | `serial_mismatch` | Another device than the one you named; `serial` says which |
 | `target_in_use` | Something answers at `to` |
 | `refused` | The device rejected the write |
-| `conflict` | Both addresses answer, or an unexpected device does |
+| `conflict` | Both addresses answer, or one gives a garbled or unexpected reply |
 | `read_only_mode` | Control was switched off while the request waited |
 | `transport_error` | The bridge could not use the bus |
 

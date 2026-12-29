@@ -172,7 +172,8 @@ not a rival.
 - A production bridge ran 16.4 days without a restart, and its free heap did not shrink
   ([decisions.md](docs/decisions.md)).
 - Control is opt-in. By default the bridge only monitors: *Allow control* is off and refuses every
-  command and relay move before a driver sees it, and each control path has its own switch on top.
+  command and relay move before a driver sees it. Relays and inverter setpoints each have their own
+  switch on top.
   Finishing setup requires an admin password.
 
 Host tests prove the code does what its author intended. They do not prove your inverter will answer.

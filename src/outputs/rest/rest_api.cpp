@@ -1345,6 +1345,16 @@ void RestApi::registerBusToolRoutes() {
                                 "a configured inverter on this bus does not speak Modbus"});
             return;
         }
+        // The bus cannot answer for an inverter that is switched off; the configuration can.
+        if (parsed.action == BusAddressAction::Change && context_.busAddressOwner) {
+            const std::string owner = context_.busAddressOwner(parsed.to);
+            if (!owner.empty()) {
+                sendError(request, {409, "address_configured",
+                                    "address " + std::to_string(parsed.to) + " belongs to " +
+                                        owner + " in the configuration"});
+                return;
+            }
+        }
         if (!context_.requestBusAddress(parsed)) {
             sendError(request, {409, "bus_busy",
                                 "another request, a capture or a discovery run is already using "

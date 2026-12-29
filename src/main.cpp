@@ -898,21 +898,12 @@ void startRestApi() {
     // polls with the first one compiled in, which may not be Modbus; and halfway through setting
     // up a chain the configuration is already Modbus while the running driver still is not.
     ctx.busAddressFitsBus = [] {
-        const auto available = g_registry.availableDrivers();
-        std::vector<const DriverDescriptor*> drivers;
-        const auto add = [&](const std::string& id) {
-            for (const DriverDescriptor& d : available) {
-                if (d.id == id) {
-                    drivers.push_back(&d);
-                }
-            }
-        };
         std::lock_guard<std::mutex> lock(g_configMutex);
-        add(g_config.driver.id);
-        for (const auto& extra : g_config.additionalDevices) {
-            add(extra.id);
-        }
-        return registerReadFitsBus(drivers);
+        return registerReadFitsBus(app::configuredDrivers(g_config, g_registry));
+    };
+    ctx.busAddressOwner = [](uint8_t address) {
+        std::lock_guard<std::mutex> lock(g_configMutex);
+        return app::addressOwner(g_config, g_registry, address);
     };
     ctx.requestBusAddress = [](const BusAddressRequest& request) {
         if (g_discovery.busy() || g_capture.busy() || g_driverCapture.busy() ||
@@ -1226,7 +1217,7 @@ void rs485Task(void* /*arg*/) {
                       report.request.count, static_cast<unsigned>(report.outcome.status));
             continue;
         }
-        // An address change, on the same terms but up to eleven transactions: a silent address is
+        // An address change, on the same terms but up to fourteen transactions: a silent address is
         // a response timeout, so the longest run is well inside the watchdog budget.
         if (g_busAddress.runIfRequested(g_transport, !g_commandDispatcher.readOnlyMode())) {
             const auto report = g_busAddress.report();
