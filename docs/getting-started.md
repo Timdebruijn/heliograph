@@ -192,9 +192,12 @@ choose: the vendor's app, or your own reading. Your manual, or the brand page un
 - board **B** → inverter **B** (sometimes labelled D−)
 - board **GND** → inverter **GND**
 
-Connect the ground. It is not optional folklore: without a shared reference the bus can stay
-completely silent no matter how the data wires are arranged. And if nothing comes through at
-first, **swapping A and B is the single most common fix** — it cannot damage anything.
+Connect the ground wherever the inverter has a terminal for it. It is not optional folklore:
+without a shared reference the bus can stay completely silent no matter how the data wires are
+arranged. (The Growatt MIC TL-X has no such terminal; see
+[its wiring section](growatt-mic-tl-x-protocol.md#wiring-the-mic-signal-connector).) And if
+nothing comes through at first, **swapping A and B is the single most common fix** — it cannot
+damage anything.
 
 Two reassurances, because this is the step people hesitate on. These are **signal** wires,
 carrying a few volts; the dangerous parts of an inverter are behind its cover, and you never

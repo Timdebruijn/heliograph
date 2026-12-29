@@ -16,6 +16,23 @@ because it looks like duplication:
 Everything below explains how those files were arrived at and what still needs proving on
 hardware. Unless a section says otherwise, it applies to both.
 
+## Several MIC TL-X on one bus: the short version
+
+For three units; the sections linked below have the detail.
+
+1. On each inverter's display, set the address under **General → Set Comaddr**: 1, 2 and 3. Do
+   this before chaining them. See [Giving each inverter an address](#giving-each-inverter-an-address).
+2. Chain them on pins 3 (A) and 4 (B) of the signal connector. See
+   [Wiring the MIC signal connector](#wiring-the-mic-signal-connector).
+3. In daylight, open the **Inverters** tab, choose *Find inverters* and then *Run extended
+   discovery*. It should report addresses 1, 2 and 3.
+4. Pick the one at address 1, choose the register map `mic_tl_x` and save.
+5. Add the other two with *Add one by hand*: same driver and register map, addresses 2 and 3.
+   Save and restart the bridge.
+6. Compare the readings of each inverter with its display or the Growatt app. This map has not
+   been confirmed on real hardware, so wrong or missing values can be the map's fault and not
+   your wiring's. The [bring-up checklist](#bring-up-checklist) says what to look at.
+
 ## Two profiles, one layout
 
 A profile describes a **register layout**, not a model number. A MIC 600TL-X and a MIC 3300TL-X
@@ -206,7 +223,10 @@ Comaddr` menu. The gestures are unusual enough to be worth writing down:
 | Single touch | Next value / next item |
 | Double touch | Enter or confirm |
 | Triple touch | Back to the previous menu |
-| Hold ~5 s | Confirm the setting (or restore defaults) |
+| Hold ~5 s | Confirms the country setting; in `Set Comaddr` it resets the address to 1 |
+
+`Set Comaddr` is under **General**. Single touch raises the number by one, **double touch
+confirms it**. Do not hold to confirm here: the manual says that puts the address back to 1.
 
 **Or over Modbus itself.** Holding register **30** is `Com Address`, writable, range 1–254,
 factory default 1 (Growatt Protocol II). Connect one inverter at a time — while they are all
@@ -221,14 +241,43 @@ in this repo reads only.
 Whichever route you take, verify before chaining: with a single inverter on the bus, poll each
 address in turn and confirm exactly one answers, at the address you expect.
 
+## Wiring the MIC signal connector
+
+This section is for the **MIC** only; for a MIN, use that inverter's own manual. The pin numbers
+come from Growatt's MIC 600–3300TL-X user manual (EN 202112, sections 6.5 and 7.4.1). Check them
+against the manual that came with your unit, because pinouts change between generations.
+
+RS485 is on the 8-pin signal connector:
+
+| Pin | Signal | Use |
+|---|---|---|
+| 1, 2 | Not connected | — |
+| **3** | **RS485 A1** | **Bridge A** |
+| **4** | **RS485 B1** | **Bridge B** |
+| 5, 6 | CT-P, CT-N | Export limitation (optional) |
+| 7, 8 | RS485 A2, B2 | Smart meter; not for the bridge |
+
+To chain several units, run A and B from pins 3 and 4 of one inverter to pins 3 and 4 of the
+next. Do not continue the chain from pins 7 and 8: that is the separate smart meter port.
+
+**This connector has no ground pin.** [rs485-bus.md](rs485-bus.md) asks for a ground wire, and
+here there is nowhere documented to connect one. Start with A and B only, and do not use
+protective earth, a CT pin or a PV conductor as a substitute. Whether the bus is reliable without
+the reference has not been tested on this inverter: watch the checksum error and timeout counters.
+
+The manual does not mention a termination resistor in the inverter. If you see corrupted frames,
+the termination section of [rs485-bus.md](rs485-bus.md#termination-120-ω-at-exactly-two-places)
+explains where one goes.
+
 ## Bring-up checklist
 
 1. **Give each inverter a unique Modbus address**, as above, before wiring anything to a
    shared bus.
-2. Wire A/B/GND to the RS485 port — see [rs485-bus.md](rs485-bus.md) for topology, ground and
-   the 120 Ω termination rule. 9600 8N1 is what the profile declares — if your units are set to
-   something else, run **extended** discovery (quick only tries the first profile) and the
-   wizard stores the line settings that answered.
+2. Wire the RS485 port — [pins 3 and 4 on a MIC](#wiring-the-mic-signal-connector); see
+   [rs485-bus.md](rs485-bus.md) for topology and the 120 Ω termination rule.
+   9600 8N1 is what the profile declares — if your units are set to something else, run
+   **extended** discovery (quick only tries the first profile) and the wizard stores the line
+   settings that answered.
 3. Configure the driver: `modbus_profile`, register map `mic_tl_x`, `unit_id` as set in step 1.
    Both are fields in the discovery wizard's confirm step, and under *Name, driver and address*
    on the inverter's card on the **Inverters** tab. The wizard offers back whatever is already
@@ -326,6 +375,9 @@ address in turn and confirm exactly one answers, at the address you expect.
   <https://github.com/WouterTuinstra/Homeassistant-Growatt-Local-Modbus>
 - Growatt MIC 750–3300TL-X datasheet (single phase, one MPP tracker) —
   <https://www.growatt.tech/wp-content/uploads/shared-files/MIC-7503300TL-X-Datasheet.pdf>
+- Growatt MIC 600–3300TL-X user manual, EN 202112, for the signal connector pins and the
+  `Set Comaddr` steps —
+  <https://b2b.offgridtec.com/media/product_attachements/MIC%20600-3300TL-X%20User%20Manual%20EN%20202112.pdf>
 - Eniris device documentation for the Growatt MIC series, for the `Set Comaddr` touch-control
   procedure — <https://docs.eniris.be/Devices/PV-hybrid-and-battery-inverters/Growatt/MIC%20Series/>
 - The SPH map and the register-generation split it still has to resolve —
